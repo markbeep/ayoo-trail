@@ -22,8 +22,8 @@ use crate::cost::{climb_match, traversable, Profile, ProfileError};
 use crate::generate::{generate, ClimbGoal, GenerateError, GenerateRequest};
 use crate::graph::{Graph, LatLon};
 use crate::route::{
-    route_cost_per_m, route_geometry, route_stats, route_term_steps, route_via, term_values, Route,
-    RouteStats,
+    route_cost_per_m, route_geometry, route_in_tlm, route_stats, route_term_steps, route_via,
+    term_values, Route, RouteStats,
 };
 use crate::snap::{Snap, SNAP_LIMIT_M};
 use crate::transit::{Transit, MAX_BUDGET_MIN, MAX_ORIGINS, MIN_BUDGET_MIN};
@@ -226,6 +226,7 @@ fn route_json(
             "tech": b.tech, "forest": b.forest, "urban": b.urban, "traffic": b.traffic, "view": b.view,
         })).collect::<Vec<_>>(),
         "cost_per_m": route_cost_per_m(g, r, profile).iter().map(|c| (c * 1e3).round() / 1e3).collect::<Vec<_>>(),
+        "in_tlm": route_in_tlm(g, r),
         "graph_date": utc_date(g.osm_date()),
         "stats": stats,
     })

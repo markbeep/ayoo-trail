@@ -446,6 +446,23 @@ pub fn route_cost_per_m(g: &Graph, r: &Route, p: &Profile) -> Vec<f64> {
     out
 }
 
+/// Whether the step leaving each `route_geometry` vertex is on a swisstopo way (`IN_TLM`), aligned
+/// with `route_cost_per_m` (ADR 0009).
+pub fn route_in_tlm(g: &Graph, r: &Route) -> Vec<bool> {
+    let mut out: Vec<bool> = Vec::new();
+    for s in &r.steps {
+        let c = g.edge_attrs(s.edge).flags & flags::IN_TLM != 0;
+        let n = slice(g, s).len();
+        if let Some(last) = out.last_mut() {
+            *last = c;
+            out.extend(std::iter::repeat_n(c, n.saturating_sub(1)));
+        } else {
+            out.extend(std::iter::repeat_n(c, n));
+        }
+    }
+    out
+}
+
 /// Per step: the `route_geometry` vertex it starts at, and each term's factor relative to the
 /// best that term can be under `p` (1 = ideal). Consecutive equal steps are merged.
 /// Shows which term makes a stretch expensive (D61).

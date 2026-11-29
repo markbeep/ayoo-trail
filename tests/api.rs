@@ -4,7 +4,7 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tower::ServiceExt;
-use trail_calc::graph::{EdgeAttrs, Graph, GraphWriter, LatLon, Surface};
+use trail_calc::graph::{flags, EdgeAttrs, Graph, GraphWriter, LatLon, Surface};
 use trail_calc::server::{app, ServerConfig};
 
 const LAT: f64 = 46.9;
@@ -34,7 +34,11 @@ fn graph() -> Arc<Graph> {
         w.add_edge(
             n[i],
             n[i + 1],
-            attrs(76.0, 1),
+            // The first edge is a swisstopo way, the second is not.
+            EdgeAttrs {
+                flags: if i == 0 { flags::IN_TLM } else { 0 },
+                ..attrs(76.0, 1)
+            },
             &[(a.lat, a.lon, 500.0), (b.lat, b.lon, 510.0)],
         );
     }
@@ -283,6 +287,22 @@ async fn generate_without_graph_is_503() {
     let body = json!({"start":{"lat":LAT,"lon":7.4005},"distance_m":5000});
     let (status, _) = generate(None, body).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn route_carries_in_tlm_per_vertex() {
+    let (status, v) = post(Some(graph()), two((LAT, 7.4), (LAT, 7.402))).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let n = v["geometry"]["coordinates"].as_array().unwrap().len();
+    let tlm: Vec<bool> = v["in_tlm"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b.as_bool().unwrap())
+        .collect();
+    assert_eq!(tlm.len(), n);
+    // Vertex 0 starts the flagged edge; the rest lie on the unflagged one.
+    assert_eq!(tlm, [true, false, false]);
 }
 
 #[tokio::test]
