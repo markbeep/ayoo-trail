@@ -7,7 +7,7 @@ import { nearestIndex } from "../routes/geo";
 import type { LatLon } from "../routes/types";
 import {
   hoverIndex, selected, setHoverIndex, baseMap, overlays, pickingStart, routes, selectedId, setPickingStart, setSelectedId, setStart, start,
-  checkpoints, costView, editWaypoints, MAX_WAYPOINTS, refreshing, zones, moveZone, resizeZone,
+  checkpoints, costView, tlmMode, editWaypoints, MAX_WAYPOINTS, refreshing, zones, moveZone, resizeZone,
   origins, moveOrigin, travelReach, travelFocus, refreshTravel,
 } from "../state";
 import { reachImage, timeTo } from "../routes/travel";
@@ -48,6 +48,7 @@ export function MapView(props: { padding: () => { left: number; right: number; t
       shade: token("--map-shade"),
       forest: token("--map-forest"),
       cost: [1, 2, 3, 4, 5].map((i) => token(`--cost-${i}`)),
+      tlm: { on: token("--tlm-on"), off: token("--tlm-off") },
       palette: {
         land: token("--map-land"), wood: token("--map-wood"), grass: token("--map-grass"),
         rock: token("--map-rock"), ice: token("--map-ice"), water: token("--map-water"),
@@ -89,6 +90,7 @@ export function MapView(props: { padding: () => { left: number; right: number; t
       },
     });
     ctl = mapController = c;
+    void c.setTlmView(untrack(tlmMode) === "mark");
     const s0 = untrack(start);
     // No default start (D111): show the whole graph until one is picked.
     if (s0) c.flyTo(s0, 12);
@@ -140,6 +142,7 @@ export function MapView(props: { padding: () => { left: number; right: number; t
   createEffect(selectedId, () => { setHoverIndex(null); }, { defer: true });
   if (!DEV_ROUTE) createEffect(() => selected()?.waypoints ?? ([] as LatLon[]), (w) => void ctl?.setHandles(w), { defer: true });
   createEffect(costView, (on) => void ctl?.setCostView(on), { defer: true });
+  createEffect(() => tlmMode() === "mark", (on) => void ctl?.setTlmView(on), { defer: true });
   createEffect(pickingStart, (p) => { el.classList.toggle("picking", p); }, { defer: true });
 
   return (

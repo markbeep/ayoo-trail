@@ -54,6 +54,9 @@
   --cost-3: #e0a92a;
   --cost-4: #d9661f;
   --cost-5: #b3261e;
+  /* Selected loop vs swisstopo's map: on it / OSM only (ADR 0009). */
+  --tlm-on: #1a5fd0;
+  --tlm-off: #d5281b;
 
   /* Outdoor base map (map/outdoorStyle.ts) and overlays: quiet, warm, under the route. */
   --map-land: #f2efe9;
@@ -372,6 +375,10 @@ input { caret-color: var(--signal); }
 .cost-ramp i:nth-child(4) { background: var(--cost-4); }
 .cost-ramp i:nth-child(5) { background: var(--cost-5); }
 .cost-scale { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--muted); margin-top: 2px; }
+.tlm-key { display: inline-block; width: 12px; height: 4px; margin: 0 6px 2px 0; vertical-align: middle; }
+.tlm-key.off { margin-left: 12px; }
+.tlm-key.on { background: var(--tlm-on); }
+.tlm-key.off { background: var(--tlm-off); }
 .cost-legend strong { font-weight: 800; color: var(--ink); }
 
 /* ---------- start search (D57) ---------- */

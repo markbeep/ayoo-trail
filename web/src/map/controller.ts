@@ -10,8 +10,9 @@ import {
   BASE_MAPS, GLYPHS, OPENMAPTILES, OPENMAPTILES_ATTRIBUTION, OVERLAYS, SCHWEIZMOBIL_SOURCE, TERRAIN, TRAILS_SOURCE, VIEW_SOURCE, type BaseMapId,
 } from "./basemaps";
 import { OMT, outdoorFills, outdoorLabels, outdoorLines, type MapPalette } from "./outdoorStyle";
+import { stepGradient } from "./gradient";
 import type { LatLon, Route } from "../routes/types";
-import { bounds, cumulative, legAt, nearestIndex } from "../routes/geo";
+import { bounds, legAt, nearestIndex } from "../routes/geo";
 import { circle, edgePoint, radiusTo, type Zone } from "../routes/zones";
 import type { Checkpoint } from "../routes/types";
 import type { ReachImage, TravelOrigin } from "../routes/travel";
@@ -33,6 +34,8 @@ export interface MapColors extends RouteColors {
   forest: string;
   /** Cost-per-meter ramp, cheapest first, for COST_STOPS (D54). */
   cost: string[];
+  /** Selected loop stretches on / off swisstopo's map (ADR 0009). */
+  tlm: { on: string; off: string };
 }
 
 /** Upper cost/m bound of each cost color but the last; 0.63 is a flat official forest trail (D32). */
@@ -42,22 +45,6 @@ export const TERM_STOPS = [1.05, 1.2, 1.5, 2.2];
 export const termBucket = (ratio: number) => { const i = TERM_STOPS.findIndex((s) => ratio <= s); return i < 0 ? TERM_STOPS.length : i; };
 /** Index into the cost ramp for a cost per meter. */
 export const costBucket = (c: number) => { const i = COST_STOPS.findIndex((s) => c <= s); return i < 0 ? COST_STOPS.length : i; };
-
-/** `step` color expression over line progress, one stop per change of cost bucket. */
-function costGradient(r: Route, ramp: string[]): maplibregl.ExpressionSpecification | null {
-  const coords = r.geometry.coordinates, cost = r.cost_per_m;
-  if (!cost?.length || coords.length < 2) return null;
-  const d = cumulative(coords), total = d[d.length - 1]!;
-  if (!(total > 0)) return null;
-  const bucket = (c: number) => ramp[Math.min(costBucket(c), ramp.length - 1)]!;
-  const out: unknown[] = ["step", ["line-progress"], bucket(cost[0]!)];
-  let prev = out[2], last = 0;
-  for (let i = 1; i < coords.length - 1; i++) {
-    const col = bucket(cost[i]!), p = d[i]! / total;
-    if (col !== prev && p > last) { out.push(p, col); prev = col; last = p; }
-  }
-  return out as maplibregl.ExpressionSpecification;
-}
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -177,6 +164,7 @@ export class MapController {
   private routes: Route[] = [];
   private selected: string | null = null;
   private costOn = false;
+  private tlmOn = false;
   /** The selected route's waypoints; the first and last (the start) get no handle. */
   private wps: LatLon[] = [];
   private drag: { i: number; insert: boolean; at: LatLon | null; from: maplibregl.Point } | null = null;
@@ -607,6 +595,12 @@ export class MapController {
     this.redraw();
   }
 
+  async setTlmView(on: boolean) {
+    this.tlmOn = on;
+    await this.ready;
+    this.redraw();
+  }
+
   fitBounds(b: { min_lat: number; min_lon: number; max_lat: number; max_lon: number }, padding: maplibregl.PaddingOptions) {
     this.map.fitBounds([[b.min_lon, b.min_lat], [b.max_lon, b.max_lat]], { padding, duration: 600 });
   }
@@ -693,7 +687,11 @@ export class MapController {
 
   private redraw() {
     const sel = this.routes.find((r) => r.id === this.selected);
-    const grad = this.costOn && sel ? costGradient(sel, this.colors.cost) : null;
+    const cost = sel?.cost_per_m, in_tlm = sel?.in_tlm;
+    const ramp = this.colors.cost, { on, off } = this.colors.tlm;
+    const line = sel?.geometry.coordinates;
+    const grad = (this.tlmOn && in_tlm?.length ? stepGradient(line!, (i) => (in_tlm[i] ? on : off))
+      : this.costOn && cost?.length ? stepGradient(line!, (i) => ramp[Math.min(costBucket(cost[i]!), ramp.length - 1)]!) : null) as maplibregl.ExpressionSpecification | null;
     this.map.setLayoutProperty("route-cost", "visibility", grad ? "visible" : "none");
     if (grad) this.map.setPaintProperty("route-cost", "line-gradient", grad);
     // Selected route last so it sits on top within the shared source.

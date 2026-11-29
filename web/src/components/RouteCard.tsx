@@ -2,7 +2,7 @@ import { createSignal, Show } from "solid-js";
 import { Check, Download, Link, LoaderCircle, RefreshCw, Trash2, TriangleAlert, Undo2 } from "@lucide/solid";
 import type { Route } from "../routes/types";
 import {
-  checkpoints, costView, editError, findRoutes, deleteCopy, hoverIndex, refreshing, setCostView, shareLink, stale, undoEdit,
+  checkpoints, costView, tlmMode, editError, findRoutes, deleteCopy, hoverIndex, refreshing, setCostView, shareLink, stale, undoEdit,
 } from "../state";
 import { costBucket, termBucket } from "../map/controller";
 import { narrow } from "../layout";
@@ -71,6 +71,9 @@ export function RouteCard(props: { route: Route; label: { name: string; star: st
         onClick={() => setCostView(!costView())}>
         Color by preference<span class="switch" aria-hidden="true" />
       </button>
+      <Show when={tlmMode() === "mark"}>
+        <p class="hint tlm-legend"><span class="tlm-key on" />Blue: on swisstopo's map<span class="tlm-key off" />Red: OSM only, may not exist</p>
+      </Show>
       <Show when={costView()}>
         <div class="cost-legend">
           <span class="cost-ramp" aria-hidden="true"><i /><i /><i /><i /><i /></span>

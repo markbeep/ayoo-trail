@@ -5,7 +5,7 @@ import { ChevronDown } from "@lucide/solid";
 import { getHealth } from "../api";
 import type { BreakdownItem, BreakdownKey, Penalties, TermKey } from "../routes/types";
 import { MULT_MAX, MULT_MIN, multiplierOf, parseMultiplier, weightOf, word } from "../routes/multipliers";
-import { tlmOnly } from "../routes/tlm";
+import type { TlmMode } from "../routes/tlm";
 import {
   FACTORS, clearAll, maxSac, penalties, resetDefaults, setHill, setMaxSac, setPenalty, setTlmMode, setWeight, tlmMode, weights,
   type NumericWeight,
@@ -20,6 +20,7 @@ const [openKey, setOpenKey] = createSignal<TermKey | null>(null);
 const times = (m: number) => `×${Number(m.toPrecision(3))}`;
 const signed = (v: number) => (v > 0 ? `+${v.toFixed(2)}` : v < 0 ? `−${(-v).toFixed(2)}` : v.toFixed(2));
 
+const TLM_CHOICES: [TlmMode, string][] = [["swisstopo", "swisstopo only"], ["mark", "OSM, show gaps"], ["osm", "OSM only"]];
 const ORDER: TermKey[] = ["official", "surface", "slope", "tech", "forest", "urban", "traffic", "view"];
 /** What each row's control acts on: the × rows' control label, the shape rows' hint line. */
 const ACTS_ON: Record<TermKey, string> = {
@@ -71,9 +72,11 @@ function Panel(props: { k: TermKey }) {
               )}</For>
             </span>
           </Ctl>
-          <button role="switch" aria-checked={`${tlmOnly(tlmMode())}`} class={["pref-switch", { active: tlmOnly(tlmMode()) }]} onClick={() => setTlmMode(tlmOnly(tlmMode()) ? "mark" : "swisstopo")}>
-            swisstopo paths only<span class="switch" aria-hidden="true" />
-          </button>
+          <span class="seg sac" role="radiogroup" aria-label="Which paths to use">
+            <For each={TLM_CHOICES}>{([m, label]) => (
+              <button role="radio" aria-checked={`${tlmMode() === m}`} class={{ on: tlmMode() === m }} onClick={() => setTlmMode(m)}>{label}</button>
+            )}</For>
+          </span>
         </>
       );
     case "slope":
