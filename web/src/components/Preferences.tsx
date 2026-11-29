@@ -4,67 +4,56 @@ import { createSignal, For, Show, type Element } from "solid-js";
 import { ChevronDown } from "@lucide/solid";
 import { getHealth } from "../api";
 import type { BreakdownItem, BreakdownKey, Penalties, TermKey } from "../routes/types";
-import { MULT_MAX, MULT_MIN, multiplierOf, parseMultiplier, weightOf, word } from "../routes/multipliers";
+import { nOf, penaltyN, avoidOf, preferOf, repeatOf, tidyN, withN, type Row } from "../routes/signed";
 import type { TlmMode } from "../routes/tlm";
 import {
-  FACTORS, clearAll, maxSac, penalties, resetDefaults, setHill, setMaxSac, setPenalty, setTlmMode, setWeight, tlmMode, weights,
-  type NumericWeight,
+  FACTORS, clearAll, maxSac, penalties, resetDefaults, setMaxSac, setPenalty, setTlmMode, setWeightsFrom, tlmMode, weights,
 } from "../state";
-import { ScrubField } from "./ScrubField";
+import { linearScale, signedScale, type SliderScale } from "./sliders/scale";
+import { Slider } from "./sliders/Slider";
 
 const [hasView, setHasView] = createSignal(false);
 void getHealth().then((h) => setHasView(h.view)).catch(() => {});
 /** The one open row, kept across route changes so a tweak-and-refresh keeps its panel open. */
 const [openKey, setOpenKey] = createSignal<TermKey | null>(null);
 
-const times = (m: number) => `×${Number(m.toPrecision(3))}`;
-const signed = (v: number) => (v > 0 ? `+${v.toFixed(2)}` : v < 0 ? `−${(-v).toFixed(2)}` : v.toFixed(2));
+/** A signed strength as shown (ADR 0012): +4, −1.5, 0. */
+const fmtN = (n: number) => { const t = tidyN(n); return t > 0 ? `+${t}` : t < 0 ? `−${-t}` : "0"; };
+const SIGNED = signedScale();
 
 const TLM_CHOICES: [TlmMode, string][] = [["swisstopo", "swisstopo only"], ["mark", "OSM, show gaps"], ["osm", "OSM only"]];
 const ORDER: TermKey[] = ["official", "surface", "slope", "tech", "forest", "urban", "traffic", "view"];
-/** What each row's control acts on: the × rows' control label, the shape rows' hint line. */
-const ACTS_ON: Record<TermKey, string> = {
-  official: "× on signposted hiking trails",
-  surface: "× on asphalt",
-  slope: "Steepness: −1 gentle, +1 steep",
-  tech: "Trails T4 and harder: −1 avoid, +1 seek",
-  forest: "× on trails through woods",
-  urban: "× inside villages and towns",
-  traffic: "× on roads with car traffic",
-  view: "× at spots with a wide view",
+/** What + and − mean on each row (ADR 0012), shown above its sliders. */
+const HINT: Record<TermKey, string> = {
+  official: "+ keeps to signposted hiking trails, − leaves them",
+  surface: "+ keeps off asphalt, − seeks it",
+  slope: "− keeps it gentle, + seeks steep, up and down apart",
+  tech: "Trails T4 and harder: − avoids them, + seeks them",
+  forest: "+ seeks trails through woods, − keeps out of them",
+  urban: "+ keeps out of villages and towns, − goes through them",
+  traffic: "+ keeps off roads with car traffic, − takes them",
+  view: "+ seeks spots with a wide view, − avoids them",
 };
 
-function Mult(props: { k: TermKey & NumericWeight; label: string; min?: number }) {
+/** One preference row's signed slider, read with `nOf` and written with `withN`. */
+function RowSlider(props: { row: Row; label: string }) {
   return (
-    <ScrubField
-      label={props.label} value={multiplierOf(props.k, weights()[props.k])} format={times} parse={parseMultiplier}
-      scale="log" step={0} min={props.min ?? MULT_MIN} max={MULT_MAX}
-      onCommit={(m) => setWeight(props.k, weightOf(props.k, m))}
-    />
+    <Slider label={props.label} value={nOf(weights(), props.row)} scale={SIGNED} format={fmtN} tone="signed"
+      onCommit={(n) => setWeightsFrom(withN(weights(), props.row, n))} />
   );
 }
 
-function Shape(props: { k: "uphill" | "downhill" | "technical"; label: string }) {
-  return (
-    <ScrubField
-      label={props.label} value={weights()[props.k]} format={signed} scale="linear" step={0.01} min={-1} max={1}
-      onCommit={(v) => setHill(props.k, v)}
-    />
-  );
-}
-
-/** One control line in an open panel: name left, control right. */
-function Ctl(props: { label: string; children: Element }) {
-  return <div class="pref-ctl"><span>{props.label}</span>{props.children}</div>;
+/** One control line in an open panel: name left (none on a single-slider row), control right. */
+function Ctl(props: { label?: string; children: Element }) {
+  return <div class={["pref-ctl", { solo: !props.label }]}>{props.label && <span>{props.label}</span>}{props.children}</div>;
 }
 
 function Panel(props: { k: TermKey }) {
-  const w = () => weights();
   switch (props.k) {
     case "official":
       return (
         <>
-          <Ctl label={ACTS_ON.official}><Mult k="official" label={ACTS_ON.official} /></Ctl>
+          <Ctl><RowSlider row="official" label={FACTORS.official.label} /></Ctl>
           <Ctl label="Hardest grade">
             <span class="seg sac" role="radiogroup" aria-label="Hardest trail grade allowed">
               <For each={[1, 2, 3, 4, 5, 6]}>{(s) => (
@@ -82,40 +71,40 @@ function Panel(props: { k: TermKey }) {
     case "slope":
       return (
         <>
-          <Ctl label="Uphill"><Shape k="uphill" label="Uphill: −1 gentle, +1 steep" /></Ctl>
-          <Ctl label="Downhill"><Shape k="downhill" label="Downhill: −1 gentle, +1 steep" /></Ctl>
-          <Ctl label={w().slope === 0 ? "Strength · off" : "Strength"}><Mult k="slope" label="Gradient strength" min={1} /></Ctl>
+          <Ctl label="Uphill"><RowSlider row="uphill" label="Uphill" /></Ctl>
+          <Ctl label="Downhill"><RowSlider row="downhill" label="Downhill" /></Ctl>
         </>
       );
     case "tech":
-      return (
-        <>
-          <Ctl label="Harder grades"><Shape k="technical" label="Harder grades: −1 avoid, +1 seek" /></Ctl>
-          <Ctl label={w().tech === 0 ? "Strength · off" : "Strength"}><Mult k="tech" label="Technical strength" min={1} /></Ctl>
-        </>
-      );
+      return <Ctl label="Harder grades"><RowSlider row="technical" label="Harder grades" /></Ctl>;
     default:
-      return <Ctl label={ACTS_ON[props.k]}><Mult k={props.k} label={ACTS_ON[props.k]} /></Ctl>;
+      return <Ctl><RowSlider row={props.k as Row} label={FACTORS[props.k].label} /></Ctl>;
   }
 }
 
-/** The row's value: the × it is set to, coloured by its effect; strength-only rows read "off" at 0. */
+const side = (n: number) => (n < 0 ? "avoid" : n > 0 ? "prefer" : "off");
+
+/** The row's value: its signed strength coloured by side; Gradient shows up and down, "off" when both are 0. */
 function Value(props: { k: TermKey }) {
-  const w = () => weights()[props.k];
-  const strength = () => props.k === "slope" || props.k === "tech";
-  const effect = () => (strength() ? (w() === 0 ? "off" : undefined) : word(props.k, w()));
-  return <span class="pref-x" data-w={effect()}>{effect() === "off" ? "off" : times(multiplierOf(props.k, w()))}</span>;
+  const one = () => tidyN(nOf(weights(), props.k === "tech" ? "technical" : (props.k as Row)));
+  const up = () => tidyN(nOf(weights(), "uphill"));
+  const down = () => tidyN(nOf(weights(), "downhill"));
+  return (
+    <Show when={props.k === "slope"} fallback={<span class="pref-x" data-w={side(one())}>{one() === 0 ? "off" : fmtN(one())}</span>}>
+      <span class="pref-x" data-w={up() === 0 && down() === 0 ? "off" : undefined}>
+        {up() === 0 && down() === 0 ? "off" : `↑${fmtN(up())} ↓${fmtN(down())}`}
+      </span>
+    </Show>
+  );
 }
 
-const PENALTY_ROWS: { k: keyof Penalties; label: string; log: boolean; min: number; max: number; step: number; fmt: (v: number) => string; parse?: (s: string) => number | null }[] = [
-  { k: "repeat", label: "Running a trail twice", log: true, min: 0.01, max: 1000, step: 0, fmt: times, parse: parseMultiplier },
-  { k: "avoid_factor", label: "Inside avoid areas", log: true, min: 1, max: 1000, step: 0, fmt: times, parse: parseMultiplier },
-  { k: "prefer_factor", label: "Inside prefer areas", log: true, min: 0.001, max: 1, step: 0, fmt: times, parse: parseMultiplier },
-  { k: "stem_m", label: "Free out-and-back at the start", log: false, min: 0, max: 5000, step: 10, fmt: (v) => `${Math.round(v)} m` },
-  {
-    k: "max_overlap", label: "Overlap between loops", log: false, min: 0, max: 1, step: 0.005, fmt: (v) => `${Math.round(v * 100)} %`,
-    parse: (s) => { const n = Number(s.replace(/[%\s]/g, "")); return s.trim() !== "" && Number.isFinite(n) ? n / 100 : null; },
-  },
+/** Advanced (ADR 0012): repeat and the area factors are signed strengths, stem and overlap plain sliders. */
+const PENALTY_ROWS: { k: keyof Penalties; label: string; scale: SliderScale; tone: "signed" | "plain"; toN: (f: number) => number; ofN: (n: number) => number; fmt: (v: number) => string }[] = [
+  { k: "repeat", label: "Running a trail twice", scale: SIGNED, tone: "signed", toN: penaltyN.repeat, ofN: repeatOf, fmt: fmtN },
+  { k: "avoid_factor", label: "Inside avoid areas", scale: signedScale(-100, 0), tone: "signed", toN: penaltyN.avoid, ofN: avoidOf, fmt: fmtN },
+  { k: "prefer_factor", label: "Inside prefer areas", scale: signedScale(0, 100), tone: "signed", toN: penaltyN.prefer, ofN: preferOf, fmt: fmtN },
+  { k: "stem_m", label: "Free out-and-back at the start", scale: linearScale(0, 5000, 10), tone: "plain", toN: (v) => v, ofN: (v) => v, fmt: (v) => `${Math.round(v)} m` },
+  { k: "max_overlap", label: "Overlap between loops", scale: linearScale(0, 1, 0.01), tone: "plain", toN: (v) => v, ofN: (v) => v, fmt: (v) => `${Math.round(v * 100)} %` },
 ];
 
 export function Preferences(props: {
@@ -159,10 +148,8 @@ export function Preferences(props: {
             </button>
             <Show when={open()}>
               <div class="pref-panel" id={id}>
-                {/* This loop's fact; the shape rows say what their −1…+1 means. Below ×1 prefers, above avoids (the colour says which). */}
-                <Show when={b()?.detail || k === "slope" || k === "tech"}>
-                  <p class="pref-hint">{[b()?.detail, k === "slope" || k === "tech" ? ACTS_ON[k] : ""].filter(Boolean).join(". ")}</p>
-                </Show>
+                {/* This loop's fact, then what + and − mean here. */}
+                <p class="pref-hint">{[b()?.detail, HINT[k]].filter(Boolean).join(". ")}</p>
                 <Panel k={k} />
               </div>
             </Show>
@@ -173,8 +160,8 @@ export function Preferences(props: {
         <summary>Advanced<ChevronDown size={14} class="pref-chev" aria-hidden="true" /></summary>
         <For each={PENALTY_ROWS}>{(p) => (
           <Ctl label={p.label}>
-            <ScrubField label={p.label} value={penalties()[p.k]} format={p.fmt} parse={p.parse}
-              scale={p.log ? "log" : "linear"} step={p.step} min={p.min} max={p.max} onCommit={(v) => setPenalty(p.k, v)} />
+            <Slider label={p.label} value={p.toN(penalties()[p.k])} scale={p.scale} format={p.fmt} tone={p.tone}
+              onCommit={(v) => setPenalty(p.k, p.ofN(v))} />
           </Ctl>
         )}</For>
       </details>

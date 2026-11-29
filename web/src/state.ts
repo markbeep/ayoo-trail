@@ -199,6 +199,11 @@ export function setWeight(k: NumericWeight, v: number) {
   setWeights((w) => ({ ...w, [k]: v }));
   settingsChanged();
 }
+/** A slider's whole new weights (ADR 0012's `withN`), one refresh. */
+export function setWeightsFrom(next: Weights) {
+  setWeights(next);
+  settingsChanged();
+}
 export function setClimb(c: Climb) {
   setClimbRaw(c);
   settingsChanged();
