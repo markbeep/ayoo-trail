@@ -8,6 +8,7 @@ import { ApiError, generate, routeVia, travel, type ClimbGoal } from "./api";
 import { clampMinutes, loadOrigins, withOrigin, type Stop, type TravelOrigin } from "./routes/travel";
 import { clampRadius, MAX_ZONES, ZONE_DEFAULT_M, type Zone } from "./routes/zones";
 import { decodeShare, DEFAULT_PENALTIES, encodeShare, MAX_CHECKPOINTS } from "./url";
+import { costViewFor, DEFAULT_TLM, tlmOnly, withCostView, type TlmMode } from "./routes/tlm";
 import { nearestOnRoute } from "./routes/gpx";
 import { copyId, mergeCopies } from "./routes/copies";
 
@@ -65,8 +66,8 @@ export const [strictness, setStrictnessRaw] = createSignal(0.8);
 export const [weights, setWeights] = createSignal<Weights>({ ...DEFAULT_WEIGHTS });
 /** Hardest SAC grade a loop may use, T1–T6 (D81). */
 export const [maxSac, setMaxSacRaw] = createSignal(3);
-/** Only ways on swisstopo's map (ADR 0007), on by default. */
-export const [tlmOnly, setTlmOnlyRaw] = createSignal(true);
+/** Which ways routes use (ADR 0009): swisstopo only, swisstopo preferred, or all of OSM. */
+export const [tlmMode, setTlmModeRaw] = createSignal<TlmMode>(DEFAULT_TLM);
 /** Repeat, area, stem and overlap penalties (D109). */
 export const [penalties, setPenaltiesRaw] = createSignal<Penalties>({ ...DEFAULT_PENALTIES });
 /** Avoid areas (D90). */
@@ -200,9 +201,11 @@ export function setClimb(c: Climb) {
   setClimbRaw(c);
   settingsChanged();
 }
-export function setTlmOnly(v: boolean) {
-  setTlmOnlyRaw(v);
-  settingsChanged();
+export function setTlmMode(m: TlmMode) {
+  const was = tlmOnly(tlmMode()); // read before the set: Solid applies it at the next flush
+  setTlmModeRaw(m);
+  setCostViewRaw(costViewFor(m, costView()));
+  if (was !== tlmOnly(m)) settingsChanged();
 }
 export function setPenalty(k: keyof Penalties, v: number) {
   setPenaltiesRaw((p) => ({ ...p, [k]: v }));
@@ -213,7 +216,7 @@ export function clearAll() {
   setWeights({ slope: 0, uphill: 0, downhill: 0, surface: 0, tech: 0, technical: 0, official: 0, forest: 0, urban: 0, traffic: 0, view: 0 });
   setClimbRaw("off");
   setMaxSacRaw(3);
-  setTlmOnlyRaw(true); // a way limit like the hardest grade: back to its default (ADR 0007)
+  setTlmModeRaw(DEFAULT_TLM); // a way limit like the hardest grade: back to its default (ADR 0007)
   setPenaltiesRaw({ ...DEFAULT_PENALTIES });
   setZonesRaw([]);
   save({ zones: [] });
@@ -225,7 +228,7 @@ export function resetDefaults() {
   setClimbRaw({ preset: "hilly" });
   setStrictnessRaw(0.8);
   setMaxSacRaw(3);
-  setTlmOnlyRaw(true);
+  setTlmModeRaw(DEFAULT_TLM);
   setPenaltiesRaw({ ...DEFAULT_PENALTIES });
   settingsChanged();
 }
@@ -266,14 +269,19 @@ export const removeCheckpoint = (i: number) => setCheckpoints(checkpoints().filt
 export const [history, setHistory] = createSignal<Record<string, Route[]>>({});
 export const [editError, setEditError] = createSignal<string | null>(null);
 /** Color the selected route by cost per meter (D54). */
-export const [costView, setCostView] = createSignal(false);
+export const [costView, setCostViewRaw] = createSignal(false);
+/** Cost view swaps "mark" for "osm" (same routing, no regeneration; ADR 0009). */
+export function setCostView(on: boolean) {
+  setCostViewRaw(on);
+  setTlmModeRaw(withCostView(tlmMode(), on));
+}
 /** `/api/route` takes at most 20 waypoints. */
 export const MAX_WAYPOINTS = 20;
 
 const withinDistance = (m: number) => Math.abs(m - distanceKm() * 1000) / (distanceKm() * 1000) <= 0.1;
 /** Re-route a loop through its waypoints under the current weights and its own climb pressure. */
 async function reroute(r: Route, wps: LatLon[], id: string): Promise<Route> {
-  const next = await routeVia(wps, { ...weights(), climb_pressure: r.climb_pressure }, maxSac(), climbTargetM(), zones(), penalties(), tlmOnly());
+  const next = await routeVia(wps, { ...weights(), climb_pressure: r.climb_pressure }, maxSac(), climbTargetM(), zones(), penalties(), tlmOnly(tlmMode()));
   return { ...next, id, copyOf: r.copyOf, climb_pressure: r.climb_pressure, distance_met: withinDistance(next.distance_m) };
 }
 const replaceRoute = (id: string, r: Route) => setRoutes((rs) => rs.map((x) => (x.id === id ? r : x)));
@@ -352,7 +360,7 @@ export async function findRoutes(opts: { keepOpen?: boolean } = {}) {
   setErrorMsg(null);
   setPickingStart(false);
   try {
-    const rs = await generate(from, distanceKm() * 1000, climbGoal(), weights(), maxSac(), zones(), penalties(), tlmOnly());
+    const rs = await generate(from, distanceKm() * 1000, climbGoal(), weights(), maxSac(), zones(), penalties(), tlmOnly(tlmMode()));
     if (mine !== seq) return; // a newer request superseded this one
     let all = rs;
     if (opts.keepOpen) {
@@ -383,7 +391,7 @@ export function shareLink(): string {
   const hash = encodeShare({
     start: start()!, km: distanceKm(), climb: climb(), strictness: strictness(),
     weights: weights(), maxSac: maxSac(), zones: [...zones()], checkpoints: [...checkpoints()], loop: i,
-    wps: r?.copyOf ? r.waypoints : null, penalties: penalties(), tlmOnly: tlmOnly(),
+    wps: r?.copyOf ? r.waypoints : null, penalties: penalties(), tlm: tlmMode(),
   });
   // A query, not a hash: link-preview crawlers only send the server the query (ADR 0006).
   return `${location.origin}${location.pathname}?${hash}`;
@@ -401,7 +409,7 @@ export async function openShared() {
   setWeights({ ...DEFAULT_WEIGHTS, ...s.weights });
   setMaxSacRaw(s.maxSac);
   setPenaltiesRaw(s.penalties);
-  setTlmOnlyRaw(s.tlmOnly);
+  setTlmModeRaw(s.tlm);
   setZonesRaw(s.zones);
   setCheckpointsRaw(s.checkpoints);
   flush(); // Solid 2.0 batches writes; findRoutes must read the shared values, not the stored ones

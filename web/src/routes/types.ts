@@ -65,6 +65,7 @@ export interface Route {
   climb_pressure: number;
   /** Cost per meter at each coordinate (the step leaving it). */
   cost_per_m: number[];
+  in_tlm?: boolean[];
   /** From coordinate `i` on, each term relative to its best possible value (1 = ideal), D61. */
   terms: ({ i: number } & Record<TermKey, number>)[];
   graph_date: string | null;

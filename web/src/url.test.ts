@@ -15,7 +15,7 @@ const share: Share = {
   loop: 2,
   wps: [{ lat: 47.2985, lon: 9.095 }, { lat: 47.31, lon: 9.12 }, { lat: 47.2985, lon: 9.095 }],
   penalties: { repeat: 5, avoid_factor: 5, prefer_factor: 0.5, stem_m: 500, max_overlap: 0.5 },
-  tlmOnly: true,
+  tlm: "swisstopo",
 };
 
 test("a share link round-trips", () => {
@@ -86,12 +86,11 @@ test("long must-pass loops share up to the server's 80 km", () => {
   assert.equal(decodeShare(encodeShare({ ...share, km: 81 })), null);
 });
 
-test("the swisstopo filter is on unless the link says v=0 (ADR 0007)", () => {
+test("swisstopo is the link default; mark and osm add v=0 (ADR 0009)", () => {
   assert.ok(!encodeShare(share).includes("v="));
-  const off = encodeShare({ ...share, tlmOnly: false });
-  assert.ok(off.includes("&v=0"), off);
-  assert.equal(decodeShare(off)?.tlmOnly, false);
-  assert.equal(decodeShare("s=47.3,9.1&d=10&c=max&t=1&x=3")?.tlmOnly, true);
+  for (const tlm of ["mark", "osm"] as const) assert.ok(encodeShare({ ...share, tlm }).includes("&v=0"));
+  assert.equal(decodeShare(encodeShare({ ...share, tlm: "mark" }))?.tlm, "mark");
+  assert.equal(decodeShare("s=47.3,9.1&d=10&c=max&t=1&x=3")?.tlm, "swisstopo");
 });
 
 test("distances keep one decimal", () => {

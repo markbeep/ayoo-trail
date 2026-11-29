@@ -5,8 +5,9 @@ import { ChevronDown } from "@lucide/solid";
 import { getHealth } from "../api";
 import type { BreakdownItem, BreakdownKey, Penalties, TermKey } from "../routes/types";
 import { MULT_MAX, MULT_MIN, multiplierOf, parseMultiplier, weightOf, word } from "../routes/multipliers";
+import { tlmOnly } from "../routes/tlm";
 import {
-  FACTORS, clearAll, maxSac, penalties, resetDefaults, setHill, setMaxSac, setPenalty, setTlmOnly, setWeight, tlmOnly, weights,
+  FACTORS, clearAll, maxSac, penalties, resetDefaults, setHill, setMaxSac, setPenalty, setTlmMode, setWeight, tlmMode, weights,
   type NumericWeight,
 } from "../state";
 import { ScrubField } from "./ScrubField";
@@ -70,7 +71,7 @@ function Panel(props: { k: TermKey }) {
               )}</For>
             </span>
           </Ctl>
-          <button role="switch" aria-checked={`${tlmOnly()}`} class={["pref-switch", { active: tlmOnly() }]} onClick={() => setTlmOnly(!tlmOnly())}>
+          <button role="switch" aria-checked={`${tlmOnly(tlmMode())}`} class={["pref-switch", { active: tlmOnly(tlmMode()) }]} onClick={() => setTlmMode(tlmOnly(tlmMode()) ? "mark" : "swisstopo")}>
             swisstopo paths only<span class="switch" aria-hidden="true" />
           </button>
         </>
