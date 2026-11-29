@@ -1,11 +1,12 @@
 import { createSignal, Show } from "solid-js";
-import { Check, Download, Link, LoaderCircle, RefreshCw, Trash2, TriangleAlert, Undo2 } from "@lucide/solid";
+import { Check, Download, Link, LoaderCircle, Pencil, RefreshCw, Trash2, TriangleAlert, Undo2 } from "@lucide/solid";
 import type { Route } from "../routes/types";
 import {
-  checkpoints, costView, tlmMode, editError, findRoutes, deleteCopy, hoverIndex, refreshing, setCostView, shareLink, stale, undoEdit,
+  checkpoints, costView, tlmMode, editError, editMode, setEditMode, findRoutes, deleteCopy, hoverIndex, refreshing, setCostView, shareLink, stale, undoEdit,
 } from "../state";
 import { costBucket, termBucket } from "../map/controller";
 import { narrow } from "../layout";
+import { setSnap } from "./Sheet";
 import { downloadGpx } from "../routes/gpx";
 import { km, meters, score } from "../routes/format";
 import { ElevationProfile } from "./ElevationProfile";
@@ -56,9 +57,13 @@ export function RouteCard(props: { route: Route; label: { name: string; star: st
 
       <ElevationProfile route={r()} />
 
-      <Show when={r().copyOf} fallback={
-        <p class="hint edit-hint">{narrow() ? "Drag a point on the map to move it, tap it to remove it." : "Drag a point to move it, drag the line to add one, click a point to remove it."}</p>
+      {/* Vias are edited only in map edit mode (ADR 0011); edited copies stay editable. */}
+      <Show when={editMode()} fallback={
+        <button class="link-btn edit-btn" onClick={() => { setEditMode(true); if (narrow()) setSnap("peek"); }}><Pencil size={14} />Edit route</button>
       }>
+        <p class="hint edit-hint">{narrow() ? "Tap the line to add a point, drag a point to move it, tap it to remove it." : "Click the line to add a point, drag a point to move it, click it to remove it."}</p>
+      </Show>
+      <Show when={r().copyOf}>
         <div class="edited">
           <span>Edited</span>
           <button class="link-btn" onClick={() => undoEdit(r().id)}><Undo2 size={14} />Undo</button>

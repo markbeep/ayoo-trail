@@ -8,7 +8,7 @@ import type { LatLon } from "../routes/types";
 import {
   hoverIndex, selected, setHoverIndex, baseMap, overlays, pickingStart, routes, selectedId, setPickingStart, setSelectedId, setStart, start,
   checkpoints, costView, tlmMode, editWaypoints, MAX_WAYPOINTS, refreshing, zones, moveZone, resizeZone,
-  origins, moveOrigin, travelReach, travelFocus, refreshTravel,
+  origins, moveOrigin, travelReach, travelFocus, refreshTravel, editMode, setEditMode,
 } from "../state";
 import { reachImage, timeTo } from "../routes/travel";
 
@@ -141,6 +141,8 @@ export function MapView(props: { padding: () => { left: number; right: number; t
   }, (p) => void ctl?.setHover(p), { defer: true });
   createEffect(selectedId, () => { setHoverIndex(null); }, { defer: true });
   if (!DEV_ROUTE) createEffect(() => selected()?.waypoints ?? ([] as LatLon[]), (w) => void ctl?.setHandles(w), { defer: true });
+  if (!DEV_ROUTE) createEffect(editMode, (on) => void ctl?.setEditMode(on), { defer: true });
+  createEffect(selectedId, (id) => { if (id === null) setEditMode(false); }, { defer: true });
   createEffect(costView, (on) => void ctl?.setCostView(on), { defer: true });
   createEffect(() => tlmMode() === "mark", (on) => void ctl?.setTlmView(on), { defer: true });
   createEffect(pickingStart, (p) => { el.classList.toggle("picking", p); }, { defer: true });
@@ -155,6 +157,8 @@ export function MapView(props: { padding: () => { left: number; right: number; t
           </div>
         )}
       </Show>
+      {/* On the map, so it stays reachable with the sheet at peek (ADR 0011). */}
+      <Show when={editMode()}><button class="edit-done" onClick={() => setEditMode(false)}>Done</button></Show>
       <Show when={menu()}>{(m) => <MapMenu menu={m()} onClose={() => setMenu(null)} />}</Show>
     </>
   );

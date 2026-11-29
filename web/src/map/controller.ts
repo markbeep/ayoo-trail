@@ -169,6 +169,8 @@ export class MapController {
   private wps: LatLon[] = [];
   private drag: { i: number; insert: boolean; at: LatLon | null; from: maplibregl.Point } | null = null;
   private justDragged = false;
+  /** Vias are shown and editable only in edit mode (ADR 0011). */
+  private editOn = false;
   private zones: readonly Zone[] = [];
   private zoneDrag: { i: number; edge: boolean; at: LatLon | null; from: maplibregl.Point } | null = null;
   private origins: readonly TravelOrigin[] = [];
@@ -215,8 +217,15 @@ export class MapController {
 
     this.map.on("click", (e) => {
       if (this.justDragged) { this.justDragged = false; return; }
-      const hit = this.map.queryRenderedFeatures(e.point, { layers: ["route-hit"] })[0];
-      const id = hit?.properties?.id;
+      const hits = this.map.queryRenderedFeatures(e.point, { layers: ["route-hit"] });
+      // Edit mode: a click or tap on the selected line adds a via there (ADR 0011).
+      const r = this.editOn && this.wps.length >= 2 && hits.some((f) => f.properties?.id === this.selected)
+        ? this.routes.find((x) => x.id === this.selected) : undefined;
+      if (r) {
+        const k = nearestIndex(r.geometry.coordinates, e.lngLat.lng, e.lngLat.lat);
+        return handlers.onWaypointInsert?.(legAt(r.geometry.coordinates, this.wps, k), { lat: e.lngLat.lat, lon: e.lngLat.lng });
+      }
+      const id = hits[0]?.properties?.id;
       if (typeof id === "string") handlers.onRouteClick?.(id);
       else handlers.onMapClick?.({ lat: e.lngLat.lat, lon: e.lngLat.lng }, e.point);
     });
@@ -262,7 +271,7 @@ export class MapController {
       this.map.queryRenderedFeatures(e.point, { layers: ["waypoints"] })[0];
     const onHandle = (e: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) => {
       const f = handleAt(e);
-      if (f && this.drag === null && this.wps.length) begin(e, Number(f.properties?.i), false);
+      if (f && this.editOn && this.drag === null && this.wps.length) begin(e, Number(f.properties?.i), false);
     };
     this.map.on("mousedown", "waypoints", onHandle);
     const onZone = (e: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) => {
@@ -284,11 +293,11 @@ export class MapController {
     this.map.on("touchstart", "overlay-travel-origins", (e) => { if (e.points.length === 1) onOrigin(e); });
     this.map.on("touchstart", "zone-handles", (e) => { if (e.points.length === 1) onZone(e); });
     this.map.on("touchstart", "waypoints", (e) => { if (e.points.length === 1) onHandle(e); });
-    // shortcut: adding points by dragging the line is mouse-only, so touch panning over the route still pans; add a long-press if phones need it.
+    // Dragging the line to add a point is mouse-only, so touch panning over the route still pans; touch taps add via `click` (ADR 0011).
     this.map.on("mousedown", "route-hit", (e) => {
       const r = this.routes.find((x) => x.id === this.selected);
       const onSel = e.features?.some((f) => f.properties?.id === this.selected);
-      if (!r || !onSel || handleAt(e) || this.wps.length < 2 || e.originalEvent.button !== 0) return;
+      if (!this.editOn || !r || !onSel || handleAt(e) || this.wps.length < 2 || e.originalEvent.button !== 0) return;
       const k = nearestIndex(r.geometry.coordinates, e.lngLat.lng, e.lngLat.lat);
       begin(e, legAt(r.geometry.coordinates, this.wps, k), true);
     });
@@ -341,8 +350,8 @@ export class MapController {
         return;
       }
       const d = this.drag;
-      if (!d) return;
       this.drag = null;
+      if (!d || !this.editOn) return;
       this.justDragged = true;
       canvas().style.cursor = "";
       if (d.at && d.insert) h.onWaypointInsert?.(d.i, d.at);
@@ -430,7 +439,8 @@ export class MapController {
     });
     this.map.addLayer({
       id: "waypoints", type: "circle", source: WAYPOINTS,
-      paint: { "circle-radius": 6, "circle-color": c.selected, "circle-stroke-color": c.casing, "circle-stroke-width": 2.5 },
+      // Larger on touch screens so a fingertip hits it (ADR 0011).
+      paint: { "circle-radius": matchMedia("(pointer: coarse)").matches ? 10 : 6, "circle-color": c.selected, "circle-stroke-color": c.casing, "circle-stroke-width": 2.5 },
     });
     this.map.addLayer({
       id: "zone-handles", type: "circle", source: ZONE_HANDLES,
@@ -577,7 +587,14 @@ export class MapController {
   }
 
   private drawHandles(points: LatLon[]) {
-    this.drawPoints(points.map((p, i) => [p, i] as [LatLon, number]).slice(1, -1));
+    this.drawPoints(this.editOn ? points.map((p, i) => [p, i] as [LatLon, number]).slice(1, -1) : []);
+  }
+
+  /** Map edit mode (ADR 0011): show the selected loop's vias and allow editing them. */
+  async setEditMode(on: boolean) {
+    this.editOn = on;
+    await this.ready;
+    this.drawHandles(this.wps);
   }
 
   private drawPoints(points: [LatLon, number][]) {

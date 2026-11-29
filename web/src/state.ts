@@ -80,6 +80,8 @@ export const [baseMap, setBaseMapRaw] = createSignal<BaseMapId>(stored.baseMap ?
 export const [overlays, setOverlaysRaw] = createSignal<readonly string[]>(stored.overlays ?? DEFAULT_OVERLAYS);
 export const [routes, setRoutes] = createSignal<Route[]>([]);
 export const [selectedId, setSelectedId] = createSignal<string | null>(null);
+/** Map edit mode for the selected loop's vias (ADR 0011); MapView ends it when nothing is selected. */
+export const [editMode, setEditMode] = createSignal(false);
 export const [status, setStatus] = createSignal<"idle" | "loading" | "error">("idle");
 /** A live refresh (D55) is in flight; unlike `status` it doesn't move the sheet. */
 export const [refreshing, setRefreshing] = createSignal(false);
@@ -348,6 +350,7 @@ export function editQuery() {
   clearTimeout(liveTimer);
   setRoutes([]);
   setSelectedId(null);
+  setEditMode(false);
   setHistory({});
   setEditError(null);
   setStale(false);

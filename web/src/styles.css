@@ -363,6 +363,12 @@ input { caret-color: var(--signal); }
 
 /* ---------- drag editing and cost view (D54) ---------- */
 .edit-hint { margin-top: 4px; }
+.edit-btn { margin-top: 8px; }
+/* Ends map edit mode (ADR 0011); top centre, clear of the brand, map tools and sheet. */
+.edit-done {
+  position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); top: calc(var(--edge) + env(safe-area-inset-top));
+  min-height: 36px; padding: 0 18px; background: var(--ink); color: var(--paper); font-weight: 800; font-size: 14px;
+}
 .edited { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 5px 8px; border: 1px solid var(--ink); font-weight: 700; font-size: 13px; }
 .edited span { margin-right: auto; }
 .cost-switch { margin-top: 4px; }
