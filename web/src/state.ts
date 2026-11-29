@@ -215,7 +215,7 @@ export function setPenalty(k: keyof Penalties, v: number) {
   setPenaltiesRaw((p) => ({ ...p, [k]: v }));
   settingsChanged();
 }
-/** Clear all (D108): only the distance drives the route. */
+/** Clear all (D108, ADR 0010): only the distance drives the route; checkpoints and travel origins go too. */
 export function clearAll() {
   setWeights({ slope: 0, uphill: 0, downhill: 0, surface: 0, tech: 0, technical: 0, official: 0, forest: 0, urban: 0, traffic: 0, view: 0 });
   setClimbRaw("off");
@@ -224,6 +224,8 @@ export function clearAll() {
   setPenaltiesRaw({ ...DEFAULT_PENALTIES });
   setZonesRaw([]);
   save({ zones: [] });
+  setCheckpoints([]);
+  setOrigins([]);
   settingsChanged();
 }
 /** Reset to defaults: every setting back to how a first visit starts; map areas stay. */

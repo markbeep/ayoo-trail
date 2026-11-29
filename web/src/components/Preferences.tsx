@@ -132,7 +132,7 @@ export function Preferences(props: {
       <header class="prefs-head">
         <h3>{props.heading ?? "Preferences"}</h3>
         <button class="link-btn" onClick={resetDefaults} title="Every preference back to its default; map areas stay">Defaults</button>
-        <button class="link-btn" onClick={clearAll} title="All preferences off, no climb goal, no areas: only the distance counts">Clear all</button>
+        <button class="link-btn" onClick={clearAll} title="All preferences off, no climb goal, no areas, checkpoints or travel origins: only the distance counts">Clear all</button>
       </header>
       <Show when={bar("climb")}>{(b) => (
         <div class="pref-row static" title={b().detail}>
