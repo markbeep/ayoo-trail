@@ -60,3 +60,10 @@ test("tidy", () => {
   assert.equal(tidyN(42.6), 43);
   assert.equal(tidyN(0.04), 0);
 });
+
+test("repeat prefer side", () => {
+  assert.equal(repeatOf(1), 0.5);
+  assert.equal(penaltyN.repeat(0.5), 1);
+  near(repeatOf(4), 0.2, 1e-9);
+  for (const n of [-100, -4, 0, 1, 4, 98]) near(penaltyN.repeat(repeatOf(n)), n, 1e-9);
+});

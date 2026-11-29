@@ -52,11 +52,11 @@ export function withN(w: Weights, row: Row, n: number): Weights {
 }
 
 // Penalty factors as n: avoid/repeat factor f ≥ 1 is −(f−1), prefer factor f ≤ 1 is 1/f − 1.
-export const repeatOf = (n: number) => Math.max(0.01, 1 - n);
+export const repeatOf = (n: number) => (n <= 0 ? 1 - n : Math.max(0.01, 1 / (1 + n)));
 export const avoidOf = (n: number) => 1 + Math.abs(n);
 export const preferOf = (n: number) => Math.max(0.001, 1 / (1 + Math.abs(n)));
 export const penaltyN = {
-  repeat: (f: number) => 1 - f,
+  repeat: (f: number) => (f >= 1 ? 1 - f : 1 / f - 1),
   avoid: (f: number) => 1 - f,
   prefer: (f: number) => 1 / f - 1,
 };
