@@ -65,9 +65,10 @@ export function RulerSlider(props: SliderProps) {
         class="ruler-win"
         onPointerDown={(e) => {
           if (e.button !== 0) return;
-          const p = pos(); // a touch during a glide catches the ruler where it is
+          const p = pos(); // a touch during a glide catches the ruler where it is, and commits there
+          const gliding = glide !== 0;
           stop();
-          drag = { x: e.clientX, p, t: e.timeStamp, vel: 0, moved: glide !== 0 };
+          drag = { x: e.clientX, p, t: e.timeStamp, vel: 0, moved: gliding };
           e.currentTarget.setPointerCapture(e.pointerId);
         }}
         onPointerMove={(e) => {
