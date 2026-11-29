@@ -201,10 +201,14 @@ export function setClimb(c: Climb) {
   setClimbRaw(c);
   settingsChanged();
 }
-export function setTlmMode(m: TlmMode) {
-  const was = tlmOnly(tlmMode()); // read before the set: Solid applies it at the next flush
+/** Write the mode and keep cost view off in "mark" (ADR 0009). */
+function applyTlm(m: TlmMode) {
   setTlmModeRaw(m);
   setCostViewRaw(costViewFor(m, costView()));
+}
+export function setTlmMode(m: TlmMode) {
+  const was = tlmOnly(tlmMode()); // read before the set: Solid applies it at the next flush
+  applyTlm(m);
   if (was !== tlmOnly(m)) settingsChanged();
 }
 export function setPenalty(k: keyof Penalties, v: number) {
@@ -216,7 +220,7 @@ export function clearAll() {
   setWeights({ slope: 0, uphill: 0, downhill: 0, surface: 0, tech: 0, technical: 0, official: 0, forest: 0, urban: 0, traffic: 0, view: 0 });
   setClimbRaw("off");
   setMaxSacRaw(3);
-  setTlmModeRaw(DEFAULT_TLM); // a way limit like the hardest grade: back to its default (ADR 0007)
+  applyTlm(DEFAULT_TLM); // a way limit like the hardest grade: back to its default (ADR 0007)
   setPenaltiesRaw({ ...DEFAULT_PENALTIES });
   setZonesRaw([]);
   save({ zones: [] });
@@ -228,7 +232,7 @@ export function resetDefaults() {
   setClimbRaw({ preset: "hilly" });
   setStrictnessRaw(0.8);
   setMaxSacRaw(3);
-  setTlmModeRaw(DEFAULT_TLM);
+  applyTlm(DEFAULT_TLM);
   setPenaltiesRaw({ ...DEFAULT_PENALTIES });
   settingsChanged();
 }
@@ -409,7 +413,7 @@ export async function openShared() {
   setWeights({ ...DEFAULT_WEIGHTS, ...s.weights });
   setMaxSacRaw(s.maxSac);
   setPenaltiesRaw(s.penalties);
-  setTlmModeRaw(s.tlm);
+  applyTlm(s.tlm);
   setZonesRaw(s.zones);
   setCheckpointsRaw(s.checkpoints);
   flush(); // Solid 2.0 batches writes; findRoutes must read the shared values, not the stored ones

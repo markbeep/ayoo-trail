@@ -21,7 +21,7 @@ export interface Share {
   /** The loop's waypoints when it was edited, else null. */
   wps: LatLon[] | null;
   penalties: Penalties;
-  /** Only ways on swisstopo's map (ADR 0007); `v=0` in the link turns it off. */
+  /** No `v` = swisstopo ways only; `v=0` = OSM routing, opened as "mark" (ADR 0009). */
   tlm: TlmMode;
 }
 
