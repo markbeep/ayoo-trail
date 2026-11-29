@@ -1,7 +1,7 @@
 // Run with `node --test web/src/url.test.ts` (Node strips the types).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decodeShare, encodeShare, type Share } from "./url.ts";
+import { decodeShare, encodeShare, sharedWeights, type Share } from "./url.ts";
 
 const share: Share = {
   start: { lat: 47.2985, lon: 9.095 },
@@ -102,4 +102,15 @@ test("slope_down round-trips and an 11-entry link leaves it unset", () => {
   assert.equal(d?.weights.slope_down, 2);
   const old = decodeShare("#s=47.2985,9.095&d=15&c=hilly&t=0.8&x=3&w=1,0,-1,1,1,-1,1,2.5,1,0,0");
   assert.equal(old?.weights.slope_down, undefined);
+});
+
+test("an old link's downhill strength follows its slope; a 12-entry link keeps its own", () => {
+  const defaults = { ...share.weights, slope: 1, slope_down: 1 };
+  assert.equal(sharedWeights({ slope: 2 }, defaults).slope_down, 2);
+  assert.equal(sharedWeights({ slope: 2, slope_down: 3 }, defaults).slope_down, 3);
+});
+
+test("weights in links keep four decimals", () => {
+  const d = decodeShare("#" + encodeShare({ ...share, weights: { ...share.weights, forest: 1.1368 } }));
+  assert.equal(d?.weights.forest, 1.1368);
 });

@@ -382,9 +382,8 @@ input { caret-color: var(--signal); }
 .cost-ramp i:nth-child(5) { background: var(--cost-5); }
 .cost-scale { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--muted); margin-top: 2px; }
 .tlm-key { display: inline-block; width: 12px; height: 4px; margin: 0 6px 2px 0; vertical-align: middle; }
-.tlm-key.off { margin-left: 12px; }
 .tlm-key.on { background: var(--tlm-on); }
-.tlm-key.off { background: var(--tlm-off); }
+.tlm-key.off { margin-left: 12px; background: var(--tlm-off); }
 .cost-legend strong { font-weight: 800; color: var(--ink); }
 
 /* ---------- start search (D57) ---------- */

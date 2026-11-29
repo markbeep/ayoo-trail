@@ -7,11 +7,10 @@ import type { BreakdownKey, Checkpoint, LatLon, Penalties, Route, Weights } from
 import { ApiError, generate, routeVia, travel, type ClimbGoal } from "./api";
 import { clampMinutes, loadOrigins, withOrigin, type Stop, type TravelOrigin } from "./routes/travel";
 import { clampRadius, MAX_ZONES, ZONE_DEFAULT_M, type Zone } from "./routes/zones";
-import { decodeShare, DEFAULT_PENALTIES, encodeShare, MAX_CHECKPOINTS } from "./url";
+import { decodeShare, sharedWeights, DEFAULT_PENALTIES, encodeShare, MAX_CHECKPOINTS } from "./url";
 import { costViewFor, DEFAULT_TLM, tlmOnly, withCostView, type TlmMode } from "./routes/tlm";
 import { nearestOnRoute } from "./routes/gpx";
 import { copyId, mergeCopies } from "./routes/copies";
-
 
 export type Hilliness = "gentle" | "hilly" | "mountain";
 export const HILLINESS: Record<Hilliness, { label: string; mPerKm: number }> = {
@@ -411,7 +410,7 @@ export async function openShared() {
   setDistanceKm(s.km);
   setClimbRaw(s.climb);
   setStrictnessRaw(s.strictness);
-  setWeights({ ...DEFAULT_WEIGHTS, ...s.weights });
+  setWeights(sharedWeights(s.weights, DEFAULT_WEIGHTS));
   setMaxSacRaw(s.maxSac);
   setPenaltiesRaw(s.penalties);
   applyTlm(s.tlm);

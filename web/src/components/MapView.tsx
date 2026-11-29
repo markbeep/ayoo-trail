@@ -77,7 +77,7 @@ export function MapView(props: { padding: () => { left: number; right: number; t
       },
       onWaypointInsert: (leg, p) => {
         const r = untrack(selected);
-        if (r && r.waypoints.length < MAX_WAYPOINTS) void editWaypoints(r.id, [...r.waypoints.slice(0, leg + 1), p, ...r.waypoints.slice(leg + 1)]);
+        if (r && !untrack(pickingStart) && r.waypoints.length < MAX_WAYPOINTS) void editWaypoints(r.id, [...r.waypoints.slice(0, leg + 1), p, ...r.waypoints.slice(leg + 1)]);
       },
       onWaypointRemove: (i) => {
         const r = untrack(selected);

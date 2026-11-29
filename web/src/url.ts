@@ -50,11 +50,14 @@ export const MAX_CHECKPOINTS = 50;
 // URLSearchParams decodes one level on read; the second keeps `,` and `;` in names apart.
 const nameOut = (n: string) => encodeURIComponent(encodeURIComponent(n));
 
+/** Weights from a link over the defaults; an 11-entry link has no slope_down and follows slope, as the server does. */
+export const sharedWeights = (w: Partial<Weights>, defaults: Weights): Weights => ({ ...defaults, slope_down: w.slope ?? defaults.slope, ...w });
+
 /** Compact `k=v&…` hash: plain numbers and commas, no JSON, so the link stays short and readable. */
 export function encodeShare(s: Share): string {
   const c = s.climb === "max" || s.climb === "off" ? s.climb : "preset" in s.climb ? s.climb.preset : String(Math.round(s.climb.m));
   const parts = [`s=${pt(s.start)}`, `d=${s.km}`, `c=${c}`, `t=${s.strictness}`, `x=${s.maxSac}`,
-    `w=${WEIGHTS.filter((k) => s.weights[k] !== undefined).map((k) => Math.round(s.weights[k]! * 100) / 100).join(",")}`];
+    `w=${WEIGHTS.filter((k) => s.weights[k] !== undefined).map((k) => Math.round(s.weights[k]! * 1e4) / 1e4).join(",")}`];
   if (s.loop) parts.push(`l=${s.loop}`);
   if (s.tlm !== "swisstopo") parts.push("v=0");
   if (PENALTIES.some(([k]) => s.penalties[k] !== DEFAULT_PENALTIES[k])) parts.push(`n=${PENALTIES.map(([k]) => s.penalties[k]).join(",")}`);

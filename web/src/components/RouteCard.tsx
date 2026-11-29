@@ -1,6 +1,7 @@
 import { createSignal, Show } from "solid-js";
 import { Check, Download, Link, LoaderCircle, Pencil, RefreshCw, Trash2, TriangleAlert, Undo2 } from "@lucide/solid";
 import type { Route } from "../routes/types";
+import { DEV_ROUTE } from "../dev/routeDebug";
 import {
   checkpoints, costView, tlmMode, editError, editMode, setEditMode, findRoutes, deleteCopy, hoverIndex, refreshing, setCostView, shareLink, stale, undoEdit,
 } from "../state";
@@ -59,7 +60,7 @@ export function RouteCard(props: { route: Route; label: { name: string; star: st
 
       {/* Vias are edited only in map edit mode (ADR 0011); edited copies stay editable. */}
       <Show when={editMode()} fallback={
-        <button class="link-btn edit-btn" onClick={() => { setEditMode(true); if (narrow()) setSnap("peek"); }}><Pencil size={14} />Edit route</button>
+        <Show when={!DEV_ROUTE}><button class="link-btn edit-btn" onClick={() => { setEditMode(true); if (narrow()) setSnap("peek"); }}><Pencil size={14} />Edit route</button></Show>
       }>
         <p class="hint edit-hint">{narrow() ? "Tap the line to add a point, drag a point to move it, tap it to remove it." : "Click the line to add a point, drag a point to move it, click it to remove it."}</p>
       </Show>

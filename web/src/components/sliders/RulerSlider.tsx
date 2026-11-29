@@ -1,6 +1,7 @@
 // Sliding ruler (ADR 0013): the scale moves under a fixed needle, drag it and let go to glide.
 // It commits once the ruler stops, so a live refresh (D55) runs once per gesture.
 import { createSignal, For, onCleanup } from "solid-js";
+import { tidyN } from "../../routes/signed";
 import { stepPos, type SliderProps } from "./scale";
 
 /** Ruler length for the full −100…+100 (or a plain scale's whole range), in px. */
@@ -14,6 +15,10 @@ export function RulerSlider(props: SliderProps) {
   const [live, setLive] = createSignal<number | null>(null);
   const pos = () => live() ?? props.scale.toPos(props.value);
   const v = () => (live() === null ? props.value : props.scale.fromPos(live()!));
+  const nowV = () => {
+    const c = Math.min(props.scale.max, Math.max(props.scale.min, v()));
+    return props.tone !== "plain" ? tidyN(c) : props.scale.fromPos(props.scale.toPos(c));
+  };
   const signed = () => props.tone !== "plain";
   const zero = () => (signed() ? props.scale.toPos(0) : 0);
   const side = () => (!signed() ? undefined : v() < 0 ? "avoid" : v() > 0 ? "prefer" : "off");
@@ -50,7 +55,7 @@ export function RulerSlider(props: SliderProps) {
   return (
     <span
       class="slider ruler" data-w={side()} role="slider" tabindex={0} aria-label={props.label}
-      aria-valuemin={props.scale.min} aria-valuemax={props.scale.max} aria-valuenow={v()} aria-valuetext={props.format(v())}
+      aria-valuemin={props.scale.min} aria-valuemax={props.scale.max} aria-valuenow={nowV()} aria-valuetext={props.format(v())}
       onKeyDown={(e) => {
         const d = e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -1 : 0;
         if (d) commit(stepPos(props.scale, props.value, d * (e.shiftKey ? 0.1 : 0.01)));

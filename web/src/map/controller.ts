@@ -356,7 +356,7 @@ export class MapController {
       }
       const d = this.drag;
       this.drag = null;
-      if (!d || !this.editOn) return;
+      if (!d || !this.editOn) { canvas().style.cursor = ""; return; }
       this.justDragged = true;
       canvas().style.cursor = "";
       if (d.at && d.insert) h.onWaypointInsert?.(d.i, d.at);

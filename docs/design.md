@@ -331,8 +331,8 @@ link (D91) reproduces the loop until the graph is rebuilt.
   `1 + |n|`. Drag the ruler under the centre needle and let go to glide; it commits
   once it stops, so changes regenerate live once per gesture (D55). The client
   converts to the API's exponent weights (D51, `routes/signed.ts`), so stored weights
-  and share links don't change. Uphill and Downhill (`slope`, `slope_down`) and
-  Harder grades (`tech`) are signed sliders with their own strength; "Running a trail
+  and share links don't change. Uphill (writes `uphill` ±1 + strength `slope`), Downhill (`downhill` ±1 +
+  `slope_down`) and Harder grades (`technical` ±1 + `tech`) are signed sliders; "Running a trail
   twice" and the avoid/prefer-area penalties are signed, stem and overlap plain.
   Marked trails also holds the hardest grade and the three-way swisstopo choice
   (ADR 0009): "swisstopo only" (`tlm_only`), "OSM, show gaps" (default) and "OSM
