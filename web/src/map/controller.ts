@@ -262,6 +262,11 @@ export class MapController {
   /** Drag a handle to move it, drag the selected line to add a point, click a handle to remove it. */
   private attachDrag(h: MapHandlers) {
     const canvas = () => this.map.getCanvas();
+    // A new gesture clears a flag no click consumed (touch may fire none after a via tap); registered
+    // before the handle listeners so the click right after a drag is still ignored (ADR 0011).
+    const fresh = () => { this.justDragged = false; };
+    this.map.on("mousedown", fresh);
+    this.map.on("touchstart", fresh);
     const begin = (e: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent, i: number, insert: boolean) => {
       e.preventDefault(); // keeps the map from panning
       this.drag = { i, insert, at: null, from: e.point };
