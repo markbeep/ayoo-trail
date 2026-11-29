@@ -454,7 +454,7 @@ button.pref-row:hover { background: var(--well); }
 .pref-more[open] > summary { border-bottom: 1px solid var(--line); }
 .pref-more .pref-ctl { padding-left: 2px; }
 @media (pointer: coarse) { .pref-row, .pref-ctl, .pref-switch, .pref-more > summary { min-height: 40px; } }
-/* ---------- signed sliders (ADR 0012), two prototypes for Q28: centre-fill and sliding ruler ---------- */
+/* ---------- signed sliders (ADR 0012), the sliding ruler (ADR 0013) ---------- */
 .pref-ctl:has(.slider) { grid-template-columns: 96px 1fr; }
 .pref-ctl.solo { grid-template-columns: 1fr; }
 .pref-more .pref-ctl:has(.slider) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
@@ -468,13 +468,6 @@ button.pref-row:hover { background: var(--well); }
 .slider:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 .slider-out { text-align: right; font-weight: 800; font-size: 13px; color: var(--tone); white-space: nowrap; }
 .slider[data-w="off"] .slider-out { color: var(--muted); font-weight: 600; }
-/* Centre-fill: hairline track, 0 tick, fill from 0 to an ink thumb. */
-.slider-track { position: relative; height: 28px; cursor: ew-resize; touch-action: pan-y; }
-.slider-track::before { content: ""; position: absolute; inset: 50% 0 auto; height: 1px; background: var(--muted); }
-.slider-zero { position: absolute; top: 8px; bottom: 8px; width: 1px; margin-left: -0.5px; background: var(--ink); }
-.slider-fill { position: absolute; top: calc(50% - 2px); height: 4px; background: var(--tone); }
-.slider-thumb { position: absolute; top: 6px; bottom: 6px; width: 3px; margin-left: -1.5px; background: var(--ink); }
-.slider-track:active .slider-thumb { top: 3px; bottom: 3px; }
 /* Ruler: the scale slides in a stone well under a fixed ink needle; the ends fade out. */
 .ruler-win {
   position: relative; height: 28px; overflow: hidden; background: var(--well); cursor: grab; touch-action: pan-y;
@@ -490,7 +483,7 @@ button.pref-row:hover { background: var(--well); }
   font: 600 10px/1 var(--font-narrow); font-style: normal; color: var(--muted); white-space: nowrap;
 }
 .ruler-needle { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); }
-@media (pointer: coarse) { .slider-track, .ruler-win { height: 40px; } .slider-thumb { top: 10px; bottom: 10px; } }
+@media (pointer: coarse) { .ruler-win { height: 40px; } }
 
 .scrub, .scrub-input {
   display: inline-block; width: 100%; min-height: 34px; padding: 6px 8px; text-align: right; font: inherit;

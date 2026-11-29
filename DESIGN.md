@@ -237,10 +237,19 @@ Square. Every radius is 0, including MapLibre's attribution, its info button and
 Timetable rows, one per loop: name, km, up, score. The column head row is stone with Archivo Narrow heads. The selected loop is inverted (ink ground, paper text) and its score turns a light signal red so it stays legible on ink. Rows fade to 35% while a live refresh replaces their figures.
 
 ### Preference rows (signature)
-Preferences live on the score bars (ADR 0008). One 30px row per bar, named as the bar: name `116px`, bar track `1fr`, score `30px`, the × it is set to `62px` (coloured avoid or prefer by its effect, muted "off" at ×1), chevron `14px`. Without a route the bar and score cells stay empty and the rows still line up. Tapping a row turns it stone and opens its panel below, hung off a 1px ink rule on the left: an optional muted fact line (the loop's figure for this term), then control lines (`1fr 104px`, label and scrub field, hairline between). The Marked trails panel also holds the T1–T6 segment and the "swisstopo paths only" switch. A collapsed "Advanced" fold ends the list. The head row carries "Why it scores N" (or "Preferences") with Defaults and Clear all as link buttons.
+Preferences live on the score bars (ADR 0008). One 30px row per bar, named as the bar: name `116px`, bar track `1fr`, score `30px`, the signed value it is set to `62px` (coloured avoid or prefer by its effect, muted "off" at 0), chevron `14px`. Without a route the bar and score cells stay empty and the rows still line up. Tapping a row turns it stone and opens its panel below, hung off a 1px ink rule on the left: an optional muted fact line (the loop's figure for this term), then control lines (label and ruler slider, hairline between). Controls are ruler sliders (below). The Marked trails panel also holds the T1–T6 segment and the three-way segmented control "swisstopo only / OSM, show gaps / OSM only" (ADR 0009). A collapsed "Advanced" fold ends the list. The head row carries "Why it scores N" (or "Preferences") with Defaults and Clear all as link buttons.
+
+### Ruler slider (signature)
+Preferences are signed sliders (ADR 0012, 0013). A 28px stone well (40px on touch) holds a ruler of ticks that slides under a fixed 2px ink centre needle, its ends faded out. Ticks are 1px muted, majors ink with Archivo Narrow numbers (−100, −10, −1, 0, 1, 10, 100); the scale is curved, fine near 0. A 3px bar runs from 0 to the needle, and the value (800, right-aligned, 46px) sits beside it. Drag to move, release to glide with momentum; the value commits when it stops. Within a hair of 0 it reads "off", muted. Negative is avoid red and positive prefer green, on both the bar and the value. This is an exception to "colour the effect word only" (ADR 0012): the bar carries the signed side too. Focus is the 2px ink outline.
+
+### Three-way segmented control
+The Segments style with three cells for the swisstopo check (ADR 0009). The middle cell, "OSM, show gaps", is the default. In that mode the route card carries a legend line: a 12×4 blue key for "on swisstopo's map" and a red one for "OSM only, may not exist", matching the loop's blue and red.
+
+### Edit route and Done
+"Edit route" is a link button with a pencil in the route card; it turns on map edit mode (ADR 0011). While editing, a square "Done" button sits top centre of the map, clear of the brand, map tools and sheet, so it stays reachable when the phone sheet is down at peek.
 
 ### Scrub field
-A right-aligned 800 tabular value on a stone well. Drag left or right to change it on a log scale; click to type (D106). Hover draws an ink border, the cursor is ew-resize; editing swaps to a paper input with an ink border. Disabled drops to 45% opacity.
+A right-aligned 800 tabular value on a stone well, now only for the query card's climb fields and the travel budget. Drag left or right to change it; click to type. Hover draws an ink border, the cursor is ew-resize; editing swaps to a paper input with an ink border. Disabled drops to 45% opacity.
 
 ### Inputs / Fields
 - **Style:** stone well, hairline border, 34px, 700 text; inside the query grid the field drops its border and background and sits in the ruled cell.

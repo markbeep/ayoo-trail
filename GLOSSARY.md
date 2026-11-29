@@ -10,6 +10,18 @@ A graph edge that matches a swissTLM3D road or path (`IN_TLM`). With the
 filter on, only these are routed (ADR 0007).
 _Avoid_: verified way, TLM-backed way, existing way
 
+**Mark gaps** (mode "OSM, show gaps"):
+Routing on every OSM way, with the loop drawn blue where a way is on swisstopo's map and red where it is not (ADR 0009). The default.
+_Avoid_: verify, validate
+
+**Edit mode**:
+The state where the selected loop's vias can be added, moved or removed on the map. Entered with "Edit route", left with "Done" (ADR 0011).
+_Avoid_: drag mode
+
+**Signed strength**:
+A preference's value on −100…+100: 0 is off, negative avoids, positive prefers, and the row's factor is `1 + |n|` (ADR 0012).
+_Avoid_: multiplier, weight (in UI copy)
+
 ## Travel time
 
 **Travel origin**:

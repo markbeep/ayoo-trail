@@ -10,7 +10,7 @@ import {
   FACTORS, clearAll, maxSac, penalties, resetDefaults, setMaxSac, setPenalty, setTlmMode, setWeightsFrom, tlmMode, weights,
 } from "../state";
 import { linearScale, signedScale, type SliderScale } from "./sliders/scale";
-import { Slider } from "./sliders/Slider";
+import { RulerSlider as Slider } from "./sliders/RulerSlider";
 
 const [hasView, setHasView] = createSignal(false);
 void getHealth().then((h) => setHasView(h.view)).catch(() => {});

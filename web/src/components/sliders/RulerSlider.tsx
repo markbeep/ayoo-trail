@@ -1,4 +1,4 @@
-// Sliding ruler (Q28 prototype): the scale moves under a fixed needle, drag it and let go to glide.
+// Sliding ruler (ADR 0013): the scale moves under a fixed needle, drag it and let go to glide.
 // It commits once the ruler stops, so a live refresh (D55) runs once per gesture.
 import { createSignal, For, onCleanup } from "solid-js";
 import { stepPos, type SliderProps } from "./scale";

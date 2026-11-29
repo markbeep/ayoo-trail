@@ -3,7 +3,7 @@ import { nToPos, posToN, tidyN } from "../../routes/signed.ts";
 
 export interface SliderScale { min: number; max: number; toPos(v: number): number; fromPos(p: number): number }
 
-/** Both slider designs take these, so either can stand in for the other (Q28). */
+/** The ruler slider's props. */
 export interface SliderProps {
   label: string; value: number; scale: SliderScale; format: (v: number) => string; onCommit: (v: number) => void;
   tone?: "signed" | "plain";

@@ -59,7 +59,10 @@ License conclusions checked on this date:
   20 m); sets the edge flag `IN_TLM`. 92.6 % of the CH graph's length matches
   (the rest includes everything abroad).
 - **Cost**: part of the 3.4 min CH import (not timed on its own). The raw file is not needed after the import.
-- **Status**: built; the client's filter is on by default.
+- **Modes** (ADR 0009): "swisstopo only" routes on `IN_TLM` ways; "OSM, show gaps"
+  (default) routes on all ways and draws the loop blue where `IN_TLM`, red elsewhere
+  (outside CH/FL everything is red); "OSM only" routes the same, drawn plain.
+- **Status**: built.
 
 ## Forest and land cover
 

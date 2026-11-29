@@ -290,12 +290,15 @@ identify (`ch.astra.wanderland`) straight from the browser (D103).
 
 `route` = `{geometry: GeoJSON LineString with [lon, lat, z], waypoints:
 [{lat, lon}], distance_m, climb_m, descent_m, score, breakdown,
-official_share, distance_met, graph_date, climb_pressure, cost_per_m}`.
+official_share, distance_met, graph_date, climb_pressure, cost_per_m, in_tlm}`.
 `climb_pressure` is what the route was generated with; the client sends it back
 in `profile.weights` when re-routing an edit. `cost_per_m` has one value per
 coordinate (the step leaving it) for the color-by-cost view (D54). `waypoints` are the via points the
 route was built from, so the client can place drag handles; `generate` returns
-them with every route.
+them with every route. `in_tlm` has one bool per coordinate (the step leaving it): that
+step's way is on swisstopo's map (`IN_TLM`), for the blue/red drawing (ADR 0009).
+`profile.weights.slope_down` is the downhill strength; unset it follows `slope`, so old
+clients and links are unchanged (ADR 0012).
 
 Exclusion `mode` (D90, D97): `penalize` (soft avoid, cost ×5), `block` (hard
 avoid, not traversable), `prefer` (soft prefer, cost ×0.5; the A* bound drops by
@@ -321,13 +324,23 @@ link (D91) reproduces the loop until the graph is rebuilt.
   last one used; no default, D111), distance (one decimal), climb goal
   (Off/Gentle/Hilly/Mountain/Max, meters, strictness), Find loops; the loops as
   timetable rows; then the preferences on the route card's score bars (ADR 0008):
-  one row per bar, tapping it opens its controls (a multiplier per term, the hill
-  and technical shapes; Marked trails also holds the hardest grade and "Only ways
-  on swisstopo's map", ADR 0007), and an Advanced fold with the penalties. Before
-  a route exists the same rows show without bars. Every number is a scrub field: drag
-  left/right (log scale for multipliers, Shift ×10), click to type, arrow keys
-  step; it commits on release and changes regenerate live (D55). "Clear all"
-  (D108) leaves only the distance.
+  one row per bar, tapping it opens its controls, and an Advanced fold with the
+  penalties. Before a route exists the same rows show without bars. Preferences are
+  signed ruler sliders (ADR 0012, 0013): 0 is off, negative avoids the row's thing,
+  positive prefers it, on a curved −100…+100 scale where the row's key factor is
+  `1 + |n|`. Drag the ruler under the centre needle and let go to glide; it commits
+  once it stops, so changes regenerate live once per gesture (D55). The client
+  converts to the API's exponent weights (D51, `routes/signed.ts`), so stored weights
+  and share links don't change. Uphill and Downhill (`slope`, `slope_down`) and
+  Harder grades (`tech`) are signed sliders with their own strength; "Running a trail
+  twice" and the avoid/prefer-area penalties are signed, stem and overlap plain.
+  Marked trails also holds the hardest grade and the three-way swisstopo choice
+  (ADR 0009): "swisstopo only" (`tlm_only`), "OSM, show gaps" (default) and "OSM
+  only". The middle mode draws the selected loop blue where `in_tlm` and red where
+  not, with a legend in the route card; it and "Color by preference" exclude each
+  other. Travel budget and the query card's climb fields keep scrub fields (drag,
+  Shift ×10, click to type). "Clear all" (D108, ADR 0010) leaves only the distance
+  and removes all map markers.
 - Presets follow the distance (30/60/90 m per km); a typed target is fixed
   meters; Max asks for as much climb as possible.
 - A "must-pass areas need at least N km" error offers "Use N km".
@@ -342,7 +355,9 @@ link (D91) reproduces the loop until the graph is rebuilt.
   (ADR 0005). Pointing at an origin's list row shows only its reach.
 - Home-screen install (D113): apple-touch-icon and a manifest, no service worker.
 - The selected loop is drag-editable with Undo/Reset and an optional
-  color-by-cost view (D54).
+  color-by-cost view (D54). Vias change only in map edit mode (ADR 0011): "Edit route"
+  in the route card turns it on, "Done" (on the map) ends it, and it ends when the
+  loops are cleared or none is selected.
 - Base map: swisstopo WMTS fetched directly by the browser from
   `wmts.geo.admin.ch` (CORS `*`, CDN-cached, `©swisstopo` attribution):
   `pixelkarte-farbe` (JPEG, maxzoom 18) by default, `swissimage` satellite
@@ -360,7 +375,8 @@ link (D91) reproduces the loop until the graph is rebuilt.
   Clicking a card highlights the route and shows the elevation profile (read
   from the geometry Z values; reverse the sliced coordinates when `from_t >
   to_t`) and score breakdown. Out-of-band results are labeled "closest match".
-- Drag editing: edit mode reveals handles at the interior waypoints; dragging
+- Drag editing: edit mode (ADR 0011; tap the line to add a via, tap a via to remove it)
+  reveals handles at the interior waypoints; dragging
   shows a ghost line, and releasing calls `POST /api/route` with the new
   waypoints. Dragging a segment midpoint inserts a new waypoint there, so a
   15 km loop can be shaped with more than two anchors. Live stats and score
@@ -378,7 +394,8 @@ link (D91) reproduces the loop until the graph is rebuilt.
   localStorage. A share link (D91) puts the query, the areas (with a kind/hard
   flag, D97), the checkpoints, the selected loop and its edited points in the
   URL query (older links: the hash, still read); opening it regenerates and
-  re-applies the edit. No router library.
+  re-applies the edit. `v=0` means OSM routing and a missing `v` means swisstopo only
+  (ADR 0009); `v=0` opens in "show gaps". No router library.
 - No SSR, except link previews (ADR 0006): `GET /` with a share query adds
   `og:` tags (title "Loop A · 15.6 km · 743 m climb") pointing at
   `/api/og.jpg?<query>`, which the server renders from the regenerated loop

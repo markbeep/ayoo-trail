@@ -12,7 +12,6 @@ import { costViewFor, DEFAULT_TLM, tlmOnly, withCostView, type TlmMode } from ".
 import { nearestOnRoute } from "./routes/gpx";
 import { copyId, mergeCopies } from "./routes/copies";
 
-export type NumericWeight = Exclude<keyof Weights, "uphill" | "downhill" | "technical" | "climb_pressure">;
 
 export type Hilliness = "gentle" | "hilly" | "mountain";
 export const HILLINESS: Record<Hilliness, { label: string; mPerKm: number }> = {
@@ -189,14 +188,6 @@ function settingsChanged() {
 }
 export function setMaxSac(v: number) {
   setMaxSacRaw(v);
-  settingsChanged();
-}
-export function setHill(k: "uphill" | "downhill" | "technical", v: number) {
-  setWeights((w) => ({ ...w, [k]: v }));
-  settingsChanged();
-}
-export function setWeight(k: NumericWeight, v: number) {
-  setWeights((w) => ({ ...w, [k]: v }));
   settingsChanged();
 }
 /** A slider's whole new weights (ADR 0012's `withN`), one refresh. */
