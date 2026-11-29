@@ -19,6 +19,8 @@ export interface Penalties { repeat: number; avoid_factor: number; prefer_factor
 
 export interface Weights {
   slope: number;
+  /** Descent-band strength (ADR 0012); unset follows `slope`. */
+  slope_down?: number;
   uphill: number;
   downhill: number;
   surface: number;

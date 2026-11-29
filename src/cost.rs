@@ -67,6 +67,8 @@ pub(crate) fn traffic_class(highway: u8) -> usize {
 pub struct Weights {
     /// Strength of the slope term; `uphill`/`downhill` pick its direction preferences.
     pub slope: f32,
+    /// Strength on descent bands (ADR 0012); absent follows `slope`.
+    pub slope_down: Option<f32>,
     /// -1 gentle, 0 any, +1 steep, interpolated (D53).
     pub uphill: f32,
     pub downhill: f32,
@@ -86,6 +88,11 @@ pub struct Weights {
 }
 
 impl Weights {
+    /// Slope strength for descent bands (ADR 0012).
+    pub fn descent_strength(&self) -> f32 {
+        self.slope_down.unwrap_or(self.slope)
+    }
+
     /// Every exponent at 1 and no climb pressure, keeping the uphill/downhill/technical choice: the
     /// scale score bars use, so they show the route rather than how much a term matters (D73).
     pub fn unit(&self) -> Weights {
@@ -103,6 +110,7 @@ impl Default for Weights {
     fn default() -> Self {
         Weights {
             slope: 1.0,
+            slope_down: None,
             uphill: 0.0,
             downhill: -1.0,
             surface: 1.0,
@@ -214,7 +222,9 @@ impl Profile {
         let signed = [w.surface, w.official, w.forest, w.urban, w.traffic, w.view];
         let ok = |v: f32, r: std::ops::RangeInclusive<f32>| v.is_finite() && r.contains(&v);
         if !signed.iter().all(|&v| ok(v, -MAX_WEIGHT..=MAX_WEIGHT))
-            || ![w.slope, w.tech].iter().all(|&v| ok(v, 0.0..=MAX_WEIGHT))
+            || ![w.slope, w.descent_strength(), w.tech]
+                .iter()
+                .all(|&v| ok(v, 0.0..=MAX_WEIGHT))
             || !ok(w.uphill, -1.0..=1.0)
             || !ok(w.downhill, -1.0..=1.0)
             || !ok(w.technical, -1.0..=1.0)
@@ -287,7 +297,12 @@ fn weighted_slope(w: &Weights) -> [f32; GRADE_BANDS] {
     let discount = 1.0 - CLIMB_DISCOUNT * w.climb_pressure;
     let raw = slope_table(w);
     std::array::from_fn(|i| {
-        weighted(raw[i], w.slope) * if i == GRADE_BANDS / 2 { 1.0 } else { discount }
+        let strength = if i < GRADE_BANDS / 2 {
+            w.descent_strength()
+        } else {
+            w.slope
+        };
+        weighted(raw[i], strength) * if i == GRADE_BANDS / 2 { 1.0 } else { discount }
     })
 }
 

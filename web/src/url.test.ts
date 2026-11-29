@@ -96,3 +96,10 @@ test("swisstopo is the link default; mark and osm add v=0 (ADR 0009)", () => {
 test("distances keep one decimal", () => {
   assert.equal(decodeShare(encodeShare({ ...share, km: 16.5 }))?.km, 16.5);
 });
+
+test("slope_down round-trips and an 11-entry link leaves it unset", () => {
+  const d = decodeShare("#" + encodeShare({ ...share, weights: { ...share.weights, slope_down: 2 } }));
+  assert.equal(d?.weights.slope_down, 2);
+  const old = decodeShare("#s=47.2985,9.095&d=15&c=hilly&t=0.8&x=3&w=1,0,-1,1,1,-1,1,2.5,1,0,0");
+  assert.equal(old?.weights.slope_down, undefined);
+});

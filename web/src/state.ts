@@ -22,7 +22,7 @@ export const HILLINESS: Record<Hilliness, { label: string; mPerKm: number }> = {
 };
 export const DISTANCE_PRESETS_KM = [10, 15, 21] as const;
 
-export const DEFAULT_WEIGHTS: Weights = { slope: 1, uphill: 0, downhill: -1, surface: 1, tech: 1, technical: -1, official: 1, forest: 1, urban: 1, traffic: 1, view: 0 };
+export const DEFAULT_WEIGHTS: Weights = { slope: 1, slope_down: 1, uphill: 0, downhill: -1, surface: 1, tech: 1, technical: -1, official: 1, forest: 1, urban: 1, traffic: 1, view: 0 };
 
 /** Score bar labels. */
 export const FACTORS: Record<BreakdownKey, { label: string }> = {
@@ -219,7 +219,7 @@ export function setPenalty(k: keyof Penalties, v: number) {
 }
 /** Clear all (D108, ADR 0010): only the distance drives the route; checkpoints and travel origins go too. */
 export function clearAll() {
-  setWeights({ slope: 0, uphill: 0, downhill: 0, surface: 0, tech: 0, technical: 0, official: 0, forest: 0, urban: 0, traffic: 0, view: 0 });
+  setWeights({ slope: 0, slope_down: 0, uphill: 0, downhill: 0, surface: 0, tech: 0, technical: 0, official: 0, forest: 0, urban: 0, traffic: 0, view: 0 });
   setClimbRaw("off");
   setMaxSacRaw(3);
   applyTlm(DEFAULT_TLM); // a way limit like the hardest grade: back to its default (ADR 0007)

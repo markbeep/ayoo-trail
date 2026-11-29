@@ -32,6 +32,7 @@ const PEAKS: [(&str, LatLon); 7] = [
 fn request(max_sac: u8, distance_m: f64) -> GenerateRequest {
     let off = Weights {
         slope: 0.0,
+        slope_down: None,
         uphill: 0.0,
         downhill: 0.0,
         surface: 0.0,

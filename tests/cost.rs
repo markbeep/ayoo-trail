@@ -58,6 +58,40 @@ fn mixed_histogram_averages_band_factors() {
 }
 
 #[test]
+fn slope_down_weights_only_descent_bands() {
+    let w = Weights {
+        slope: 0.0,
+        slope_down: Some(2.0),
+        downhill: -1.0,
+        ..Weights::default()
+    };
+    let at = |band: usize| {
+        let mut a = gravel();
+        a.grade[band] = 255;
+        edge_factors(&one_edge(1000.0, a), 0, F, &w).slope
+    };
+    assert!(at(0) > at(4), "steep descent costs more than flat");
+    assert!((at(8) - at(4)).abs() < 1e-5, "steep ascent equals flat");
+}
+
+#[test]
+fn slope_down_absent_matches_slope() {
+    let mut a = gravel();
+    a.grade[0] = 255;
+    let g = one_edge(1000.0, a);
+    let w = |slope_down| Weights {
+        slope: 1.5,
+        slope_down,
+        downhill: -1.0,
+        ..Weights::default()
+    };
+    assert_eq!(
+        edge_factors(&g, 0, F, &w(None)).slope,
+        edge_factors(&g, 0, F, &w(Some(1.5))).slope
+    );
+}
+
+#[test]
 fn slope_preference_is_per_direction() {
     // 100 % of the edge in the steepest descent band forward (so steepest ascent backward).
     let mut a = gravel();
@@ -113,9 +147,10 @@ fn slope_preference_is_per_direction() {
 fn min_cost_per_m_stays_admissible_for_every_slope_preference() {
     for up in [-1.0, -0.4, 0.0, 0.7, 1.0] {
         for down in [-1.0, -0.4, 0.0, 0.7, 1.0] {
-            for climb_pressure in [0.0, 0.5, 1.0] {
+            for (climb_pressure, slope_down) in [(0.0, None), (0.5, Some(0.0)), (1.0, Some(3.0))] {
                 let p = Profile {
                     weights: Weights {
+                        slope_down,
                         uphill: up,
                         downhill: down,
                         climb_pressure,

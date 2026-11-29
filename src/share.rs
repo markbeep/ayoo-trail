@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 
 /// Weight order in `w=`, as in `url.ts`.
-const WEIGHTS: [&str; 11] = [
+const WEIGHTS: [&str; 12] = [
     "slope",
     "uphill",
     "downhill",
@@ -18,6 +18,7 @@ const WEIGHTS: [&str; 11] = [
     "urban",
     "traffic",
     "view",
+    "slope_down",
 ];
 const PENALTIES: [&str; 5] = [
     "repeat",
@@ -63,6 +64,8 @@ pub fn decode(q: &HashMap<String, String>) -> Option<SharedLoop> {
         let v = match w.get(i).filter(|s| !s.is_empty()) {
             Some(s) => num(s)?,
             None => match *k {
+                // Older links have no downhill strength: it stays unset and follows `slope`.
+                "slope_down" => continue,
                 "uphill" | "view" => 0.0,
                 "downhill" | "technical" => -1.0,
                 _ => 1.0,
@@ -149,6 +152,16 @@ mod tests {
         assert_eq!(s.index, 2);
         assert_eq!(s.wps.unwrap().as_array().unwrap().len(), 2);
         assert_eq!(s.climb_target_m, Some(900.0));
+    }
+
+    #[test]
+    fn slope_down_is_the_twelfth_weight_and_optional() {
+        let base = "s=47.3,9.1&d=10&t=1&x=3&c=max";
+        let w = |s: &str| decode(&q(s)).unwrap().generate["profile"]["weights"].clone();
+        let old = w(&format!("{base}&w=1,0,-1,1,1,-1,1,1,1,1,0"));
+        assert!(old.get("slope_down").is_none());
+        let new = w(&format!("{base}&w=1,0,-1,1,1,-1,1,1,1,1,0,2"));
+        assert_eq!(new["slope_down"], json!(2.0));
     }
 
     #[test]

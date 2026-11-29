@@ -36,10 +36,10 @@ const r5 = (x: number) => Math.round(x * 1e5) / 1e5;
 const pt = (p: LatLon) => `${r5(p.lat)},${r5(p.lon)}`;
 
 /** Weight order in `w=`; new terms go at the end so older links still parse. */
-const WEIGHTS = ["slope", "uphill", "downhill", "surface", "tech", "technical", "official", "forest", "urban", "traffic", "view"] as const;
+const WEIGHTS = ["slope", "uphill", "downhill", "surface", "tech", "technical", "official", "forest", "urban", "traffic", "view", "slope_down"] as const;
 const HILLS = new Set(["uphill", "downhill", "technical"]);
 /** Strength-only terms: 0–100; the rest −100–100 (D106). */
-const STRENGTH = new Set(["slope", "tech"]);
+const STRENGTH = new Set(["slope", "tech", "slope_down"]);
 const PRESETS = ["gentle", "hilly", "mountain"];
 /** Zone flag in `z=` (D97): absent = soft avoid, as in links before it. */
 const ZONE_FLAGS: Record<string, Pick<Zone, "kind" | "hard">> = {
@@ -54,7 +54,7 @@ const nameOut = (n: string) => encodeURIComponent(encodeURIComponent(n));
 export function encodeShare(s: Share): string {
   const c = s.climb === "max" || s.climb === "off" ? s.climb : "preset" in s.climb ? s.climb.preset : String(Math.round(s.climb.m));
   const parts = [`s=${pt(s.start)}`, `d=${s.km}`, `c=${c}`, `t=${s.strictness}`, `x=${s.maxSac}`,
-    `w=${WEIGHTS.map((k) => Math.round(s.weights[k] * 100) / 100).join(",")}`];
+    `w=${WEIGHTS.filter((k) => s.weights[k] !== undefined).map((k) => Math.round(s.weights[k]! * 100) / 100).join(",")}`];
   if (s.loop) parts.push(`l=${s.loop}`);
   if (s.tlm !== "swisstopo") parts.push("v=0");
   if (PENALTIES.some(([k]) => s.penalties[k] !== DEFAULT_PENALTIES[k])) parts.push(`n=${PENALTIES.map(([k]) => s.penalties[k]).join(",")}`);
@@ -88,6 +88,7 @@ export function decodeShare(hash: string): Share | null {
     const weights = {} as Weights;
     WEIGHTS.forEach((k, i) => {
       const hill = HILLS.has(k);
+      if (k === "slope_down" && (w[i] === undefined || w[i] === "")) return; // older link: follows slope
       weights[k] = w[i] === undefined || w[i] === "" ? (k === "uphill" || k === "view" ? 0 : hill ? -1 : 1) : num(w[i], hill ? -1 : STRENGTH.has(k) ? 0 : -100, hill ? 1 : 100);
     });
     const c = q.get("c") ?? "";
