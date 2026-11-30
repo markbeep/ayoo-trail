@@ -9,6 +9,7 @@ import {
   hoverIndex, selected, setHoverIndex, baseMap, overlays, pickingStart, routes, selectedId, setPickingStart, setSelectedId, setStart, start,
   checkpoints, costView, tlmMode, editWaypoints, MAX_WAYPOINTS, refreshing, zones, moveZone, resizeZone,
   origins, moveOrigin, travelReach, travelFocus, refreshTravel, editMode, setEditMode,
+  mode, stops, addStop, moveStop, pickingStop, setPickingStop,
 } from "../state";
 import { reachImage, timeTo } from "../routes/travel";
 
@@ -25,6 +26,9 @@ export function MapView(props: { padding: () => { left: number; right: number; t
   const [menu, setMenu] = createSignal<MenuState | null>(null);
   // Travel time per origin at the pointer, or at a tap on touch screens (ADR 0005).
   const [tip, setTip] = createSignal<{ p: LatLon; x: number; y: number } | null>(null);
+  const picking = () => pickingStart() || pickingStop();
+  // Stops stay stored but hidden in loop mode (ADR 0015).
+  const shownStops = (): LatLon[] => (mode() === "ab" ? stops().map(({ lat, lon }) => ({ lat, lon })) : []);
   const travelOn = () => overlays().includes("travel") && travelReach() !== null;
   const tipLines = () => {
     const r = travelReach(), t = tip();
@@ -62,6 +66,9 @@ export function MapView(props: { padding: () => { left: number; right: number; t
         else if (pickingStart()) {
           setStart(p);
           setPickingStart(false);
+        } else if (pickingStop()) {
+          addStop(p);
+          setPickingStop(false);
         } else if (DEV_ROUTE) addWaypoint(p);
         else void ctl?.showInfo(p);
       },
@@ -69,6 +76,7 @@ export function MapView(props: { padding: () => { left: number; right: number; t
       onZoneMove: moveZone,
       onZoneResize: resizeZone,
       onOriginMove: moveOrigin,
+      onStopMove: moveStop,
       onPointer: (p, at) => setTip(p && untrack(travelOn) ? { p, ...at } : null),
       onMoveStart: () => { setMenu(null); setTip(null); },
       onWaypointMove: (i, p) => {
@@ -81,8 +89,8 @@ export function MapView(props: { padding: () => { left: number; right: number; t
       },
       onWaypointRemove: (i) => {
         const r = untrack(selected);
-        // Keep the start, the finish and at least one point to turn at.
-        if (r && r.waypoints.length > 3) void editWaypoints(r.id, r.waypoints.filter((_, j) => j !== i));
+        // A loop keeps the start, the finish and one point to turn at; A→B only its two ends.
+        if (r && r.waypoints.length > (untrack(mode) === "ab" ? 2 : 3)) void editWaypoints(r.id, r.waypoints.filter((_, j) => j !== i));
       },
       onRouteHover: (p) => {
         const r = untrack(selected);
@@ -103,8 +111,9 @@ export function MapView(props: { padding: () => { left: number; right: number; t
     void c.setZones(untrack(zones));
     void c.setCheckpoints(untrack(checkpoints));
     void c.setOrigins(untrack(origins));
+    void c.setStops(untrack(shownStops));
     refreshTravel(); // stored origins with the overlay on
-    el.classList.toggle("picking", untrack(pickingStart));
+    el.classList.toggle("picking", untrack(picking));
     return () => c.destroy();
   });
 
@@ -117,6 +126,7 @@ export function MapView(props: { padding: () => { left: number; right: number; t
   createEffect(zones, (z) => void ctl?.setZones(z), { defer: true });
   createEffect(checkpoints, (c) => void ctl?.setCheckpoints(c), { defer: true });
   createEffect(origins, (o) => void ctl?.setOrigins(o), { defer: true });
+  createEffect(shownStops, (s) => void ctl?.setStops(s), { defer: true });
   createEffect(() => ({ r: travelReach(), f: travelFocus() }), ({ r, f }) => {
     if (!r) return void ctl?.setTravel(null);
     // A hovered list row shows only that origin's reach.
@@ -145,7 +155,7 @@ export function MapView(props: { padding: () => { left: number; right: number; t
   createEffect(selectedId, (id) => { if (id === null) setEditMode(false); }, { defer: true });
   createEffect(costView, (on) => void ctl?.setCostView(on), { defer: true });
   createEffect(() => tlmMode() === "mark", (on) => void ctl?.setTlmView(on), { defer: true });
-  createEffect(pickingStart, (p) => { el.classList.toggle("picking", p); }, { defer: true });
+  createEffect(picking, (p) => { el.classList.toggle("picking", p); }, { defer: true });
 
   return (
     <>

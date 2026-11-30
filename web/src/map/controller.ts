@@ -59,6 +59,7 @@ const ZONE_HANDLES = "zone-handles";
 const CHECKPOINTS = "checkpoints";
 const TRAVEL = "travel";
 const TRAVEL_ORIGINS = "travel-origins";
+const STOPS = "stops";
 /** Placeholder for the Travel time image until the first reach arrives (an image source needs one). */
 const BLANK = (() => { const c = document.createElement("canvas"); c.width = c.height = 1; return c.toDataURL(); })();
 const CH_CORNERS: [[number, number], [number, number], [number, number], [number, number]] = [[5.9, 47.85], [10.5, 47.85], [10.5, 45.8], [5.9, 45.8]];
@@ -156,6 +157,8 @@ export interface MapHandlers {
   onZoneResize?: (i: number, radius_m: number) => void;
   /** Travel origins (ADR 0002): drag one to move it. */
   onOriginMove?: (i: number, p: LatLon) => void;
+  /** A→B stops (ADR 0014): drag one to move it. */
+  onStopMove?: (i: number, p: LatLon) => void;
 }
 
 export class MapController {
@@ -174,7 +177,9 @@ export class MapController {
   private zones: readonly Zone[] = [];
   private zoneDrag: { i: number; edge: boolean; at: LatLon | null; from: maplibregl.Point } | null = null;
   private origins: readonly TravelOrigin[] = [];
-  private originDrag: { i: number; at: LatLon | null; from: maplibregl.Point } | null = null;
+  private stops: LatLon[] = [];
+  /** Dragging a travel origin or an A→B stop. */
+  private pointDrag: { kind: "origin" | "stop"; i: number; at: LatLon | null; from: maplibregl.Point } | null = null;
 
   constructor(
     container: HTMLElement, base: BaseMapId, overlays: readonly string[], private colors: MapColors, handlers: MapHandlers = {},
@@ -287,15 +292,20 @@ export class MapController {
       canvas().style.cursor = "grabbing";
     };
     this.map.on("mousedown", "zone-handles", (e) => { if (e.originalEvent.button === 0) onZone(e); });
-    const onOrigin = (e: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) => {
-      const f = this.map.queryRenderedFeatures(e.point, { layers: ["overlay-travel-origins"] })[0];
-      if (!f || this.drag || this.zoneDrag || this.originDrag) return;
+    const onPoint = (kind: "origin" | "stop", layer: string) => (e: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) => {
+      const f = this.map.queryRenderedFeatures(e.point, { layers: [layer] })[0];
+      if (!f || this.drag || this.zoneDrag || this.pointDrag) return;
       e.preventDefault();
-      this.originDrag = { i: Number(f.properties?.i), at: null, from: e.point };
+      this.pointDrag = { kind, i: Number(f.properties?.i), at: null, from: e.point };
       canvas().style.cursor = "grabbing";
     };
-    this.map.on("mousedown", "overlay-travel-origins", (e) => { if (e.originalEvent.button === 0) onOrigin(e); });
-    this.map.on("touchstart", "overlay-travel-origins", (e) => { if (e.points.length === 1) onOrigin(e); });
+    for (const [kind, layer] of [["origin", "overlay-travel-origins"], ["stop", "stops"]] as const) {
+      const on = onPoint(kind, layer);
+      this.map.on("mousedown", layer, (e) => { if (e.originalEvent.button === 0) on(e); });
+      this.map.on("touchstart", layer, (e) => { if (e.points.length === 1) on(e); });
+      this.map.on("mouseenter", layer, () => (canvas().style.cursor = "grab"));
+      this.map.on("mouseleave", layer, () => { if (!this.pointDrag) canvas().style.cursor = ""; });
+    }
     this.map.on("touchstart", "zone-handles", (e) => { if (e.points.length === 1) onZone(e); });
     this.map.on("touchstart", "waypoints", (e) => { if (e.points.length === 1) onHandle(e); });
     // Dragging the line to add a point is mouse-only, so touch panning over the route still pans; touch taps add via `click` (ADR 0011).
@@ -307,10 +317,11 @@ export class MapController {
       begin(e, legAt(r.geometry.coordinates, this.wps, k), true);
     });
     const move = (e: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) => {
-      const od = this.originDrag;
-      if (od && (od.at || od.from.dist(e.point) >= 5)) {
-        od.at = { lat: e.lngLat.lat, lon: e.lngLat.lng };
-        this.drawOrigins(this.origins.map((o, j) => (j !== od.i ? o : { ...o, ...od.at! })));
+      const pd = this.pointDrag;
+      if (pd && (pd.at || pd.from.dist(e.point) >= 5)) {
+        pd.at = { lat: e.lngLat.lat, lon: e.lngLat.lng };
+        if (pd.kind === "origin") this.drawOrigins(this.origins.map((o, j) => (j !== pd.i ? o : { ...o, ...pd.at! })));
+        else this.drawStops(this.stops.map((p, j) => (j !== pd.i ? p : pd.at!)));
         return;
       }
       const zd = this.zoneDrag;
@@ -330,15 +341,16 @@ export class MapController {
     this.map.on("mousemove", move);
     this.map.on("touchmove", move);
     const end = () => {
-      const od = this.originDrag;
-      if (od) {
-        this.originDrag = null;
+      const pd = this.pointDrag;
+      if (pd) {
+        this.pointDrag = null;
         canvas().style.cursor = "";
-        if (od.at) {
+        if (pd.at) {
           this.justDragged = true;
-          h.onOriginMove?.(od.i, od.at);
+          (pd.kind === "origin" ? h.onOriginMove : h.onStopMove)?.(pd.i, pd.at);
         }
-        this.drawOrigins(this.origins);
+        if (pd.kind === "origin") this.drawOrigins(this.origins);
+        else this.drawStops(this.stops);
         return;
       }
       const zd = this.zoneDrag;
@@ -369,8 +381,6 @@ export class MapController {
     this.map.on("touchend", end);
     this.map.on("mouseenter", "waypoints", () => (canvas().style.cursor = "grab"));
     this.map.on("mouseenter", "zone-handles", () => (canvas().style.cursor = "grab"));
-    this.map.on("mouseenter", "overlay-travel-origins", () => (canvas().style.cursor = "grab"));
-    this.map.on("mouseleave", "overlay-travel-origins", () => { if (!this.originDrag) canvas().style.cursor = ""; });
     this.map.on("mouseleave", "zone-handles", () => { if (!this.zoneDrag) canvas().style.cursor = ""; });
     this.map.on("mouseleave", "waypoints", () => { if (!this.drag) canvas().style.cursor = ""; });
   }
@@ -386,6 +396,7 @@ export class MapController {
     this.map.addSource(ZONE_HANDLES, { type: "geojson", data: EMPTY });
     this.map.addSource(CHECKPOINTS, { type: "geojson", data: EMPTY });
     this.map.addSource(TRAVEL_ORIGINS, { type: "geojson", data: EMPTY });
+    this.map.addSource(STOPS, { type: "geojson", data: EMPTY });
     // Areas sit under the routes: avoid in the "avoided" end of the cost ramp, prefer in the
     // cheap end (D97). Soft edges dashed, hard edges solid and heavier.
     const avoid = c.cost[c.cost.length - 1]!;
@@ -475,6 +486,16 @@ export class MapController {
     this.map.addLayer({
       id: "overlay-travel-labels", type: "symbol", source: TRAVEL_ORIGINS,
       layout: { ...travelVis, "text-field": ["to-string", ["get", "n"]], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-allow-overlap": true, "text-ignore-placement": true },
+      paint: { "text-color": c.casing },
+    });
+    // A→B stops, numbered; the finish in the route color. Placeholder look (start marker), restyled in Task 5.
+    this.map.addLayer({
+      id: "stops", type: "circle", source: STOPS,
+      paint: { "circle-radius": 9, "circle-color": ["case", ["get", "finish"], c.selected, c.start], "circle-stroke-color": c.casing, "circle-stroke-width": 2 },
+    });
+    this.map.addLayer({
+      id: "stop-labels", type: "symbol", source: STOPS,
+      layout: { "text-field": ["to-string", ["get", "n"]], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-allow-overlap": true, "text-ignore-placement": true },
       paint: { "text-color": c.casing },
     });
     this.map.addLayer({
@@ -660,13 +681,29 @@ export class MapController {
   async setOrigins(origins: readonly TravelOrigin[]) {
     this.origins = origins;
     await this.ready;
-    if (!this.originDrag) this.drawOrigins(origins);
+    if (!this.pointDrag) this.drawOrigins(origins);
   }
 
   private drawOrigins(origins: readonly TravelOrigin[]) {
     (this.map.getSource(TRAVEL_ORIGINS) as GeoJSONSource).setData({
       type: "FeatureCollection",
       features: origins.map((o, i) => ({ type: "Feature", properties: { i, n: i + 1 }, geometry: { type: "Point", coordinates: [o.lon, o.lat] } })),
+    });
+  }
+
+  /** A→B stops in order; the last is the finish. */
+  async setStops(points: LatLon[]) {
+    this.stops = points;
+    await this.ready;
+    if (!this.pointDrag) this.drawStops(points);
+  }
+
+  private drawStops(points: LatLon[]) {
+    (this.map.getSource(STOPS) as GeoJSONSource).setData({
+      type: "FeatureCollection",
+      features: points.map((p, i) => ({
+        type: "Feature", properties: { i, n: i + 1, finish: i === points.length - 1 }, geometry: { type: "Point", coordinates: [p.lon, p.lat] },
+      })),
     });
   }
 

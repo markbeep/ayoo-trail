@@ -16,3 +16,11 @@ export function abPresets(directKm: number): number[] {
 
 /** Smallest distance the slider allows: loops 3 km, A→B the direct distance (server floor 500 m). */
 export const minKm = (directKm: number | null): number => (directKm === null ? 3 : Math.max(0.5, ceil1(directKm)));
+
+/** Stop reorder: the item at `from` moves to `to`; an index out of range changes nothing. */
+export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
+  if (from < 0 || to < 0 || from >= list.length || to >= list.length) return [...list];
+  const out = [...list];
+  out.splice(to, 0, ...out.splice(from, 1));
+  return out;
+}

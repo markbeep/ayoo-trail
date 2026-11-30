@@ -1,6 +1,6 @@
 // App state as Solid signals. One module so components share a single source.
 
-import { createMemo, createRoot, createSignal, flush } from "solid-js";
+import { createEffect, createMemo, createRoot, createSignal, flush } from "solid-js";
 import type { BaseMapId } from "./map/basemaps";
 import { DEFAULT_BASE_MAP, DEFAULT_OVERLAYS } from "./map/basemaps";
 import type { BreakdownKey, Checkpoint, LatLon, Penalties, Route, Weights } from "./routes/types";
@@ -11,6 +11,7 @@ import { decodeShare, sharedWeights, DEFAULT_PENALTIES, encodeShare, MAX_CHECKPO
 import { costViewFor, DEFAULT_TLM, tlmOnly, withCostView, type TlmMode } from "./routes/tlm";
 import { nearestOnRoute } from "./routes/gpx";
 import { copyId, mergeCopies } from "./routes/copies";
+import { abPresets, MAX_STOPS, minKm, moveItem } from "./routes/ab";
 
 export type Hilliness = "gentle" | "hilly" | "mountain";
 export const HILLINESS: Record<Hilliness, { label: string; mPerKm: number }> = {
@@ -35,6 +36,10 @@ export const FACTORS: Record<BreakdownKey, { label: string }> = {
   view: { label: "Views" },
 };
 
+export type RouteMode = "loop" | "ab";
+/** A stop after the start (ADR 0014); `name` as for the start. Not `Stop`: routes/travel has one. */
+export type RouteStop = LatLon & { name: string | null };
+
 /** Climb: a preset follows the distance, meters are fixed, "max" asks for as much as possible (D52). */
 export type Climb = { preset: Hilliness } | { m: number } | "max" | "off";
 export const CLIMB_STEP_M = 10;
@@ -45,6 +50,7 @@ interface Stored {
   start?: LatLon; startName?: string | null; baseMap?: BaseMapId; overlays?: string[]; zones?: Zone[]; checkpoints?: Checkpoint[];
   /** Travel origins (ADR 0002): this device only, never in share links. */
   origins?: TravelOrigin[];
+  mode?: RouteMode; stops?: RouteStop[];
 }
 function load(): Stored {
   try { return JSON.parse(localStorage.getItem(STORE_KEY) ?? "{}") as Stored; } catch { return {}; }
@@ -86,6 +92,8 @@ export const [refreshing, setRefreshing] = createSignal(false);
 export const [errorMsg, setErrorMsg] = createSignal<string | null>(null);
 export const [queryOpen, setQueryOpen] = createSignal(true);
 export const [pickingStart, setPickingStart] = createSignal(false);
+/** The next map click adds an A→B stop (like `pickingStart`). */
+export const [pickingStop, setPickingStop] = createSignal(false);
 /** Settings changed since the routes were generated. */
 export const [stale, setStale] = createSignal(false);
 
@@ -110,6 +118,72 @@ export function toggleOverlay(id: string) {
   save({ overlays: next });
   if (id === "travel") refreshTravel();
 }
+
+/** Loop or A→B (ADR 0014, 0015); stops stay stored, and hidden, in loop mode. */
+export const [mode, setModeRaw] = createSignal<RouteMode>(stored.mode === "ab" ? "ab" : "loop");
+export const [stops, setStopsRaw] = createSignal<readonly RouteStop[]>(Array.isArray(stored.stops) ? stored.stops.slice(0, MAX_STOPS) : []);
+/** Shown routes never mix modes: switching drops them. */
+export function setMode(m: RouteMode) {
+  setModeRaw(m);
+  save({ mode: m });
+  if (routes().length) editQuery();
+  if (m === "loop" && distanceKm() < minKm(null)) setDistanceKm(minKm(null)); // A→B allows shorter
+}
+export function setStops(s: readonly RouteStop[]) {
+  const next = s.slice(0, MAX_STOPS);
+  setStopsRaw(next);
+  save({ stops: next });
+  if (mode() === "ab" && routes().length) setStale(true);
+}
+export function addStop(p: LatLon, name: string | null = null) {
+  if (stops().length < MAX_STOPS) setStops([...stops(), { lat: p.lat, lon: p.lon, name }]);
+}
+/** A dragged stop loses its searched name, as a map-picked start has none. */
+export const moveStop = (i: number, p: LatLon) => setStops(stops().map((s, j) => (j === i ? { lat: p.lat, lon: p.lon, name: null } : s)));
+export const removeStop = (i: number) => setStops(stops().filter((_, j) => j !== i));
+export const reorderStop = (from: number, to: number) => setStops(moveItem(stops(), from, to));
+
+/** Shortest A→B distance through the stops, in meters; null in loop mode, without stops, or on error. */
+export const [directM, setDirectM] = createSignal<number | null>(null);
+export const [directError, setDirectError] = createSignal<string | null>(null);
+/** Over 80 km direct there are no presets and nothing to find (ADR 0015). */
+export const directTooFar = () => { const d = directM(); return d !== null && abPresets(d / 1000).length === 0; };
+export const distancePresets = (): readonly number[] => {
+  if (mode() === "loop") return DISTANCE_PRESETS_KM;
+  const d = directM();
+  return d === null ? [] : abPresets(d / 1000);
+};
+let directTimer: ReturnType<typeof setTimeout> | undefined;
+let directSeq = 0;
+function refreshDirect() {
+  clearTimeout(directTimer);
+  const mine = ++directSeq;
+  // Read the state when the timer fires (see refreshTravel).
+  directTimer = setTimeout(() => {
+    const from = start(), via = stops();
+    if (mode() !== "ab" || !from || via.length === 0) { setDirectM(null); setDirectError(null); return; }
+    const wps = [from, ...via.map(({ lat, lon }) => ({ lat, lon }))];
+    routeVia(wps, weights(), maxSac(), null, zones(), penalties(), tlmOnly(tlmMode())).then(
+      (r) => {
+        if (mine !== directSeq) return;
+        setDirectM(r.distance_m);
+        setDirectError(null);
+        const km = r.distance_m / 1000, first = abPresets(km)[0];
+        // Too far: leave the distance alone, findRoutes won't run.
+        if (first !== undefined && distanceKm() < minKm(km)) setDistanceKm(first);
+      },
+      (e: unknown) => {
+        if (mine !== directSeq) return;
+        setDirectM(null);
+        setDirectError(e instanceof ApiError ? e.message : "Couldn't reach the route server.");
+      },
+    );
+  }, 300);
+}
+createRoot(() => createEffect(
+  () => [mode(), start(), stops(), weights(), maxSac(), zones(), penalties(), tlmOnly(tlmMode())],
+  () => refreshDirect(),
+));
 
 /** Travel time layer (ADR 0002, 0005): the origins, and the stations each reaches. */
 export const [origins, setOriginsRaw] = createSignal<readonly TravelOrigin[]>(loadOrigins(stored.origins));
@@ -357,14 +431,17 @@ export function editQuery() {
 export async function findRoutes(opts: { keepOpen?: boolean } = {}) {
   const from = start();
   if (!from) return;
+  const via = mode() === "ab" ? stops().map(({ lat, lon }) => ({ lat, lon })) : [];
+  if (mode() === "ab" && (via.length === 0 || directTooFar())) return;
   const mine = ++seq;
   const slot = Math.max(0, routes().findIndex((r) => r.id === selectedId()));
   if (opts.keepOpen) setRefreshing(true);
   else setStatus("loading");
   setErrorMsg(null);
   setPickingStart(false);
+  setPickingStop(false);
   try {
-    const rs = await generate(from, distanceKm() * 1000, climbGoal(), weights(), maxSac(), zones(), penalties(), tlmOnly(tlmMode()));
+    const rs = await generate(from, distanceKm() * 1000, climbGoal(), weights(), maxSac(), zones(), penalties(), tlmOnly(tlmMode()), via);
     if (mine !== seq) return; // a newer request superseded this one
     let all = rs;
     if (opts.keepOpen) {
@@ -395,7 +472,8 @@ export function shareLink(): string {
   const hash = encodeShare({
     start: start()!, km: distanceKm(), climb: climb(), strictness: strictness(),
     weights: weights(), maxSac: maxSac(), zones: [...zones()], checkpoints: [...checkpoints()], loop: i,
-    wps: r?.copyOf ? r.waypoints : null, penalties: penalties(), tlm: tlmMode(), stops: [], // Task 4 wires the real list
+    wps: r?.copyOf ? r.waypoints : null, penalties: penalties(), tlm: tlmMode(),
+    stops: mode() === "ab" ? stops().map(({ lat, lon }) => ({ lat, lon })) : [],
   });
   // A query, not a hash: link-preview crawlers only send the server the query (ADR 0006).
   return `${location.origin}${location.pathname}?${hash}`;
@@ -416,6 +494,10 @@ export async function openShared() {
   applyTlm(s.tlm);
   setZonesRaw(s.zones);
   setCheckpointsRaw(s.checkpoints);
+  // A link with stops is A→B; without, a loop (stored stops stay, hidden).
+  setModeRaw(s.stops.length ? "ab" : "loop");
+  save({ mode: s.stops.length ? "ab" : "loop" });
+  if (s.stops.length) setStops(s.stops.map((p) => ({ ...p, name: null })));
   flush(); // Solid 2.0 batches writes; findRoutes must read the shared values, not the stored ones
   await findRoutes();
   const id = routes()[s.loop]?.id;

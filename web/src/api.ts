@@ -40,12 +40,15 @@ export interface ClimbGoal { target_m: number | null; strictness: number }
 
 export const generate = (
   start: LatLon, distance_m: number, climb: ClimbGoal | null, weights: Weights, max_sac: number, zones: readonly Zone[], penalties: Penalties,
-  tlm_only: boolean,
+  tlm_only: boolean, stops: LatLon[],
 ) =>
   call<{ routes: Route[] }>("/api/generate", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ start, distance_m, climb, profile: { weights, max_sac, tlm_only, exclude: exclude(zones), ...penalties } }),
+    body: JSON.stringify({
+      start, distance_m, climb, profile: { weights, max_sac, tlm_only, exclude: exclude(zones), ...penalties },
+      ...(stops.length ? { stops } : {}), // A→B (ADR 0014); none = a loop
+    }),
   }).then((r) => r.routes);
 
 /** Per travel origin, the places it reaches within its budget (ADR 0005). */
