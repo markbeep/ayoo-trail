@@ -12,7 +12,7 @@ import {
 import { OMT, outdoorFills, outdoorLabels, outdoorLines, type MapPalette } from "./outdoorStyle";
 import { stepGradient } from "./gradient";
 import { segmentColors, type ColorBy } from "./segments";
-import { slopeRgba, SLOPE_DEFAULT_DEG, terrariumToElev } from "./slope";
+import { onceOk, slopeRgba, SLOPE_DEFAULT_DEG, terrariumToElev } from "./slope";
 import type { LatLon, Route } from "../routes/types";
 import { bounds, legAt, nearestIndex } from "../routes/geo";
 import { circle, edgePoint, radiusTo, type Zone } from "../routes/zones";
@@ -49,14 +49,17 @@ export const termBucket = (ratio: number) => { const i = TERM_STOPS.findIndex((s
 maplibregl.setWorkerUrl(workerUrl);
 
 // Slope tiles (ADR 0020): `slope://{z}/{x}/{y}?max=<deg>` from the Mapterhorn terrarium tile.
-let terrainTiles: Promise<string> | null = null;
+const terrainTiles = onceOk(async () => {
+  const r = await fetch(TERRAIN);
+  if (!r.ok) throw new Error(`terrain tilejson ${r.status}`);
+  return ((await r.json()) as { tiles: string[] }).tiles[0]!;
+});
 const slopeTiles = (max: number) => [`slope://{z}/{x}/{y}?max=${max}`];
 const blankPng = () => fetch(BLANK).then((r) => r.arrayBuffer());
 maplibregl.addProtocol("slope", async (params, abort) => {
   try {
     const [, z, x, y, max] = /^slope:\/\/(\d+)\/(\d+)\/(\d+)\?max=(\d+)/.exec(params.url)!.map(Number) as number[];
-    terrainTiles ??= fetch(TERRAIN).then((r) => r.json()).then((j: { tiles: string[] }) => j.tiles[0]!);
-    const url = (await terrainTiles).replace("{z}", `${z}`).replace("{x}", `${x}`).replace("{y}", `${y}`);
+    const url = (await terrainTiles()).replace("{z}", `${z}`).replace("{x}", `${x}`).replace("{y}", `${y}`);
     const res = await fetch(url, { signal: abort.signal });
     if (!res.ok) return { data: await blankPng() }; // outside coverage
     const bmp = await createImageBitmap(await res.blob());

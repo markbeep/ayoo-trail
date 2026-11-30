@@ -1,7 +1,7 @@
 // Run with `node --test web/src/map/slope.test.ts`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { slopeColor, slopeRgba, terrariumToElev } from "./slope.ts";
+import { onceOk, slopeColor, slopeLut, slopeRgba, terrariumToElev } from "./slope.ts";
 
 const SIZE = 8, M_PER_PX = 10;
 /** A plane rising `rise` m per m eastward. */
@@ -33,4 +33,18 @@ test("10° with max 35° is green", () => {
 test("clear under 15 % of the max, clamped above it", () => {
   assert.equal(slopeColor(0.1 * 35, 35)[3], 0);
   assert.deepEqual(slopeColor(60, 35), slopeColor(35, 35));
+});
+
+test("onceOk retries after a failure and caches a success", async () => {
+  let calls = 0;
+  const get = onceOk(async () => { calls++; if (calls === 1) throw new Error("blip"); return "ok"; });
+  await assert.rejects(get());
+  assert.equal(await get(), "ok");
+  assert.equal(await get(), "ok");
+  assert.equal(calls, 2);
+});
+
+test("slopeLut matches slopeColor at its steps", () => {
+  const lut = slopeLut(35);
+  for (const k of [0, 40, 128, 200, 255]) assert.deepEqual([...lut.slice(k * 4, k * 4 + 4)], slopeColor((k / 255) * 35, 35));
 });

@@ -23,9 +23,23 @@ export function slopeColor(deg: number, maxDeg: number): Rgba {
   return t < 0.6 ? mix(GREEN, YELLOW, (t - 0.15) / 0.45) : mix(YELLOW, RED, (t - 0.6) / 0.4);
 }
 
+/** `slopeColor` at t = k/255 of the max, k = 0..255, as RGBA rows: no allocation per pixel. */
+export function slopeLut(maxDeg: number): Uint8ClampedArray {
+  const lut = new Uint8ClampedArray(256 * 4);
+  for (let k = 0; k < 256; k++) lut.set(slopeColor((k / 255) * maxDeg, maxDeg), k * 4);
+  return lut;
+}
+
+/** `load` once; a rejection isn't kept, so the next call retries. */
+export function onceOk<T>(load: () => Promise<T>): () => Promise<T> {
+  let p: Promise<T> | null = null;
+  return () => (p ??= load().catch((e: unknown) => { p = null; throw e; }));
+}
+
 /** Slope colors for a square `size`² elevation tile; central differences, one-sided at the edges. */
 export function slopeRgba(elev: Float32Array, size: number, mPerPx: number, maxDeg: number): Uint8ClampedArray<ArrayBuffer> {
   const out = new Uint8ClampedArray(size * size * 4);
+  const lut = slopeLut(maxDeg), k = (255 * 180) / Math.PI / maxDeg;
   const z = (x: number, y: number) => elev[y * size + x]!;
   for (let y = 0; y < size; y++) {
     const y0 = Math.max(0, y - 1), y1 = Math.min(size - 1, y + 1);
@@ -33,7 +47,8 @@ export function slopeRgba(elev: Float32Array, size: number, mPerPx: number, maxD
       const x0 = Math.max(0, x - 1), x1 = Math.min(size - 1, x + 1);
       const dx = x1 > x0 ? (z(x1, y) - z(x0, y)) / ((x1 - x0) * mPerPx) : 0;
       const dy = y1 > y0 ? (z(x, y1) - z(x, y0)) / ((y1 - y0) * mPerPx) : 0;
-      out.set(slopeColor((Math.atan(Math.hypot(dx, dy)) * 180) / Math.PI, maxDeg), (y * size + x) * 4);
+      const j = Math.min(255, Math.round(Math.atan(Math.hypot(dx, dy)) * k)) * 4, o = (y * size + x) * 4;
+      out[o] = lut[j]!; out[o + 1] = lut[j + 1]!; out[o + 2] = lut[j + 2]!; out[o + 3] = lut[j + 3]!;
     }
   }
   return out;
