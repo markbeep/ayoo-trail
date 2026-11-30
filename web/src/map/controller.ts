@@ -7,7 +7,7 @@ import type { StyleSpecification, GeoJSONSource, LngLatLike, FilterSpecification
 // Vite bundles it; point it at the worker file explicitly.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import {
-  BASE_MAPS, GLYPHS, OPENMAPTILES, OPENMAPTILES_ATTRIBUTION, OVERLAYS, SCHWEIZMOBIL_SOURCE, TERRAIN, TRAILS_SOURCE, VIEW_SOURCE, type BaseMapId,
+  BASE_MAPS, GLYPHS, OPENMAPTILES, OPENMAPTILES_ATTRIBUTION, OVERLAYS, ROADS_SOURCE, SCHWEIZMOBIL_SOURCE, TERRAIN, TOWN_SOURCE, TRAILS_SOURCE, VIEW_SOURCE, type BaseMapId,
 } from "./basemaps";
 import { OMT, outdoorFills, outdoorLabels, outdoorLines, type MapPalette } from "./outdoorStyle";
 import { stepGradient } from "./gradient";
@@ -80,6 +80,8 @@ function buildStyle(base: BaseMapId, overlays: readonly string[], c: MapColors):
     terrain: { type: "raster-dem", url: TERRAIN, tileSize: 512, encoding: "terrarium" },
     trails: { type: "raster", ...TRAILS_SOURCE },
     view: { type: "raster", ...VIEW_SOURCE },
+    town: { type: "raster", ...TOWN_SOURCE },
+    roads: { type: "raster", ...ROADS_SOURCE },
     schweizmobil: { type: "raster", ...SCHWEIZMOBIL_SOURCE },
     "schweizmobil-logos": { type: "geojson", data: { type: "FeatureCollection", features: [] } },
     webcams: { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: WINDY_CREDIT },
@@ -110,6 +112,8 @@ function buildStyle(base: BaseMapId, overlays: readonly string[], c: MapColors):
       paint: { "fill-color": c.forest, "fill-opacity": 0.45 },
     },
     { id: "overlay-view", type: "raster", source: "view", layout: { visibility: overlay("view") }, paint: { "raster-opacity": 0.75 } },
+    { id: "overlay-town", type: "raster", source: "town", layout: { visibility: overlay("town") }, paint: { "raster-opacity": 0.75 } },
+    { id: "overlay-roads", type: "raster", source: "roads", layout: { visibility: overlay("roads") }, paint: { "raster-opacity": 0.75 } },
     // Shared and partial reach, coloured by the server (ADR 0002); under lines and labels.
     { id: "overlay-travel", type: "raster", source: TRAVEL, layout: { visibility: overlay("travel") }, paint: { "raster-fade-duration": 0, "raster-resampling": "nearest" } },
     ...withVis(outdoorLines(c.palette), outdoor),

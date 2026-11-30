@@ -54,8 +54,8 @@ impl ViewGrid {
         self.at(e, n)
     }
 
-    /// A 256 px web-mercator tile of the overlay as RGBA, or None when no pixel has data.
-    pub fn tile_rgba(&self, z: u8, x: u32, y: u32) -> Option<Vec<u8>> {
+    /// A 256 px web-mercator tile of the grid through `ramp` as RGBA, or None when no pixel has data.
+    pub fn tile_rgba(&self, z: u8, x: u32, y: u32, ramp: fn(u8) -> [u8; 4]) -> Option<Vec<u8>> {
         let n = (1u64 << z) as f64;
         let mut out = vec![0u8; 256 * 256 * 4];
         let mut any = false;
@@ -78,8 +78,8 @@ impl ViewGrid {
     }
 
     /// `tile_rgba` as a PNG.
-    pub fn tile_png(&self, z: u8, x: u32, y: u32) -> Option<Vec<u8>> {
-        let rgba = self.tile_rgba(z, x, y)?;
+    pub fn tile_png(&self, z: u8, x: u32, y: u32, ramp: fn(u8) -> [u8; 4]) -> Option<Vec<u8>> {
+        let rgba = self.tile_rgba(z, x, y, ramp)?;
         let mut buf = Vec::new();
         let mut enc = png::Encoder::new(&mut buf, 256, 256);
         enc.set_color(png::ColorType::Rgba);
@@ -281,11 +281,16 @@ mod tests {
             v: vec![255; 40_000],
         };
         // z12 tile holding Wattwil: x = 2151, y = 1435.
-        let rgba = g.tile_rgba(12, 2151, 1435).expect("data in this tile");
+        let rgba = g
+            .tile_rgba(12, 2151, 1435, ramp)
+            .expect("data in this tile");
         assert!(rgba.chunks(4).any(|p| p == ramp(255)));
         assert_eq!(ramp(255), [215, 40, 40, 190], "best views are red");
-        assert!(g.tile_rgba(12, 0, 0).is_none(), "nothing outside the grid");
-        assert_eq!(&g.tile_png(12, 2151, 1435).unwrap()[1..4], b"PNG");
+        assert!(
+            g.tile_rgba(12, 0, 0, ramp).is_none(),
+            "nothing outside the grid"
+        );
+        assert_eq!(&g.tile_png(12, 2151, 1435, ramp).unwrap()[1..4], b"PNG");
     }
 
     #[test]

@@ -39,6 +39,9 @@ pub struct ServerConfig {
     pub graph: Option<Arc<Graph>>,
     /// 360Â° view scores for the overlay tiles (D100); `None` answers 404.
     pub view: Option<Arc<ViewGrid>>,
+    /// Town and loud-road heat grids (ADR 0019); `None` answers that layer's tiles with 404.
+    pub town: Option<Arc<ViewGrid>>,
+    pub roads: Option<Arc<ViewGrid>>,
     /// Saturday-morning timetable for the Travel time layer (ADR 0002); `None` answers 503.
     pub transit: Option<Arc<Transit>>,
     /// Windy Webcams API key (D102); `None` answers `/api/webcams` with 503.
@@ -414,20 +417,35 @@ fn breakdown(s: &RouteStats, p: &Profile, climb_target_m: Option<f64>, has_view:
     Value::Array(bars)
 }
 
-/// `GET /api/tiles/view/{z}/{x}/{y}`: the 360Â° view overlay as a 256 px PNG (D100). 204 where
-/// the tile has no data, so MapLibre draws nothing without an error.
-async fn view_tile(
-    State(v): State<Option<Arc<ViewGrid>>>,
-    Path((z, x, y)): Path<(u8, u32, u32)>,
+/// The grid overlays served as tiles.
+#[derive(Clone)]
+struct Tiles {
+    view: Option<Arc<ViewGrid>>,
+    town: Option<Arc<ViewGrid>>,
+    roads: Option<Arc<ViewGrid>>,
+}
+
+/// `GET /api/tiles/{layer}/{z}/{x}/{y}`: a grid overlay as a 256 px PNG, `view` (D100), `town` or
+/// `roads` (ADR 0019). 204 where the tile has no data, so MapLibre draws nothing without an error;
+/// 404 for an unknown layer or one without its grid file.
+async fn grid_tile(
+    State(t): State<Tiles>,
+    Path((layer, z, x, y)): Path<(String, u8, u32, u32)>,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
-    let Some(v) = v else {
+    let (grid, ramp): (_, fn(u8) -> [u8; 4]) = match layer.as_str() {
+        "view" => (t.view, crate::view::ramp),
+        "town" => (t.town, crate::heat::town_ramp),
+        "roads" => (t.roads, crate::heat::road_ramp),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    let Some(v) = grid else {
         return StatusCode::NOT_FOUND.into_response();
     };
     if z > 16 || x >= 1 << z || y >= 1 << z {
         return StatusCode::NOT_FOUND.into_response();
     }
-    match tokio::task::spawn_blocking(move || v.tile_png(z, x, y)).await {
+    match tokio::task::spawn_blocking(move || v.tile_png(z, x, y, ramp)).await {
         Ok(Some(png)) => (
             [
                 (header::CONTENT_TYPE, "image/png"),
@@ -543,8 +561,12 @@ pub fn app(config: ServerConfig) -> Router {
         .with_state(config.graph.clone())
         .merge(
             Router::new()
-                .route("/tiles/view/{z}/{x}/{y}", get(view_tile))
-                .with_state(config.view.clone()),
+                .route("/tiles/{layer}/{z}/{x}/{y}", get(grid_tile))
+                .with_state(Tiles {
+                    view: config.view.clone(),
+                    town: config.town,
+                    roads: config.roads,
+                }),
         )
         .merge(
             Router::new()

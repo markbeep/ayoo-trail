@@ -64,6 +64,8 @@ export const OVERLAYS: readonly OverlayDef[] = [
   { id: "trails", label: "Marked trails", defaultOn: false },
   { id: "forest", label: "Forest", defaultOn: false },
   { id: "view", label: "360° view", defaultOn: false },
+  { id: "town", label: "Towns", defaultOn: false },
+  { id: "roads", label: "Loud roads", defaultOn: false },
   { id: "schweizmobil", label: "SchweizMobil hiking", defaultOn: false },
   { id: "webcams", label: "Webcams", defaultOn: false },
   { id: "travel", label: "Travel time", defaultOn: false },
@@ -84,6 +86,17 @@ export const VIEW_SOURCE: RasterSource = {
   maxzoom: 14,
   attribution: SWISSTOPO,
 };
+
+const OSM = '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>';
+/** Town and loud-road heat (ADR 0019), rendered by trail-calc-server from town.bin / roads.bin. */
+const heatSource = (layer: string): RasterSource => ({
+  tiles: [`${globalThis.location?.origin ?? ""}/api/tiles/${layer}/{z}/{x}/{y}`],
+  tileSize: 256,
+  maxzoom: 14,
+  attribution: OSM,
+});
+export const TOWN_SOURCE = heatSource("town");
+export const ROADS_SOURCE = heatSource("roads");
 
 /** shortcut: Switzerland only (swisstopo Wanderwege); add Waymarked Trails per region once its tile terms are checked. */
 export const TRAILS_SOURCE: RasterSource = {

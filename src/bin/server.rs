@@ -38,6 +38,15 @@ async fn main() -> std::io::Result<()> {
             None
         }
     };
+    // Optional (ADR 0019): without them the Towns / Loud roads overlays answer 404.
+    let heat = |name: &str| match ViewGrid::open(&data.join(name)) {
+        Ok(v) => Some(Arc::new(v)),
+        Err(e) => {
+            tracing::warn!(error = %e, "no {name}, running without that overlay");
+            None
+        }
+    };
+    let (town, roads) = (heat("town.bin"), heat("roads.bin"));
     // Optional (ADR 0002): without it the Travel time layer answers 503.
     let transit = match trail_calc::transit::Transit::open(&data.join("transit.bin")) {
         Ok(t) => {
@@ -93,6 +102,8 @@ async fn main() -> std::io::Result<()> {
             static_dir,
             graph,
             view,
+            town,
+            roads,
             transit,
             windy_key: std::env::var("WINDY_API_KEY").ok(),
         }),

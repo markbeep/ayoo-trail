@@ -73,6 +73,8 @@ fn router(g: Option<Arc<Graph>>) -> axum::Router {
         static_dir: std::env::temp_dir(),
         graph: g,
         view: None,
+        town: None,
+        roads: None,
         transit: None,
         windy_key: None,
     })
@@ -462,6 +464,8 @@ async fn share_link_page_carries_a_link_preview() {
             static_dir: dir.path().to_path_buf(),
             graph: Some(graph()),
             view: None,
+            town: None,
+            roads: None,
             transit: None,
             windy_key: None,
         });

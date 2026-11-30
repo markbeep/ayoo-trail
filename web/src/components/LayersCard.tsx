@@ -14,6 +14,8 @@ const SWATCH: Record<string, string> = {
   view: "linear-gradient(135deg,#28285a,#466eaa 35%,#fadc50 55%,#f58228 75%,#d72828)",
   schweizmobil: "repeating-linear-gradient(135deg,#f2efe9 0 8px,#1fae2d 8px 11px)",
   webcams: "radial-gradient(circle at 50% 50%,#1f2a33 0 30%,#ffffff 31% 42%,#dfe6ea 43%)",
+  town: "radial-gradient(circle at 45% 50%,rgba(150,40,40,.67) 0 18%,rgba(110,90,80,.35) 45%,#f2efe9 70%)",
+  roads: "linear-gradient(160deg,#f2efe9 0 30%,rgba(240,140,40,.5) 42%,rgba(200,30,30,.7) 50%,rgba(240,140,40,.5) 58%,#f2efe9 70%)",
   travel: "linear-gradient(135deg,rgba(31,78,140,.59) 0 50%,rgba(31,78,140,.27) 50%)",
   forest: "radial-gradient(circle at 30% 40%,#5f8a4c 0 30%,transparent 31%),radial-gradient(circle at 70% 65%,#5f8a4c 0 28%,#dde4cf 29%)",
 };
