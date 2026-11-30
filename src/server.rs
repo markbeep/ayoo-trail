@@ -19,7 +19,7 @@ use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
 use crate::cost::{climb_match, traversable, Profile, ProfileError};
-use crate::generate::{generate, ClimbGoal, GenerateError, GenerateRequest};
+use crate::generate::{generate, ClimbGoal, GenerateError, GenerateRequest, MAX_STOPS};
 use crate::graph::{Graph, LatLon};
 use crate::route::{
     route_cost_per_m, route_geometry, route_in_tlm, route_stats, route_term_steps, route_via,
@@ -235,6 +235,8 @@ fn route_json(
 #[derive(Deserialize)]
 struct GenerateBody {
     start: LatLon,
+    #[serde(default)]
+    stops: Vec<LatLon>,
     distance_m: f64,
     climb: Option<ClimbBody>,
     #[serde(default)]
@@ -268,7 +270,10 @@ async fn generate_loops(
 }
 
 fn compute_loops(g: &Graph, b: GenerateBody) -> Result<Value, ApiError> {
-    if !valid_point(&b.start) {
+    if b.stops.len() > MAX_STOPS {
+        return Err(unprocessable("too many stops"));
+    }
+    if !valid_point(&b.start) || !b.stops.iter().all(valid_point) {
         return Err(unprocessable("invalid coordinates"));
     }
     if !(500.0..=80_000.0).contains(&b.distance_m) {
@@ -288,7 +293,7 @@ fn compute_loops(g: &Graph, b: GenerateBody) -> Result<Value, ApiError> {
     check_profile(&b.profile)?;
     let req = GenerateRequest {
         start: b.start,
-        stops: vec![],
+        stops: b.stops,
         distance_m: b.distance_m,
         climb: b.climb.map(|c| ClimbGoal {
             target_m: c.target_m,
@@ -308,10 +313,17 @@ fn compute_loops(g: &Graph, b: GenerateBody) -> Result<Value, ApiError> {
                     (min_m / 100.0).ceil() / 10.0 // one decimal, rounded up so it fits
                 )
             }
+            GenerateError::NoLoop if !req.stops.is_empty() => {
+                "no route fits the hard avoid areas".into()
+            }
             GenerateError::NoLoop => "no loop fits the hard avoid areas".into(),
-            // Task 2 words these.
-            GenerateError::StopUnreachable { index } => format!("stop {index} is unreachable"),
-            GenerateError::TooShort { min_m } => format!("route needs at least {min_m:.0} m"),
+            GenerateError::StopUnreachable { index } => format!("no trail near stop {index}"),
+            GenerateError::TooShort { min_m } => {
+                format!(
+                    "these stops need at least {} km",
+                    (min_m / 100.0).ceil() / 10.0
+                )
+            }
         })
     })?;
     if routes.is_empty() {

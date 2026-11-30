@@ -2,6 +2,7 @@
 //! into the `/api/generate` body the client would send, so link previews can show the loop.
 //! Mirrors `web/src/url.ts` `decodeShare` and `web/src/api.ts`; range checks stay with the API.
 
+use crate::generate::MAX_STOPS;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -112,8 +113,17 @@ pub fn decode(q: &HashMap<String, String>) -> Option<SharedLoop> {
         )),
         None => None,
     };
+    let mut generate =
+        json!({ "start": start, "distance_m": km * 1000.0, "climb": climb, "profile": profile });
+    if let Some(e) = q.get("e") {
+        let stops = e.split(';').map(point).collect::<Option<Vec<_>>>()?;
+        if stops.len() > MAX_STOPS {
+            return None;
+        }
+        generate["stops"] = Value::Array(stops);
+    }
     Some(SharedLoop {
-        generate: json!({ "start": start, "distance_m": km * 1000.0, "climb": climb, "profile": profile }),
+        generate,
         index: num(q.get("l").map_or("0", String::as_str))?
             .round()
             .clamp(0.0, 50.0) as usize,
@@ -152,6 +162,18 @@ mod tests {
         assert_eq!(s.index, 2);
         assert_eq!(s.wps.unwrap().as_array().unwrap().len(), 2);
         assert_eq!(s.climb_target_m, Some(900.0));
+    }
+
+    #[test]
+    fn stops_come_from_e() {
+        let base = "s=47.3,9.1&d=10&t=1&x=3&c=max";
+        let g = decode(&q(&format!("{base}&e=47.31,9.12;47.32,9.13")))
+            .unwrap()
+            .generate;
+        assert_eq!(g["stops"].as_array().unwrap().len(), 2);
+        assert!(decode(&q(base)).unwrap().generate.get("stops").is_none());
+        let nine = ["47.3,9.1"; 9].join(";");
+        assert!(decode(&q(&format!("{base}&e={nine}"))).is_none());
     }
 
     #[test]

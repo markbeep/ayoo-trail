@@ -468,3 +468,31 @@ async fn share_link_page_carries_a_link_preview() {
     assert!(!page("/").await.contains("og:title"));
     assert!(!page("/?s=nonsense").await.contains("og:title"));
 }
+
+#[tokio::test]
+async fn generate_ab_ends_at_the_last_stop() {
+    let (s, v) = generate(Some(graph()), json!({"start": {"lat": 46.9, "lon": 7.4}, "stops": [{"lat": 46.9, "lon": 7.402}], "distance_m": 600})).await;
+    assert_eq!(s, StatusCode::OK);
+    let wps = v["routes"][0]["waypoints"].as_array().unwrap();
+    assert_eq!(wps.last().unwrap()["lon"], json!(7.402));
+}
+
+#[tokio::test]
+async fn generate_ab_too_short_names_the_minimum() {
+    // Four back-and-forth legs of ~152 m: direct ~608 m, over 500 m × 1.1.
+    let (s, v) = generate(Some(graph()), json!({"start": {"lat": 46.9, "lon": 7.4}, "stops": [{"lat": 46.9, "lon": 7.402}, {"lat": 46.9, "lon": 7.4}, {"lat": 46.9, "lon": 7.402}, {"lat": 46.9, "lon": 7.4}], "distance_m": 500})).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(err(&v).contains("need at least"));
+}
+
+#[tokio::test]
+async fn generate_ab_rejects_too_many_stops_and_names_off_network_stop() {
+    let p = json!({"lat": 46.9, "lon": 7.402});
+    let (s, v) = generate(Some(graph()), json!({"start": {"lat": 46.9, "lon": 7.4}, "stops": vec![p.clone(); 9], "distance_m": 5000})).await;
+    assert_eq!(
+        (s, err(&v)),
+        (StatusCode::UNPROCESSABLE_ENTITY, "too many stops")
+    );
+    let (_, v) = generate(Some(graph()), json!({"start": {"lat": 46.9, "lon": 7.4}, "stops": [p, {"lat": 47.5, "lon": 8.0}], "distance_m": 5000})).await;
+    assert_eq!(err(&v), "no trail near stop 2");
+}
