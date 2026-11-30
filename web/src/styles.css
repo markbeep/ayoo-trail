@@ -57,6 +57,15 @@
   /* Selected loop vs swisstopo's map: on it / OSM only (ADR 0009). */
   --tlm-on: #1a5fd0;
   --tlm-off: #d5281b;
+  /* Surface colouring (ADR 0018), Surface byte order; starting values to tune. */
+  --surface-1: #59636b;
+  --surface-2: #8f99a3;
+  --surface-3: #c9a66b;
+  --surface-4: #b9893f;
+  --surface-5: #8a5a2b;
+  --surface-6: #6aa84f;
+  --surface-7: #7b6f93;
+  --surface-8: #c9c9c9;
 
   /* Outdoor base map (map/outdoorStyle.ts) and overlays: quiet, warm, under the route. */
   --map-land: #f2efe9;
@@ -371,7 +380,12 @@ input { caret-color: var(--signal); }
 }
 .edited { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 5px 8px; border: 1px solid var(--ink); font-weight: 700; font-size: 13px; }
 .edited span { margin-right: auto; }
-.cost-switch { margin-top: 4px; }
+.color-by-title { margin: 8px 0 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.seg.color-by { display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: 6px; }
+.seg.color-by > :nth-child(n + 4) { border-top: 1px solid var(--line); }
+.seg.color-by > :nth-child(3n + 1) { border-left: 0; }
+.surface-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.surface-key i { display: inline-block; width: 12px; height: 4px; margin: 0 6px 2px 0; vertical-align: middle; }
 .cost-legend { margin-bottom: 4px; }
 .cost-ramp { display: flex; height: 6px; }
 .cost-ramp i { flex: 1; }

@@ -349,11 +349,12 @@ link (D91) reproduces the loop until the graph is rebuilt.
   and share links don't change. Uphill (writes `uphill` ±1 + strength `slope`), Downhill (`downhill` ±1 +
   `slope_down`) and Harder grades (`technical` ±1 + `tech`) are signed sliders; "Running a trail
   twice" and the avoid/prefer-area penalties are signed, stem and overlap plain.
-  Marked trails also holds the hardest grade and the three-way swisstopo choice
-  (ADR 0009): "swisstopo only" (`tlm_only`), "OSM, show gaps" (default) and "OSM
-  only". The middle mode draws the selected loop blue where `in_tlm` and red where
-  not, with a legend in the route card; it and "Color by preference" exclude each
-  other. Travel budget and the query card's climb fields keep scrub fields (drag,
+  Marked trails also holds the hardest grade and the swisstopo choice (ADR 0009,
+  0018): "swisstopo only" (`tlm_only`) or "OSM" (default). The route card's
+  "Color by" picker (ADR 0018) colours the selected line and the elevation chart:
+  Off, Preference (cost), Elevation, Gradient, Surface, or swisstopo (blue where
+  `in_tlm`, red where not, in either mode; the default). Pure logic in
+  `web/src/map/segments.ts`. Travel budget and the query card's climb fields keep scrub fields (drag,
   Shift ×10, click to type). "Clear all" (D108, ADR 0010) leaves only the distance
   and removes all map markers.
 - A "Round trip | A → B" switch heads the query card (ADR 0014–0016). A→B shows the

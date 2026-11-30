@@ -22,7 +22,7 @@ export interface Share {
   /** The loop's waypoints when it was edited, else null. */
   wps: LatLon[] | null;
   penalties: Penalties;
-  /** No `v` = swisstopo ways only; `v=0` = OSM routing, opened as "mark" (ADR 0009). */
+  /** No `v` = swisstopo ways only; `v=0` = OSM routing, (ADR 0009, 0018). */
   tlm: TlmMode;
   /** Ordered stops after the start; non-empty makes it an A→B route (ADR 0014). */
   stops: LatLon[];
@@ -119,7 +119,7 @@ export function decodeShare(hash: string): Share | null {
         ? Object.fromEntries(PENALTIES.map(([k, lo, hi], i) => [k, num(nums(q.get("n")!)[i], lo, hi)])) as unknown as Penalties
         : { ...DEFAULT_PENALTIES },
       stops: ab ? list(q.get("e"), MAX_STOPS).map(latLon) : [],
-      tlm: q.get("v") === "0" ? "mark" : "swisstopo",
+      tlm: q.get("v") === "0" ? "osm" : "swisstopo",
     };
   } catch {
     return null;

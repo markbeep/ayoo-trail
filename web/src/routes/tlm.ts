@@ -1,8 +1,5 @@
-/** Which ways a route may use (ADR 0009): swisstopo's only, swisstopo preferred ("mark"), or all of OSM (cost view). */
-export type TlmMode = "swisstopo" | "mark" | "osm";
-export const DEFAULT_TLM: TlmMode = "mark";
+/** Which ways a route may use (ADR 0009, 0018): swisstopo's only, or all of OSM. */
+export type TlmMode = "swisstopo" | "osm";
+export const DEFAULT_TLM: TlmMode = "osm";
 /** What the API gets: only "swisstopo" limits the ways. */
 export const tlmOnly = (m: TlmMode) => m === "swisstopo";
-/** Cost view shows the OSM weights, so it swaps "mark" for "osm" (same routing). */
-export const withCostView = (mode: TlmMode, on: boolean): TlmMode => (on && mode === "mark" ? "osm" : mode);
-export const costViewFor = (mode: TlmMode, costOn: boolean) => (mode === "mark" ? false : costOn);

@@ -87,10 +87,10 @@ test("long must-pass loops share up to the server's 80 km", () => {
   assert.equal(decodeShare(encodeShare({ ...share, km: 81 })), null);
 });
 
-test("swisstopo is the link default; mark and osm add v=0 (ADR 0009)", () => {
+test("swisstopo is the link default; osm adds v=0 (ADR 0009, 0018)", () => {
   assert.ok(!encodeShare(share).includes("v="));
-  for (const tlm of ["mark", "osm"] as const) assert.ok(encodeShare({ ...share, tlm }).includes("&v=0"));
-  assert.equal(decodeShare(encodeShare({ ...share, tlm: "mark" }))?.tlm, "mark");
+  assert.ok(encodeShare({ ...share, tlm: "osm" }).includes("&v=0"));
+  assert.equal(decodeShare(encodeShare({ ...share, tlm: "osm" }))?.tlm, "osm");
   assert.equal(decodeShare("s=47.3,9.1&d=10&c=max&t=1&x=3")?.tlm, "swisstopo");
 });
 

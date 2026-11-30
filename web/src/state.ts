@@ -8,7 +8,8 @@ import { ApiError, generate, routeVia, travel, type ClimbGoal } from "./api";
 import { clampMinutes, loadOrigins, withOrigin, type Stop, type TravelOrigin } from "./routes/travel";
 import { clampRadius, MAX_ZONES, ZONE_DEFAULT_M, type Zone } from "./routes/zones";
 import { decodeShare, sharedWeights, DEFAULT_PENALTIES, encodeShare, MAX_CHECKPOINTS } from "./url";
-import { costViewFor, DEFAULT_TLM, tlmOnly, withCostView, type TlmMode } from "./routes/tlm";
+import { DEFAULT_TLM, tlmOnly, type TlmMode } from "./routes/tlm";
+import type { ColorBy } from "./map/segments";
 import { nearestOnRoute } from "./routes/gpx";
 import { copyId, mergeCopies } from "./routes/copies";
 import { abPresets, directMessage, loadStops, MAX_STOPS, minKm, moveItem } from "./routes/ab";
@@ -303,14 +304,9 @@ export function setClimb(c: Climb) {
   setClimbRaw(c);
   settingsChanged();
 }
-/** Write the mode and keep cost view off in "mark" (ADR 0009). */
-function applyTlm(m: TlmMode) {
-  setTlmModeRaw(m);
-  setCostViewRaw(costViewFor(m, costView()));
-}
 export function setTlmMode(m: TlmMode) {
   const was = tlmOnly(tlmMode()); // read before the set: Solid applies it at the next flush
-  applyTlm(m);
+  setTlmModeRaw(m);
   if (was !== tlmOnly(m)) settingsChanged();
 }
 export function setPenalty(k: keyof Penalties, v: number) {
@@ -322,7 +318,8 @@ export function clearAll() {
   setWeights({ slope: 0, slope_down: 0, uphill: 0, downhill: 0, surface: 0, tech: 0, technical: 0, official: 0, forest: 0, urban: 0, traffic: 0, view: 0 });
   setClimbRaw("off");
   setMaxSacRaw(3);
-  applyTlm(DEFAULT_TLM); // a way limit like the hardest grade: back to its default (ADR 0007)
+  setTlmModeRaw(DEFAULT_TLM); // a way limit like the hardest grade: back to its default (ADR 0007)
+  setColorBy(DEFAULT_COLOR_BY);
   setPenaltiesRaw({ ...DEFAULT_PENALTIES });
   setZonesRaw([]);
   save({ zones: [] });
@@ -336,7 +333,8 @@ export function resetDefaults() {
   setClimbRaw({ preset: "hilly" });
   setStrictnessRaw(0.8);
   setMaxSacRaw(3);
-  applyTlm(DEFAULT_TLM);
+  setTlmModeRaw(DEFAULT_TLM);
+  setColorBy(DEFAULT_COLOR_BY);
   setPenaltiesRaw({ ...DEFAULT_PENALTIES });
   settingsChanged();
 }
@@ -376,13 +374,9 @@ export const removeCheckpoint = (i: number) => setCheckpoints(checkpoints().filt
 /** Edited copies (D101): earlier versions per copy id for Undo. */
 export const [history, setHistory] = createSignal<Record<string, Route[]>>({});
 export const [editError, setEditError] = createSignal<string | null>(null);
-/** Color the selected route by cost per meter (D54). */
-export const [costView, setCostViewRaw] = createSignal(false);
-/** Cost view swaps "mark" for "osm" (same routing, no regeneration; ADR 0009). */
-export function setCostView(on: boolean) {
-  setCostViewRaw(on);
-  setTlmModeRaw(withCostView(tlmMode(), on));
-}
+/** How the selected route's line and elevation chart are colored (ADR 0018). */
+export const DEFAULT_COLOR_BY: ColorBy = "tlm";
+export const [colorBy, setColorBy] = createSignal<ColorBy>(DEFAULT_COLOR_BY);
 /** `/api/route` takes at most 20 waypoints. */
 export const MAX_WAYPOINTS = 20;
 
@@ -522,7 +516,7 @@ export async function openShared() {
   setWeights(sharedWeights(s.weights, DEFAULT_WEIGHTS));
   setMaxSacRaw(s.maxSac);
   setPenaltiesRaw(s.penalties);
-  applyTlm(s.tlm);
+  setTlmModeRaw(s.tlm);
   setZonesRaw(s.zones);
   setCheckpointsRaw(s.checkpoints);
   // A link with stops is A→B; without, a loop (stored stops stay, hidden).

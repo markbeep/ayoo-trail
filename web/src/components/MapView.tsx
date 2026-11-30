@@ -7,7 +7,7 @@ import { nearestIndex } from "../routes/geo";
 import type { LatLon } from "../routes/types";
 import {
   hoverIndex, selected, setHoverIndex, baseMap, overlays, pickingStart, routes, selectedId, setPickingStart, setSelectedId, setStart, start,
-  checkpoints, costView, tlmMode, editWaypoints, MAX_WAYPOINTS, refreshing, zones, moveZone, resizeZone,
+  checkpoints, colorBy, editWaypoints, MAX_WAYPOINTS, refreshing, zones, moveZone, resizeZone,
   origins, moveOrigin, travelReach, travelFocus, refreshTravel, editMode, setEditMode,
   mode, stops, addStop, moveStop, pickingStop, setPickingStop, stopPickIndex,
 } from "../state";
@@ -53,6 +53,7 @@ export function MapView(props: { padding: () => { left: number; right: number; t
       forest: token("--map-forest"),
       cost: [1, 2, 3, 4, 5].map((i) => token(`--cost-${i}`)),
       tlm: { on: token("--tlm-on"), off: token("--tlm-off") },
+      surface: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => token(`--surface-${i}`)),
       palette: {
         land: token("--map-land"), wood: token("--map-wood"), grass: token("--map-grass"),
         rock: token("--map-rock"), ice: token("--map-ice"), water: token("--map-water"),
@@ -99,7 +100,7 @@ export function MapView(props: { padding: () => { left: number; right: number; t
       },
     });
     ctl = mapController = c;
-    void c.setTlmView(untrack(tlmMode) === "mark");
+    void c.setColoring(untrack(colorBy));
     const s0 = untrack(start);
     // No default start (D111): show the whole graph until one is picked.
     if (s0) c.flyTo(s0, 12);
@@ -154,8 +155,7 @@ export function MapView(props: { padding: () => { left: number; right: number; t
   if (!DEV_ROUTE) createEffect(() => selected()?.waypoints ?? ([] as LatLon[]), (w) => void ctl?.setHandles(w), { defer: true });
   if (!DEV_ROUTE) createEffect(editMode, (on) => void ctl?.setEditMode(on), { defer: true });
   createEffect(selectedId, (id) => { if (id === null) setEditMode(false); }, { defer: true });
-  createEffect(costView, (on) => void ctl?.setCostView(on), { defer: true });
-  createEffect(() => tlmMode() === "mark", (on) => void ctl?.setTlmView(on), { defer: true });
+  createEffect(colorBy, (by) => void ctl?.setColoring(by), { defer: true });
   createEffect(picking, (p) => { el.classList.toggle("picking", p); }, { defer: true });
 
   return (

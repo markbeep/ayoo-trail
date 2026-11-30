@@ -1,12 +1,12 @@
-import { createSignal, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import { Check, Download, Link, LoaderCircle, Pencil, RefreshCw, Trash2, TriangleAlert, Undo2 } from "@lucide/solid";
 import type { Route } from "../routes/types";
 import { DEV_ROUTE } from "../dev/routeDebug";
 import {
-  checkpoints, mode, costView, tlmMode, editError, editMode, setEditMode, findRoutes, deleteCopy, hoverIndex, refreshing, setCostView, shareLink, stale, undoEdit,
+  checkpoints, mode, colorBy, setColorBy, editError, editMode, setEditMode, findRoutes, deleteCopy, hoverIndex, refreshing, shareLink, stale, undoEdit,
 } from "../state";
 import { termBucket } from "../map/controller";
-import { costBucket } from "../map/segments";
+import { COLOR_BY, costBucket, SURFACES, segmentLabel } from "../map/segments";
 import { narrow } from "../layout";
 import { setSnap } from "./Sheet";
 import { downloadGpx } from "../routes/gpx";
@@ -32,10 +32,13 @@ export function RouteCard(props: { route: Route; label: { name: string; star: st
     const i = hoverIndex(), c = i === null ? undefined : r().cost_per_m?.[i];
     return c === undefined || !(c > 0) ? null : { cost: c, ratio: c / best() };
   };
+  const zRange = (): [number, number] => { const zs = r().geometry.coordinates.map((c) => c[2]); return [Math.min(...zs), Math.max(...zs)]; };
+  /** Surface bytes on this route, in legend order. */
+  const surfacesHere = () => [...new Set(r().surface ?? [])].map((s) => Math.min(s, 7)).sort((a, b) => a - b);
   /** Each term at the hovered point (D61), or null when nothing is hovered. */
   const termsHere = () => {
     const i = hoverIndex(), ts = r().terms;
-    if (!costView() || i === null || !ts?.length) return null;
+    if (colorBy() !== "cost" || i === null || !ts?.length) return null;
     let lo = 0, hi = ts.length - 1; // last stretch starting at or before i
     while (lo < hi) { const m = (lo + hi + 1) >> 1; if (ts[m]!.i <= i) lo = m; else hi = m - 1; }
     return ts[lo]!;
@@ -75,14 +78,32 @@ export function RouteCard(props: { route: Route; label: { name: string; star: st
       </Show>
       <Show when={editError()}>{(m) => <p class="query-error" role="alert">{m()}</p>}</Show>
 
-      <button role="switch" aria-checked={`${costView()}`} class={["layer overlay cost-switch", { active: costView() }]}
-        onClick={() => setCostView(!costView())}>
-        Color by preference<span class="switch" aria-hidden="true" />
-      </button>
-      <Show when={tlmMode() === "mark"}>
+      <p class="color-by-title" id="color-by-label">Color by</p>
+      <span class="seg color-by" role="radiogroup" aria-labelledby="color-by-label">
+        <For each={COLOR_BY}>{([k, label]) => (
+          <button role="radio" aria-checked={`${colorBy() === k}`} class={{ on: colorBy() === k }} onClick={() => setColorBy(k)}>{label}</button>
+        )}</For>
+      </span>
+      <Show when={colorBy() === "tlm"}>
         <p class="hint tlm-legend"><span class="tlm-key on" />Blue: on swisstopo's map<span class="tlm-key off" />Red: OSM only, may not exist</p>
       </Show>
-      <Show when={costView()}>
+      <Show when={colorBy() === "elevation" || colorBy() === "gradient"}>
+        <div class="cost-legend">
+          <span class="cost-ramp" aria-hidden="true"><i /><i /><i /><i /><i /></span>
+          <span class="cost-scale">{colorBy() === "elevation"
+            ? <><span>Low {Math.round(zRange()[0])} m</span><span>High {Math.round(zRange()[1])} m</span></>
+            : <><span>Flat</span><span>25 %+</span></>}</span>
+        </div>
+      </Show>
+      <Show when={colorBy() === "surface"}>
+        <p class="hint surface-legend">
+          <For each={surfacesHere()}>{(s) => <span class="surface-key"><i style={{ background: `var(--surface-${s + 1})` }} />{SURFACES[s]}</span>}</For>
+        </p>
+      </Show>
+      <Show when={colorBy() !== "cost" && hoverIndex() !== null && segmentLabel(r(), colorBy(), hoverIndex()!)}>{(l) => (
+        <p class="hint">Here: <strong>{l()}</strong></p>
+      )}</Show>
+      <Show when={colorBy() === "cost"}>
         <div class="cost-legend">
           <span class="cost-ramp" aria-hidden="true"><i /><i /><i /><i /><i /></span>
           <span class="cost-scale" aria-hidden="true"><span>Preferred</span><span>Avoided</span></span>

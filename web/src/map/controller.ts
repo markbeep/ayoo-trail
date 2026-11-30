@@ -11,7 +11,7 @@ import {
 } from "./basemaps";
 import { OMT, outdoorFills, outdoorLabels, outdoorLines, type MapPalette } from "./outdoorStyle";
 import { stepGradient } from "./gradient";
-import { costBucket } from "./segments";
+import { segmentColors, type ColorBy } from "./segments";
 import type { LatLon, Route } from "../routes/types";
 import { bounds, legAt, nearestIndex } from "../routes/geo";
 import { circle, edgePoint, radiusTo, type Zone } from "../routes/zones";
@@ -37,6 +37,8 @@ export interface MapColors extends RouteColors {
   cost: string[];
   /** Selected loop stretches on / off swisstopo's map (ADR 0009). */
   tlm: { on: string; off: string };
+  /** One color per `Surface` byte (ADR 0018). */
+  surface: string[];
 }
 
 /** One term at one stretch relative to its best (1 = ideal): upper bound of each color but the last. */
@@ -163,8 +165,7 @@ export class MapController {
   private ready: Promise<void>;
   private routes: Route[] = [];
   private selected: string | null = null;
-  private costOn = false;
-  private tlmOn = false;
+  private coloring: ColorBy = "off";
   /** The selected route's waypoints; the first and last (the start) get no handle. */
   private wps: LatLon[] = [];
   private drag: { i: number; insert: boolean; at: LatLon | null; from: maplibregl.Point } | null = null;
@@ -643,14 +644,9 @@ export class MapController {
     });
   }
 
-  async setCostView(on: boolean) {
-    this.costOn = on;
-    await this.ready;
-    this.redraw();
-  }
-
-  async setTlmView(on: boolean) {
-    this.tlmOn = on;
+  /** "Color by" for the selected route's line (ADR 0018). */
+  async setColoring(by: ColorBy) {
+    this.coloring = by;
     await this.ready;
     this.redraw();
   }
@@ -758,11 +754,8 @@ export class MapController {
 
   private redraw() {
     const sel = this.routes.find((r) => r.id === this.selected);
-    const cost = sel?.cost_per_m, in_tlm = sel?.in_tlm;
-    const ramp = this.colors.cost, { on, off } = this.colors.tlm;
-    const line = sel?.geometry.coordinates;
-    const grad = (this.tlmOn && in_tlm?.length ? stepGradient(line!, (i) => (in_tlm[i] ? on : off))
-      : this.costOn && cost?.length ? stepGradient(line!, (i) => ramp[Math.min(costBucket(cost[i]!), ramp.length - 1)]!) : null) as maplibregl.ExpressionSpecification | null;
+    const cols = sel && segmentColors(sel, this.coloring, { ramp: this.colors.cost, surface: this.colors.surface, tlm: this.colors.tlm });
+    const grad = (cols && stepGradient(sel.geometry.coordinates, (i) => cols[i]!)) as maplibregl.ExpressionSpecification | null;
     this.map.setLayoutProperty("route-cost", "visibility", grad ? "visible" : "none");
     if (grad) this.map.setPaintProperty("route-cost", "line-gradient", grad);
     // Selected route last so it sits on top within the shared source.
