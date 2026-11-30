@@ -11,5 +11,8 @@ export function stepGradient(coords: [number, number, number][], colorAt: (i: nu
     const col = colorAt(i), p = d[i]! / total;
     if (col !== prev && p > last) { out.push(p, col); prev = col; last = p; }
   }
+  // MapLibre doesn't apply a stop-less line-gradient (it stays on the previous one), so a
+  // one-colour line gets a same-colour stop at the end.
+  if (out.length === 3) out.push(1, out[2]);
   return out;
 }

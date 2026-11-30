@@ -12,8 +12,8 @@ test("one stop per colour change, at the progress of the first vertex of the new
   assert.deepEqual(stepGradient(line, (i) => cols[i]!), ["step", ["line-progress"], "a", d[2]! / d[3]!, "b"]);
 });
 
-test("a single colour gives no stops", () => {
-  assert.deepEqual(stepGradient(line, () => "a"), ["step", ["line-progress"], "a"]);
+test("a single colour still has a stop, so MapLibre applies it as a gradient", () => {
+  assert.deepEqual(stepGradient(line, () => "a"), ["step", ["line-progress"], "a", 1, "a"]);
 });
 
 test("fewer than 2 coords, or zero length, gives null", () => {
