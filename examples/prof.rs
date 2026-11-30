@@ -32,6 +32,7 @@ fn main() {
         ] {
             let req = GenerateRequest {
                 start: LatLon { lat, lon },
+                stops: vec![],
                 distance_m: km * 1000.0,
                 climb,
                 profile: Profile::default(),

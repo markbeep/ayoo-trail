@@ -47,6 +47,7 @@ fn request(max_sac: u8, distance_m: f64) -> GenerateRequest {
     };
     GenerateRequest {
         start: START,
+        stops: vec![],
         distance_m,
         climb: None,
         profile: Profile {

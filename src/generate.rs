@@ -38,6 +38,10 @@ const CLIMB_TOLERANCE: [f64; 2] = [0.15, 0.03];
 /// Via-point bearings around the seed heading: a triangle, and a 3-via loop that can cross
 /// more hills.
 const SHAPES: [&[f64]; 2] = [&[-30.0, 30.0], &[-40.0, 0.0, 40.0]];
+/// A→B detour via positions as fractions along a leg (ADR 0014).
+const DETOUR_SHAPES: [&[f64]; 4] = [&[0.5], &[0.25], &[0.75], &[0.3, 0.7]];
+/// Most stops an A→B route takes; the server enforces it (ADR 0015).
+pub const MAX_STOPS: usize = 8;
 
 /// How much climb the generator chases (D52).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -50,6 +54,8 @@ pub struct ClimbGoal {
 
 pub struct GenerateRequest {
     pub start: LatLon,
+    /// Empty for a loop; else the stops in order, the last one the finish (ADR 0014).
+    pub stops: Vec<LatLon>,
     pub distance_m: f64,
     pub climb: Option<ClimbGoal>,
     pub profile: Profile,
@@ -78,11 +84,19 @@ pub enum GenerateError {
     },
     /// No seed gave a loop, e.g. hard avoids cut the start off.
     NoLoop,
+    /// A→B: no trail the start can reach at this stop (1-based).
+    StopUnreachable {
+        index: usize,
+    },
+    /// A→B: the shortest route through the stops is this long, over the distance.
+    TooShort {
+        min_m: f64,
+    },
 }
 
 struct Candidate {
     route: Route,
-    /// Snapped via points; moved onto the loop only for the loops that are kept.
+    /// Snapped points between start and finish; moved onto the route only for the routes kept.
     vias: Vec<Snap>,
     err: f64,
     rank: f64,
@@ -104,6 +118,9 @@ pub fn generate(g: &Graph, req: &GenerateRequest) -> Result<Vec<GeneratedRoute>,
         None if g.snap(req.start).is_some() => return Err(GenerateError::StartBlocked),
         None => return Err(GenerateError::StartOffNetwork),
     };
+    if !req.stops.is_empty() {
+        return generate_path(g, req, start);
+    }
     let target = req.distance_m;
     let region = Region::new(g, p, start, REGION_RADIUS * target);
     let musts = must_passes(g, p, start)?;
@@ -112,8 +129,9 @@ pub fn generate(g: &Graph, req: &GenerateRequest) -> Result<Vec<GeneratedRoute>,
     } else {
         order_musts(g, &region, p, start, &musts).ok_or(GenerateError::MustPassUnreachable)?
     };
+    let stem = Some(start.pos);
     if !musts.is_empty() {
-        let shortest = route_loop(g, &region, p, start, &musts, &musts)
+        let shortest = route_seq(g, &region, p, &loop_seq(start, &musts, &[]), &musts, stem)
             .ok_or(GenerateError::MustPassUnreachable)?;
         if shortest.distance_m > target * (1.0 + TOLERANCE) {
             return Err(GenerateError::MustPassTooFar {
@@ -134,24 +152,177 @@ pub fn generate(g: &Graph, req: &GenerateRequest) -> Result<Vec<GeneratedRoute>,
         }
     }
 
-    let mut cands: Vec<Candidate> = (0..HEADINGS * SHAPES.len())
+    let proj = LocalProjection::new(start.pos.lat);
+    let o = proj.project(start.pos);
+    let cands: Vec<Candidate> = (0..HEADINGS * SHAPES.len())
         .into_par_iter()
         .filter_map(|i| {
             let heading = (i % HEADINGS) as f64 * 360.0 / HEADINGS as f64;
+            let bearings = SHAPES[i / HEADINGS];
+            // Perimeter of the seed polygon in units of r: two spokes plus the chords between vias.
+            let perimeter = 2.0
+                + bearings
+                    .windows(2)
+                    .map(|w| 2.0 * ((w[1] - w[0]).to_radians() / 2.0).sin())
+                    .sum::<f64>();
+            let ideal = |r: f64| {
+                bearings
+                    .iter()
+                    .map(|d| {
+                        let b = (heading + d).to_radians();
+                        proj.unproject([o[0] + r * b.sin(), o[1] + r * b.cos()])
+                    })
+                    .collect()
+            };
+            let assemble = |p: &Profile, vias: &[Snap]| {
+                let seq = loop_seq(start, &musts, vias);
+                let route = route_seq(g, &region, p, &seq, &musts, stem)?;
+                Some((seq[1..seq.len() - 1].to_vec(), route))
+            };
             seed(
                 g,
                 &region,
                 req,
                 start,
-                heading,
-                SHAPES[i / HEADINGS],
-                &musts,
+                ideal,
+                target / (perimeter * DETOUR),
+                assemble,
             )
         })
         .collect();
     if cands.is_empty() {
         return Err(GenerateError::NoLoop);
     }
+    Ok(pick(g, cands, req, p)?
+        .into_iter()
+        .map(|c| finish(g, req, c, req.start))
+        .collect())
+}
+
+/// A→B (ADR 0014): start → stops in order, must-pass areas at their cheapest insertion, with
+/// detours on the longest legs when the direct route is short of the distance.
+fn generate_path(
+    g: &Graph,
+    req: &GenerateRequest,
+    start: Snap,
+) -> Result<Vec<GeneratedRoute>, GenerateError> {
+    let p = &req.profile;
+    let home = g.edge_component(start.edge, p.access());
+    let mut fixed = vec![start];
+    for (i, &s) in req.stops.iter().enumerate() {
+        fixed.push(
+            g.snap_filtered(s, SNAP_LIMIT_M, |e| {
+                g.edge_component(e, p.access()) == home && traversable(g, e, p)
+            })
+            .ok_or(GenerateError::StopUnreachable { index: i + 1 })?,
+        );
+    }
+    let seq = insert_between(&fixed, &must_passes(g, p, start)?);
+    let inner = &seq[1..seq.len() - 1];
+    let target = req.distance_m;
+    // A point on a path of length D from A to B lies within (D + |AB|) / 2 of A.
+    let reach = seq
+        .iter()
+        .map(|s| haversine_m(start.pos, s.pos))
+        .fold(0.0, f64::max);
+    let region = Region::new(g, p, start, (target + reach) / 2.0);
+    let Some(direct) = route_seq(g, &region, p, &seq, inner, None) else {
+        // Legs fail alone exactly when the whole fails: name the first unreachable point.
+        let end = seq
+            .windows(2)
+            .position(|w| route_seq(g, &region, p, w, &[], None).is_none())
+            .map_or(seq[seq.len() - 1], |i| seq[i + 1]);
+        return Err(match fixed[1..].iter().position(|s| *s == end) {
+            Some(i) => GenerateError::StopUnreachable { index: i + 1 },
+            None => GenerateError::MustPassUnreachable,
+        });
+    };
+    if direct.distance_m > target * (1.0 + TOLERANCE) {
+        return Err(GenerateError::TooShort {
+            min_m: direct.distance_m,
+        });
+    }
+    let finish_at = req.stops[req.stops.len() - 1];
+    if direct.distance_m >= target * (1.0 - TOLERANCE) {
+        let c = Candidate {
+            vias: inner.to_vec(),
+            route: direct,
+            err: 0.0,
+            rank: 0.0,
+            pressure: 0.0,
+        };
+        return Ok(vec![GeneratedRoute {
+            distance_met: true,
+            ..finish(g, req, c, finish_at)
+        }]);
+    }
+
+    let extra = target - direct.distance_m;
+    let proj = LocalProjection::new(start.pos.lat);
+    let xy: Vec<[f64; 2]> = seq.iter().map(|s| proj.project(s.pos)).collect();
+    let leg_len = |i: usize| (xy[i + 1][0] - xy[i][0]).hypot(xy[i + 1][1] - xy[i][1]);
+    let mut legs: Vec<usize> = (0..seq.len() - 1).collect();
+    legs.sort_by(|&a, &b| leg_len(b).total_cmp(&leg_len(a)));
+    // shortcut: detours only on the 3 longest legs, spread them over more legs if long stop lists look lopsided.
+    legs.truncate(3);
+    let per_leg = 2 * DETOUR_SHAPES.len();
+    let cands: Vec<Candidate> = (0..legs.len() * per_leg)
+        .into_par_iter()
+        .filter_map(|k| {
+            let leg = legs[k / per_leg];
+            let side = if k % per_leg < DETOUR_SHAPES.len() {
+                1.0
+            } else {
+                -1.0
+            };
+            let shape = DETOUR_SHAPES[k % DETOUR_SHAPES.len()];
+            let (a, b) = (xy[leg], xy[leg + 1]);
+            let l = leg_len(leg);
+            // A finish on the start has no leg direction: any normal will do.
+            let n = if l >= 1.0 {
+                [(a[1] - b[1]) / l, (b[0] - a[0]) / l]
+            } else {
+                [1.0, 0.0]
+            };
+            let l = l.max(1.0);
+            // The isosceles detour a → via → b that adds `extra` on trails.
+            let r0 = (((l + extra / DETOUR) / 2.0).powi(2) - (l / 2.0).powi(2)).sqrt();
+            let ideal = |r: f64| {
+                shape
+                    .iter()
+                    .map(|t| {
+                        proj.unproject([
+                            a[0] + t * (b[0] - a[0]) + side * r * n[0],
+                            a[1] + t * (b[1] - a[1]) + side * r * n[1],
+                        ])
+                    })
+                    .collect()
+            };
+            let assemble = |p: &Profile, vias: &[Snap]| {
+                let mut s = seq.clone();
+                s.splice(leg + 1..leg + 1, vias.iter().copied());
+                let route = route_seq(g, &region, p, &s, inner, None)?;
+                Some((s[1..s.len() - 1].to_vec(), route))
+            };
+            seed(g, &region, req, start, ideal, r0, assemble)
+        })
+        .collect();
+    if cands.is_empty() {
+        return Err(GenerateError::NoLoop);
+    }
+    Ok(pick(g, cands, req, p)?
+        .into_iter()
+        .map(|c| finish(g, req, c, finish_at))
+        .collect())
+}
+
+/// Sorted by fit and rank, cut to the distance tolerance (D87), deduplicated by overlap.
+fn pick(
+    g: &Graph,
+    mut cands: Vec<Candidate>,
+    req: &GenerateRequest,
+    p: &Profile,
+) -> Result<Vec<Candidate>, GenerateError> {
     cands.sort_by(|a, b| {
         (a.err > TOLERANCE)
             .cmp(&(b.err > TOLERANCE))
@@ -187,18 +358,21 @@ pub fn generate(g: &Graph, req: &GenerateRequest) -> Result<Vec<GeneratedRoute>,
             kept.push((c, cov));
         }
     }
-    Ok(kept
-        .into_iter()
-        .map(|(c, _)| GeneratedRoute {
-            distance_met: (c.route.distance_m - target).abs() / target <= TOLERANCE,
-            waypoints: std::iter::once(req.start)
-                .chain(c.vias.iter().map(|v| on_route(g, &c.route, v.pos)))
-                .chain(std::iter::once(req.start))
-                .collect(),
-            route: c.route,
-            profile: with_pressure(p, c.pressure),
-        })
-        .collect())
+    Ok(kept.into_iter().map(|(c, _)| c).collect())
+}
+
+/// A kept candidate as a route with its drag handles: start, the vias on the route, `end`.
+fn finish(g: &Graph, req: &GenerateRequest, c: Candidate, end: LatLon) -> GeneratedRoute {
+    let target = req.distance_m;
+    GeneratedRoute {
+        distance_met: (c.route.distance_m - target).abs() / target <= TOLERANCE,
+        waypoints: std::iter::once(req.start)
+            .chain(c.vias.iter().map(|v| on_route(g, &c.route, v.pos)))
+            .chain(std::iter::once(end))
+            .collect(),
+        profile: with_pressure(&req.profile, c.pressure),
+        route: c.route,
+    }
 }
 
 fn with_pressure(p: &Profile, pressure: f32) -> Profile {
@@ -207,28 +381,22 @@ fn with_pressure(p: &Profile, pressure: f32) -> Profile {
     p
 }
 
-/// One heading and shape: the best loop over a few radius and climb-pressure corrections.
+/// One seed: the best route over a few radius and climb-pressure corrections. `ideal(r)` gives
+/// the via positions at scale `r` (from `r0`); `assemble` routes the snapped free vias and
+/// returns every point between start and finish with the route.
 fn seed(
     g: &Graph,
     region: &Region,
     req: &GenerateRequest,
     start: Snap,
-    heading_deg: f64,
-    bearings: &[f64],
-    musts: &[Snap],
+    ideal: impl Fn(f64) -> Vec<LatLon>,
+    r0: f64,
+    assemble: impl Fn(&Profile, &[Snap]) -> Option<(Vec<Snap>, Route)>,
 ) -> Option<Candidate> {
     let target = req.distance_m;
     let sac = req.profile.access();
     let home = g.edge_component(start.edge, sac);
-    let proj = LocalProjection::new(start.pos.lat);
-    let o = proj.project(start.pos);
-    // Perimeter of the seed polygon in units of r: two spokes plus the chords between vias.
-    let perimeter = 2.0
-        + bearings
-            .windows(2)
-            .map(|w| 2.0 * ((w[1] - w[0]).to_radians() / 2.0).sin())
-            .sum::<f64>();
-    let mut r = target / (perimeter * DETOUR);
+    let mut r = r0;
     // Climb pressure is bisected inside [lo, hi] like the radius is rescaled (D52).
     let goal = req.climb.filter(|c| c.strictness > 0.0);
     let (mut lo, mut hi) = (0.0f32, goal.map_or(0.0, |c| c.strictness));
@@ -237,11 +405,9 @@ fn seed(
     for _ in 0..ATTEMPTS {
         let pp = with_pressure(&req.profile, pressure);
         let p = &pp;
-        let vias: Option<Vec<Snap>> = bearings
-            .iter()
-            .map(|d: &f64| {
-                let b = (heading_deg + d).to_radians();
-                let ideal = proj.unproject([o[0] + r * b.sin(), o[1] + r * b.cos()]);
+        let vias: Option<Vec<Snap>> = ideal(r)
+            .into_iter()
+            .map(|ideal| {
                 // D82, D92: the via goes where the user's costs are low; peaks don't pull it.
                 let pt = region
                     .via_near(pressure, ideal, r * VIA_SEARCH, r * DETOUR)
@@ -256,8 +422,7 @@ fn seed(
             r *= 0.7;
             continue;
         };
-        let vias = insert_vias(start, musts, &vias);
-        let Some(route) = route_loop(g, region, p, start, &vias, musts) else {
+        let Some((vias, route)) = assemble(p, &vias) else {
             r *= 0.7;
             continue;
         };
@@ -394,62 +559,64 @@ fn order_musts(
     Some(order)
 }
 
-/// The free vias inserted into start → `order` → start where each adds the least straight-line
-/// detour.
-fn insert_vias(start: Snap, order: &[Snap], vias: &[Snap]) -> Vec<Snap> {
+/// Start → vias → start; with must-pass points the vias go where each adds the least detour.
+fn loop_seq(start: Snap, musts: &[Snap], vias: &[Snap]) -> Vec<Snap> {
     // Without must-pass points the seed's own (clockwise) order stands: loop direction matters.
-    if order.is_empty() {
-        return vias.to_vec();
+    if musts.is_empty() {
+        return std::iter::once(start)
+            .chain(vias.iter().copied())
+            .chain(std::iter::once(start))
+            .collect();
     }
-    let mut out = order.to_vec();
-    for &v in vias {
-        let at = |i: usize| {
-            if i == 0 || i > out.len() {
-                start.pos
-            } else {
-                out[i - 1].pos
-            }
+    let fixed: Vec<Snap> = std::iter::once(start)
+        .chain(musts.iter().copied())
+        .chain(std::iter::once(start))
+        .collect();
+    insert_between(&fixed, vias)
+}
+
+/// Each of `extra` inserted between consecutive `fixed` points where it adds the least
+/// straight-line detour; the ends stay.
+fn insert_between(fixed: &[Snap], extra: &[Snap]) -> Vec<Snap> {
+    let mut out = fixed.to_vec();
+    for &v in extra {
+        let d = |i: usize| {
+            haversine_m(out[i].pos, v.pos) + haversine_m(v.pos, out[i + 1].pos)
+                - haversine_m(out[i].pos, out[i + 1].pos)
         };
-        let i = (0..=out.len())
-            .min_by(|&a, &b| {
-                let d = |i: usize| {
-                    haversine_m(at(i), v.pos) + haversine_m(v.pos, at(i + 1))
-                        - haversine_m(at(i), at(i + 1))
-                };
-                d(a).total_cmp(&d(b))
-            })
+        let i = (0..out.len() - 1)
+            .min_by(|&a, &b| d(a).total_cmp(&d(b)))
             .unwrap_or(0);
-        out.insert(i, v);
+        out.insert(i + 1, v);
     }
     out
 }
 
-/// The loop start → vias → start, with out-and-back spurs at dead-end vias cut.
-fn route_loop(
+/// The route through `snaps`, with out-and-back spurs at dead-end vias cut. Edges near
+/// `stem_from` (a loop's start) may repeat freely; without it every edge counts as visited.
+fn route_seq(
     g: &Graph,
     region: &Region,
     p: &Profile,
-    start: Snap,
-    vias: &[Snap],
-    musts: &[Snap],
+    snaps: &[Snap],
+    fixed: &[Snap],
+    stem_from: Option<LatLon>,
 ) -> Option<Route> {
-    let snaps: Vec<Snap> = std::iter::once(start)
-        .chain(vias.iter().copied())
-        .chain(std::iter::once(start))
-        .collect();
-    let away_from_start = |e: u32| {
-        haversine_m(g.node(g.edge_from(e)), start.pos) > p.stem_m
-            || haversine_m(g.node(g.edge_to(e)), start.pos) > p.stem_m
+    let mark = |e: u32| {
+        stem_from.is_none_or(|s| {
+            haversine_m(g.node(g.edge_from(e)), s) > p.stem_m
+                || haversine_m(g.node(g.edge_to(e)), s) > p.stem_m
+        })
     };
     let mut visited = Visited::new(g.edge_count());
     let leg = |a, b, v: &Visited| region.leg(p, a, b, v).or_else(|| route(g, p, a, b, v));
-    // D110: the way straight back from a must-pass point (a summit) is free of the repeat
+    // D110: the way straight back from a fixed point (a summit, a stop) is free of the repeat
     // penalty, and its out-and-back is not cut.
-    let hold = |i: usize| i < snaps.len() - 1 && musts.contains(&snaps[i]);
-    let route = route_legs_with(g, &snaps, &mut visited, away_from_start, leg, hold)?;
+    let hold = |i: usize| i < snaps.len() - 1 && fixed.contains(&snaps[i]);
+    let route = route_legs_with(g, snaps, &mut visited, mark, leg, hold)?;
     // A via point on a dead end would leave an out-and-back spur; cut it. Where the
     // network allows only out-and-backs (trimming removes most of it), keep the original.
-    let trimmed = drop_backtracks(g, route.clone(), musts);
+    let trimmed = drop_backtracks(g, route.clone(), fixed);
     Some(if trimmed.distance_m >= 0.5 * route.distance_m {
         trimmed
     } else {
@@ -527,6 +694,6 @@ mod tests {
     fn without_must_passes_the_seed_via_order_stays() {
         let start = snap(46.0, 7.0);
         let vias = [snap(46.01, 7.0), snap(46.0, 7.01)];
-        assert_eq!(insert_vias(start, &[], &vias), vias.to_vec());
+        assert_eq!(loop_seq(start, &[], &vias)[1..3], vias);
     }
 }

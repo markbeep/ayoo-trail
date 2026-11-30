@@ -66,10 +66,19 @@ fn grid_writer(n: usize, step: f64) -> GraphWriter {
 fn req(start: LatLon, distance_m: f64) -> GenerateRequest {
     GenerateRequest {
         start,
+        stops: vec![],
         distance_m,
         climb: None,
         profile: Profile::default(),
         count: 6,
+    }
+}
+
+/// An A→B request: `req` through `stops`, the last one the finish.
+fn ab(start: LatLon, stops: Vec<LatLon>, distance_m: f64) -> GenerateRequest {
+    GenerateRequest {
+        stops,
+        ..req(start, distance_m)
     }
 }
 
@@ -553,4 +562,99 @@ fn ten_must_passes_are_allowed() {
     p.exclude
         .push(area(at(0.0, 100.0), 50.0, ExclusionMode::Must));
     assert!(p.validate().is_err());
+}
+
+#[test]
+fn ab_route_starts_at_a_and_ends_at_b() {
+    let g = grid(21, 200.0);
+    let (a, b) = (at(400.0, 2000.0), at(3600.0, 2000.0));
+    let routes = generate(&g, &ab(a, vec![b], 4000.0)).unwrap();
+    assert!(!routes.is_empty());
+    for r in &routes {
+        let geom = route_geometry(&g, &r.route);
+        let (f, l) = (geom[0], *geom.last().unwrap());
+        assert!(haversine_m(LatLon { lat: f.0, lon: f.1 }, a) < 50.0);
+        assert!(haversine_m(LatLon { lat: l.0, lon: l.1 }, b) < 50.0);
+        assert_eq!(*r.waypoints.last().unwrap(), b);
+    }
+}
+
+#[test]
+fn ab_at_direct_distance_returns_the_direct_route() {
+    let g = grid(21, 200.0);
+    let routes = generate(&g, &ab(at(400.0, 2000.0), vec![at(3600.0, 2000.0)], 3200.0)).unwrap();
+    assert_eq!(routes.len(), 1);
+    assert!((routes[0].route.distance_m - 3200.0).abs() < 100.0);
+}
+
+#[test]
+fn ab_extra_distance_adds_detours_that_hit_the_target() {
+    let g = grid(31, 200.0);
+    let routes = generate(
+        &g,
+        &ab(at(1000.0, 3000.0), vec![at(4000.0, 3000.0)], 6000.0),
+    )
+    .unwrap();
+    assert!(routes.iter().all(|r| r.distance_met));
+    assert!(routes.iter().all(|r| r.route.distance_m > 5000.0));
+}
+
+#[test]
+fn ab_visits_stops_in_order() {
+    // B is west of the start, C east: in order the route goes west first.
+    let g = grid(21, 200.0);
+    let (a, b, c) = (at(2000.0, 2000.0), at(800.0, 2000.0), at(3200.0, 2000.0));
+    let r = &generate(&g, &ab(a, vec![b, c], 3800.0)).unwrap()[0];
+    let geom = route_geometry(&g, &r.route);
+    let near = |p: LatLon| {
+        geom.iter()
+            .position(|q| haversine_m(LatLon { lat: q.0, lon: q.1 }, p) < 50.0)
+            .unwrap()
+    };
+    assert!(near(b) < near(c));
+}
+
+#[test]
+fn too_short_is_an_error_with_min() {
+    let g = grid(21, 200.0);
+    match generate(&g, &ab(at(400.0, 2000.0), vec![at(3600.0, 2000.0)], 2000.0)) {
+        Err(GenerateError::TooShort { min_m }) => assert!((min_m - 3200.0).abs() < 100.0),
+        other => panic!("expected TooShort, got {:?}", other.map(|v| v.len())),
+    }
+}
+
+#[test]
+fn stop_off_network_names_the_stop() {
+    let g = grid(5, 200.0);
+    let r = ab(
+        at(400.0, 400.0),
+        vec![at(600.0, 400.0), at(50_000.0, 0.0)],
+        5000.0,
+    );
+    assert!(matches!(
+        generate(&g, &r),
+        Err(GenerateError::StopUnreachable { index: 2 })
+    ));
+}
+
+#[test]
+fn stops_close_to_start_still_route() {
+    let g = grid(21, 200.0);
+    let a = at(2000.0, 2000.0);
+    let routes = generate(&g, &ab(a, vec![at(2010.0, 2000.0)], 3000.0)).unwrap();
+    assert!(routes[0].route.distance_m > 2000.0);
+}
+
+#[test]
+fn ab_must_pass_area_joins_the_route() {
+    let g = grid(21, 200.0);
+    // Through the area the direct route is ~5.6 km; 6 km leaves room.
+    let mut r = ab(at(400.0, 2000.0), vec![at(3600.0, 2000.0)], 6000.0);
+    let must = at(2000.0, 3200.0);
+    r.profile.exclude = vec![area(must, 150.0, ExclusionMode::Must)];
+    let routes = generate(&g, &r).unwrap();
+    let geom = route_geometry(&g, &routes[0].route);
+    assert!(geom
+        .iter()
+        .any(|q| haversine_m(LatLon { lat: q.0, lon: q.1 }, must) < 150.0));
 }

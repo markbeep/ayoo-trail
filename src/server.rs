@@ -288,6 +288,7 @@ fn compute_loops(g: &Graph, b: GenerateBody) -> Result<Value, ApiError> {
     check_profile(&b.profile)?;
     let req = GenerateRequest {
         start: b.start,
+        stops: vec![],
         distance_m: b.distance_m,
         climb: b.climb.map(|c| ClimbGoal {
             target_m: c.target_m,
@@ -308,6 +309,9 @@ fn compute_loops(g: &Graph, b: GenerateBody) -> Result<Value, ApiError> {
                 )
             }
             GenerateError::NoLoop => "no loop fits the hard avoid areas".into(),
+            // Task 2 words these.
+            GenerateError::StopUnreachable { index } => format!("stop {index} is unreachable"),
+            GenerateError::TooShort { min_m } => format!("route needs at least {min_m:.0} m"),
         })
     })?;
     if routes.is_empty() {

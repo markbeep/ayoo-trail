@@ -62,6 +62,7 @@ fn finds_a_loop_like_the_bichelsee_run() {
 
     let req = GenerateRequest {
         start: START,
+        stops: vec![],
         distance_m: 15_000.0,
         climb: Some(ClimbGoal {
             target_m: Some(900.0),
@@ -93,6 +94,7 @@ fn finds_a_loop_like_the_bichelsee_run() {
             climb,
             ..GenerateRequest {
                 start: START,
+                stops: vec![],
                 distance_m: 15_000.0,
                 climb: None,
                 profile: p.clone(),
@@ -124,6 +126,7 @@ fn max_climb_climbs_at_least_as_much_as_a_target() {
     let best = |target_m| {
         let req = GenerateRequest {
             start: START,
+            stops: vec![],
             distance_m: 15_000.0,
             climb: Some(ClimbGoal {
                 target_m,
