@@ -428,13 +428,12 @@ pub fn route_geometry(g: &Graph, r: &Route) -> Vec<(f64, f64, f32)> {
     out
 }
 
-/// Cost per meter (incl. exclusion penalty) per `route_geometry` vertex: the cost of the step
-/// leaving that vertex, so the last vertex repeats the last step's. For coloring the line.
-pub fn route_cost_per_m(g: &Graph, r: &Route, p: &Profile) -> Vec<f64> {
-    let mut out: Vec<f64> = Vec::new();
-    let t = FactorTable::new(&p.weights);
+/// One value per `route_geometry` vertex: `f` of the step leaving it, so the last vertex repeats
+/// the last step's.
+fn per_vertex<T: Copy>(g: &Graph, r: &Route, f: impl Fn(&RouteStep) -> T) -> Vec<T> {
+    let mut out: Vec<T> = Vec::new();
     for s in &r.steps {
-        let c = edge_cost_with(g, s.edge, s.direction(), p, &t).map_or(0.0, |c| c.per_m);
+        let c = f(s);
         let n = slice(g, s).len();
         if let Some(last) = out.last_mut() {
             *last = c;
@@ -446,21 +445,23 @@ pub fn route_cost_per_m(g: &Graph, r: &Route, p: &Profile) -> Vec<f64> {
     out
 }
 
+/// Cost per meter (incl. exclusion penalty) per `route_geometry` vertex. For coloring the line.
+pub fn route_cost_per_m(g: &Graph, r: &Route, p: &Profile) -> Vec<f64> {
+    let t = FactorTable::new(&p.weights);
+    per_vertex(g, r, |s| {
+        edge_cost_with(g, s.edge, s.direction(), p, &t).map_or(0.0, |c| c.per_m)
+    })
+}
+
 /// Whether the step leaving each `route_geometry` vertex is on a swisstopo way (`IN_TLM`), aligned
 /// with `route_cost_per_m` (ADR 0009).
 pub fn route_in_tlm(g: &Graph, r: &Route) -> Vec<bool> {
-    let mut out: Vec<bool> = Vec::new();
-    for s in &r.steps {
-        let c = g.edge_attrs(s.edge).flags & flags::IN_TLM != 0;
-        let n = slice(g, s).len();
-        if let Some(last) = out.last_mut() {
-            *last = c;
-            out.extend(std::iter::repeat_n(c, n.saturating_sub(1)));
-        } else {
-            out.extend(std::iter::repeat_n(c, n));
-        }
-    }
-    out
+    per_vertex(g, r, |s| g.edge_attrs(s.edge).flags & flags::IN_TLM != 0)
+}
+
+/// `Surface` byte of the step leaving each `route_geometry` vertex (ADR 0018).
+pub fn route_surface(g: &Graph, r: &Route) -> Vec<u8> {
+    per_vertex(g, r, |s| g.edge_attrs(s.edge).surface as u8)
 }
 
 /// Per step: the `route_geometry` vertex it starts at, and each term's factor relative to the

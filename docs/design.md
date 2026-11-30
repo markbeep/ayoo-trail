@@ -299,13 +299,15 @@ identify (`ch.astra.wanderland`) straight from the browser (D103).
 
 `route` = `{geometry: GeoJSON LineString with [lon, lat, z], waypoints:
 [{lat, lon}], distance_m, climb_m, descent_m, score, breakdown,
-official_share, distance_met, graph_date, climb_pressure, cost_per_m, in_tlm}`.
+official_share, distance_met, graph_date, climb_pressure, cost_per_m, in_tlm, surface}`.
 `climb_pressure` is what the route was generated with; the client sends it back
 in `profile.weights` when re-routing an edit. `cost_per_m` has one value per
 coordinate (the step leaving it) for the color-by-cost view (D54). `waypoints` are the via points the
 route was built from, so the client can place drag handles; `generate` returns
 them with every route. `in_tlm` has one bool per coordinate (the step leaving it): that
 step's way is on swisstopo's map (`IN_TLM`), for the blue/red drawing (ADR 0009).
+`surface` has one `Surface` byte per coordinate (0 asphalt, 1 paved, 2 compacted, 3 gravel,
+4 dirt, 5 grass, 6 rock, 7 unknown), for the Surface colouring (ADR 0018).
 `profile.weights.slope_down` is the downhill strength; unset it follows `slope`, so old
 clients and links are unchanged (ADR 0012).
 

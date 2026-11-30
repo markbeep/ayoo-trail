@@ -37,6 +37,12 @@ fn graph() -> Arc<Graph> {
             // The first edge is a swisstopo way, the second is not.
             EdgeAttrs {
                 flags: if i == 0 { flags::IN_TLM } else { 0 },
+                // The first edge is dirt, the second the default gravel.
+                surface: if i == 0 {
+                    Surface::Dirt
+                } else {
+                    Surface::Gravel
+                },
                 ..attrs(76.0, 1)
             },
             &[(a.lat, a.lon, 500.0), (b.lat, b.lon, 510.0)],
@@ -303,6 +309,23 @@ async fn route_carries_in_tlm_per_vertex() {
     assert_eq!(tlm.len(), n);
     // Vertex 0 starts the flagged edge; the rest lie on the unflagged one.
     assert_eq!(tlm, [true, false, false]);
+}
+
+#[tokio::test]
+async fn route_carries_surface_per_vertex() {
+    let (status, v) = post(Some(graph()), two((LAT, 7.4), (LAT, 7.402))).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let n = v["geometry"]["coordinates"].as_array().unwrap().len();
+    let s: Vec<u64> = v["surface"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_u64().unwrap())
+        .collect();
+    assert_eq!(s.len(), n);
+    assert_eq!(s[0], Surface::Dirt as u64);
+    assert_eq!(s[1], s[2]);
+    assert_ne!(s[1], s[0]);
 }
 
 #[tokio::test]
