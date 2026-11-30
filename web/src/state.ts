@@ -136,6 +136,7 @@ export function setMode(m: RouteMode) {
   setModeRaw(m);
   save({ mode: m });
   clearDirect();
+  snapToDirect = m === "ab"; // ADR 0017: switching into A→B starts at Direct
   if (m === "loop") setPickingStop(false);
   if (routes().length) editQuery();
   if (m === "loop" && distanceKm() < minKm(null)) setDistanceKm(minKm(null)); // A→B allows shorter
@@ -174,6 +175,8 @@ function clearDirect() {
 }
 let directTimer: ReturnType<typeof setTimeout> | undefined;
 let directSeq = 0;
+/** Set by switching into A→B: the next direct distance becomes the distance (ADR 0017). */
+let snapToDirect = false;
 function refreshDirect() {
   clearTimeout(directTimer);
   const mine = ++directSeq;
@@ -189,7 +192,8 @@ function refreshDirect() {
         setDirectError(null);
         const km = r.distance_m / 1000, first = abPresets(km)[0];
         // Too far: leave the distance alone, findRoutes won't run.
-        if (first !== undefined && distanceKm() < minKm(km)) setDistanceKm(first);
+        if (first !== undefined && (snapToDirect || distanceKm() < minKm(km))) setDistanceKm(first);
+        if (first !== undefined) snapToDirect = false;
       },
       (e: unknown) => {
         if (mine !== directSeq) return;
@@ -197,7 +201,8 @@ function refreshDirect() {
         if (e instanceof ApiError && e.message === "waypoints are too close together") {
           setDirectM(0);
           setDirectError(null);
-          if (distanceKm() < minKm(0)) setDistanceKm(minKm(0));
+          if (snapToDirect || distanceKm() < minKm(0)) setDistanceKm(minKm(0));
+          snapToDirect = false;
           return;
         }
         setDirectM(null);
