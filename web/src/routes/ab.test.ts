@@ -1,7 +1,7 @@
 // Run with `node --test web/src/routes/ab.test.ts` (Node strips the types).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { abPresets, minKm, moveItem } from "./ab.ts";
+import { abPresets, loadStops, MAX_STOPS, minKm, moveItem } from "./ab.ts";
 
 test("presets: direct, ×1.25, ×1.5", () => assert.deepEqual(abPresets(8.32), [8.4, 10.5, 12.5]));
 test("presets dedupe", () => assert.deepEqual(abPresets(1.0), [1, 1.5]));
@@ -12,4 +12,11 @@ test("move item", () => {
   assert.deepEqual(moveItem(["a", "b", "c"], 0, 2), ["b", "c", "a"]);
   assert.deepEqual(moveItem(["a", "b", "c"], 2, 0), ["c", "a", "b"]);
   assert.deepEqual(moveItem(["a", "b"], 0, 5), ["a", "b"]);
+});
+test("load stops: drops junk, keeps names, caps", () => {
+  assert.deepEqual(loadStops(undefined), []);
+  assert.deepEqual(loadStops("nope"), []);
+  assert.deepEqual(loadStops([{ lat: 47, lon: 8, name: "A" }, { lat: 91, lon: 8 }, { lat: NaN, lon: 8 }, { lat: "47", lon: 8 }, null, { lat: 46, lon: 7, name: 3 }]),
+    [{ lat: 47, lon: 8, name: "A" }, { lat: 46, lon: 7, name: null }]);
+  assert.equal(loadStops(Array.from({ length: 12 }, () => ({ lat: 1, lon: 1 }))).length, MAX_STOPS);
 });

@@ -11,7 +11,7 @@ import { decodeShare, sharedWeights, DEFAULT_PENALTIES, encodeShare, MAX_CHECKPO
 import { costViewFor, DEFAULT_TLM, tlmOnly, withCostView, type TlmMode } from "./routes/tlm";
 import { nearestOnRoute } from "./routes/gpx";
 import { copyId, mergeCopies } from "./routes/copies";
-import { abPresets, MAX_STOPS, minKm, moveItem } from "./routes/ab";
+import { abPresets, loadStops, MAX_STOPS, minKm, moveItem } from "./routes/ab";
 
 export type Hilliness = "gentle" | "hilly" | "mountain";
 export const HILLINESS: Record<Hilliness, { label: string; mPerKm: number }> = {
@@ -104,6 +104,7 @@ export const selected = createRoot(() => createMemo(() => routes().find((r) => r
 
 export function setStart(p: LatLon, name: string | null = null) {
   setStartRaw(p);
+  clearDirect();
   setStartName(name);
   save({ start: p, startName: name });
   if (routes().length) setStale(true);
@@ -121,11 +122,14 @@ export function toggleOverlay(id: string) {
 
 /** Loop or A→B (ADR 0014, 0015); stops stay stored, and hidden, in loop mode. */
 export const [mode, setModeRaw] = createSignal<RouteMode>(stored.mode === "ab" ? "ab" : "loop");
-export const [stops, setStopsRaw] = createSignal<readonly RouteStop[]>(Array.isArray(stored.stops) ? stored.stops.slice(0, MAX_STOPS) : []);
+export const [stops, setStopsRaw] = createSignal<readonly RouteStop[]>(loadStops(stored.stops));
 /** Shown routes never mix modes: switching drops them. */
 export function setMode(m: RouteMode) {
+  if (m === mode()) return; // re-clicking the active mode keeps the routes
   setModeRaw(m);
   save({ mode: m });
+  clearDirect();
+  if (m === "loop") setPickingStop(false);
   if (routes().length) editQuery();
   if (m === "loop" && distanceKm() < minKm(null)) setDistanceKm(minKm(null)); // A→B allows shorter
 }
@@ -133,6 +137,7 @@ export function setStops(s: readonly RouteStop[]) {
   const next = s.slice(0, MAX_STOPS);
   setStopsRaw(next);
   save({ stops: next });
+  clearDirect();
   if (mode() === "ab" && routes().length) setStale(true);
 }
 export function addStop(p: LatLon, name: string | null = null) {
@@ -153,6 +158,11 @@ export const distancePresets = (): readonly number[] => {
   const d = directM();
   return d === null ? [] : abPresets(d / 1000);
 };
+/** The old ends' distance must not gate Find or a share link while the new one loads. */
+function clearDirect() {
+  setDirectM(null);
+  setDirectError(null);
+}
 let directTimer: ReturnType<typeof setTimeout> | undefined;
 let directSeq = 0;
 function refreshDirect() {

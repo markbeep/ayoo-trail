@@ -24,3 +24,13 @@ export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
   out.splice(to, 0, ...out.splice(from, 1));
   return out;
 }
+
+/** Stops from localStorage, which may hold anything. */
+export function loadStops(v: unknown): { lat: number; lon: number; name: string | null }[] {
+  if (!Array.isArray(v)) return [];
+  const ok = (x: unknown, lim: number) => typeof x === "number" && Number.isFinite(x) && Math.abs(x) <= lim;
+  return v
+    .filter((s) => ok(s?.lat, 90) && ok(s?.lon, 180))
+    .slice(0, MAX_STOPS)
+    .map((s) => ({ lat: s.lat, lon: s.lon, name: typeof s.name === "string" ? s.name : null }));
+}
