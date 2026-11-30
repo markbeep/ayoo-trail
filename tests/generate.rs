@@ -658,3 +658,32 @@ fn ab_must_pass_area_joins_the_route() {
         .iter()
         .any(|q| haversine_m(LatLon { lat: q.0, lon: q.1 }, must) < 150.0));
 }
+
+#[test]
+fn ab_returns_the_direct_route_when_no_detour_fits() {
+    // A lone 800 m trail: every 29 km detour's vias land far off it, so no detour seed works.
+    let mut w = GraphWriter::new(0);
+    let ids: Vec<u32> = (0..5)
+        .map(|i| w.add_node(at(i as f64 * 200.0, 0.0), 500.0))
+        .collect();
+    let a = EdgeAttrs {
+        length_m: 200.0,
+        surface: Surface::Gravel,
+        sac: 1,
+        ..Default::default()
+    };
+    for i in 0..4 {
+        let (p, q) = (at(i as f64 * 200.0, 0.0), at((i + 1) as f64 * 200.0, 0.0));
+        w.add_edge(
+            ids[i],
+            ids[i + 1],
+            a,
+            &[(p.lat, p.lon, 500.0), (q.lat, q.lon, 500.0)],
+        );
+    }
+    let g = Graph::from_bytes(w.finish()).unwrap();
+    let routes = generate(&g, &ab(at(0.0, 0.0), vec![at(800.0, 0.0)], 30_000.0)).unwrap();
+    assert_eq!(routes.len(), 1);
+    assert!(!routes[0].distance_met);
+    assert!((routes[0].route.distance_m - 800.0).abs() < 50.0);
+}

@@ -45,6 +45,14 @@ export function QueryCard() {
   const canFind = () => !!start() && (!ab() || (stops().length > 0 && !directTooFar()));
   const noun = () => (ab() ? "routes" : "loops");
   const last = () => stops().length - 1;
+  // Moving or removing a row would drop focus to <body>: put it back on the row's button (0 up, 1 down, 2 remove).
+  let list!: HTMLOListElement;
+  const focusStop = (i: number, btn: number) => {
+    flush();
+    const b = list.children[i + 1]?.querySelectorAll<HTMLButtonElement>(".st-btn");
+    const el = b?.[btn]?.disabled ? b[1 - btn] : b?.[btn];
+    (el ?? list.querySelector<HTMLElement>(".st-add input"))?.focus();
+  };
   return (
     <section class="card query" aria-label="Route search">
       <Show when={queryOpen()} fallback={
@@ -68,7 +76,7 @@ export function QueryCard() {
             {/* Timetable station list (ADR 0016): A, numbered stops, B; the rail joins the marks. */}
             <div class="qcell qstart qstations">
               <span class="qlabel">Start, stops, finish</span>
-              <ol class="stations">
+              <ol class="stations" ref={list}>
                 <li class="station"><span class="st-mark end" aria-hidden="true">A</span><StartSearch /></li>
                 <For each={stops()}>{(s, i) => {
                   const name = () => (i() === last() ? "the finish" : `stop ${i() + 1}`);
@@ -80,9 +88,9 @@ export function QueryCard() {
                         picking={pickingStop() && stopPickIndex() === i()}
                         setPicking={(v) => (v ? pickStop(i()) : setPickingStop(false))}
                         onPick={(p) => moveStop(i(), p.pos, p.name)} />
-                      <button class="st-btn" aria-label={`Move ${name()} up`} disabled={i() === 0} onClick={() => reorderStop(i(), i() - 1)}><ArrowUp size={15} /></button>
-                      <button class="st-btn" aria-label={`Move ${name()} down`} disabled={i() === last()} onClick={() => reorderStop(i(), i() + 1)}><ArrowDown size={15} /></button>
-                      <button class="st-btn" aria-label={`Remove ${name()}`} onClick={() => removeStop(i())}><X size={15} /></button>
+                      <button class="st-btn" aria-label={`Move ${name()} up`} disabled={i() === 0} onClick={() => { const to = i() - 1; reorderStop(i(), to); focusStop(to, 0); }}><ArrowUp size={15} /></button>
+                      <button class="st-btn" aria-label={`Move ${name()} down`} disabled={i() === last()} onClick={() => { const to = i() + 1; reorderStop(i(), to); focusStop(to, 1); }}><ArrowDown size={15} /></button>
+                      <button class="st-btn" aria-label={`Remove ${name()}`} onClick={() => { const at = i(); removeStop(at); focusStop(at, 2); }}><X size={15} /></button>
                     </li>
                   );
                 }}</For>

@@ -11,7 +11,7 @@ import { decodeShare, sharedWeights, DEFAULT_PENALTIES, encodeShare, MAX_CHECKPO
 import { costViewFor, DEFAULT_TLM, tlmOnly, withCostView, type TlmMode } from "./routes/tlm";
 import { nearestOnRoute } from "./routes/gpx";
 import { copyId, mergeCopies } from "./routes/copies";
-import { abPresets, loadStops, MAX_STOPS, minKm, moveItem } from "./routes/ab";
+import { abPresets, directMessage, loadStops, MAX_STOPS, minKm, moveItem } from "./routes/ab";
 
 export type Hilliness = "gentle" | "hilly" | "mountain";
 export const HILLINESS: Record<Hilliness, { label: string; mPerKm: number }> = {
@@ -193,8 +193,15 @@ function refreshDirect() {
       },
       (e: unknown) => {
         if (mine !== directSeq) return;
+        // The finish next to the start: direct ≈ 0, any distance from 0.5 km will do.
+        if (e instanceof ApiError && e.message === "waypoints are too close together") {
+          setDirectM(0);
+          setDirectError(null);
+          if (distanceKm() < minKm(0)) setDistanceKm(minKm(0));
+          return;
+        }
         setDirectM(null);
-        setDirectError(e instanceof ApiError ? e.message : "Couldn't reach the route server.");
+        setDirectError(e instanceof ApiError ? directMessage(e.message, wps.length) : "Couldn't reach the route server.");
       },
     );
   }, 300);

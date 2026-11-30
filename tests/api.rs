@@ -465,6 +465,9 @@ async fn share_link_page_carries_a_link_preview() {
         html.contains(r#"content="http://ayoo.test/api/og.jpg?s=46.9,7.4005&amp;d=0.5"#),
         "{html}"
     );
+    let html = page("/?s=46.9,7.4&e=46.9,7.402&d=0.6&c=max&t=0.6&x=3&v=0").await;
+    assert!(html.contains(r#"content="Route A · 0."#), "{html}");
+    assert!(html.contains("A trail-running route on ayoo"), "{html}");
     assert!(!page("/").await.contains("og:title"));
     assert!(!page("/?s=nonsense").await.contains("og:title"));
 }
@@ -483,6 +486,13 @@ async fn generate_ab_too_short_names_the_minimum() {
     let (s, v) = generate(Some(graph()), json!({"start": {"lat": 46.9, "lon": 7.4}, "stops": [{"lat": 46.9, "lon": 7.402}, {"lat": 46.9, "lon": 7.4}, {"lat": 46.9, "lon": 7.402}, {"lat": 46.9, "lon": 7.4}], "distance_m": 500})).await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(err(&v).contains("need at least"));
+    // With a must-pass area the message names both.
+    let (_, v) = generate(Some(graph()), json!({"start": {"lat": 46.9, "lon": 7.4}, "stops": [{"lat": 46.9, "lon": 7.402}, {"lat": 46.9, "lon": 7.4}, {"lat": 46.9, "lon": 7.402}, {"lat": 46.9, "lon": 7.4}], "distance_m": 500, "profile": {"exclude": [{"lat": 46.9, "lon": 7.401, "radius_m": 30, "mode": "must"}]}})).await;
+    assert!(
+        err(&v).starts_with("these stops and must-pass areas need at least"),
+        "{}",
+        err(&v)
+    );
 }
 
 #[tokio::test]
@@ -494,5 +504,5 @@ async fn generate_ab_rejects_too_many_stops_and_names_off_network_stop() {
         (StatusCode::UNPROCESSABLE_ENTITY, "too many stops")
     );
     let (_, v) = generate(Some(graph()), json!({"start": {"lat": 46.9, "lon": 7.4}, "stops": [p, {"lat": 47.5, "lon": 8.0}], "distance_m": 5000})).await;
-    assert_eq!(err(&v), "no trail near stop 2");
+    assert_eq!(err(&v), "no trail near the finish");
 }

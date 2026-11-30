@@ -99,7 +99,8 @@ export function StartSearch(props: Partial<PlaceFieldProps>) {
           aria-activedescendant={active() >= 0 && open() ? `${f("id")}-opt-${active()}` : undefined}
           placeholder={f("picking") ? f("pickHint") : f("placeholder")}
           value={text() ?? (f("picking") ? "" : f("value"))}
-          onFocus={(e) => { if (f("picking")) f("setPicking")(false); setText(""); e.currentTarget.value = ""; }}
+          // Typing in any field cancels a pending map pick, this field's or another's.
+          onFocus={(e) => { setPickingStart(false); setPickingStop(false); setText(""); e.currentTarget.value = ""; }}
           onInput={(e) => query(e.currentTarget.value)}
           onKeyDown={key}
           onBlur={() => setTimeout(close, 150)} // after a tap on a result has picked it

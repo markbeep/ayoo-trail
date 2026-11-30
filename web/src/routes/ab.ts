@@ -6,9 +6,9 @@ const MAX_KM = 80;
 const ceil1 = (d: number) => Math.ceil(Math.round(d * 10 * 1e9) / 1e9) / 10;
 const round05 = (d: number) => Math.round(d * 2) / 2;
 
-/** Direct distance, then ×1.25 and ×1.5 detours; never below the previous, deduped, capped at 80 km. */
+/** Direct distance (at least 0.5 km), then ×1.25 and ×1.5 detours; never below the previous, deduped, capped at 80 km. */
 export function abPresets(directKm: number): number[] {
-  const a = ceil1(directKm);
+  const a = minKm(directKm);
   const b = Math.max(a, round05(directKm * 1.25));
   const c = Math.max(b, round05(directKm * 1.5));
   return [...new Set([a, b, c])].filter((v) => v <= MAX_KM);
@@ -33,4 +33,10 @@ export function loadStops(v: unknown): { lat: number; lon: number; name: string 
     .filter((s) => ok(s?.lat, 90) && ok(s?.lon, 180))
     .slice(0, MAX_STOPS)
     .map((s) => ({ lat: s.lat, lon: s.lon, name: typeof s.name === "string" ? s.name : null }));
+}
+
+/** /api/route's waypoint numbers as the station list names them: the start, stop 1..n-2, the finish. */
+export function directMessage(msg: string, n: number): string {
+  if (msg === "no path between waypoints") return "A stop can't be reached from the start.";
+  return msg.replace(/waypoint (\d+)/, (_, k) => (k === "1" ? "the start" : Number(k) === n ? "the finish" : `stop ${Number(k) - 1}`));
 }

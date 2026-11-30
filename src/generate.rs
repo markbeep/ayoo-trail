@@ -266,7 +266,7 @@ fn generate_path(
     // shortcut: detours only on the 3 longest legs, spread them over more legs if long stop lists look lopsided.
     legs.truncate(3);
     let per_leg = 2 * DETOUR_SHAPES.len();
-    let cands: Vec<Candidate> = (0..legs.len() * per_leg)
+    let mut cands: Vec<Candidate> = (0..legs.len() * per_leg)
         .into_par_iter()
         .filter_map(|k| {
             let leg = legs[k / per_leg];
@@ -304,12 +304,20 @@ fn generate_path(
                 let route = route_seq(g, &region, p, &s, inner, None)?;
                 Some((s[1..s.len() - 1].to_vec(), route))
             };
+            // shortcut: seed's via_near measures its spoke band from the start, not the leg, so it
+            // only roughly biases detour vias; search leg-relative if detours look poor.
             seed(g, &region, req, start, ideal, r0, assemble)
         })
         .collect();
-    if cands.is_empty() {
-        return Err(GenerateError::NoLoop);
-    }
+    // The direct route as a fallback: when no detour works, D87 returns it as the closest.
+    let (err, _, rank) = judge(g, req, p, &direct);
+    cands.push(Candidate {
+        vias: inner.to_vec(),
+        route: direct,
+        err,
+        rank,
+        pressure: 0.0,
+    });
     Ok(pick(g, cands, req, p)?
         .into_iter()
         .map(|c| finish(g, req, c, finish_at))

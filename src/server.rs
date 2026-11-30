@@ -18,7 +18,7 @@ use tower_http::compression::CompressionLayer;
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
-use crate::cost::{climb_match, traversable, Profile, ProfileError};
+use crate::cost::{climb_match, traversable, ExclusionMode, Profile, ProfileError};
 use crate::generate::{generate, ClimbGoal, GenerateError, GenerateRequest, MAX_STOPS};
 use crate::graph::{Graph, LatLon};
 use crate::route::{
@@ -317,10 +317,20 @@ fn compute_loops(g: &Graph, b: GenerateBody) -> Result<Value, ApiError> {
                 "no route fits the hard avoid areas".into()
             }
             GenerateError::NoLoop => "no loop fits the hard avoid areas".into(),
+            // The client lists stops 1..n-1 and the last one as the finish (B).
+            GenerateError::StopUnreachable { index } if index == req.stops.len() => {
+                "no trail near the finish".into()
+            }
             GenerateError::StopUnreachable { index } => format!("no trail near stop {index}"),
             GenerateError::TooShort { min_m } => {
+                let musts = req
+                    .profile
+                    .exclude
+                    .iter()
+                    .any(|x| x.mode == ExclusionMode::Must);
                 format!(
-                    "these stops need at least {} km",
+                    "these stops {}need at least {} km",
+                    if musts { "and must-pass areas " } else { "" },
                     (min_m / 100.0).ceil() / 10.0
                 )
             }
@@ -579,6 +589,8 @@ struct ShareState {
 
 struct Preview {
     title: String,
+    /// "loop", or "route" for an A→B share link.
+    kind: &'static str,
     /// The loop as `[lon, lat]`.
     coords: Vec<[f64; 2]>,
     jpeg: OnceLock<Option<Vec<u8>>>,
@@ -596,6 +608,9 @@ async fn preview(st: &ShareState, q: &HashMap<String, String>, raw: &str) -> Opt
     let _permit = permits().acquire().await.expect("semaphore never closed");
     let p = tokio::task::spawn_blocking(move || -> Option<Preview> {
         let mut profile = s.generate["profile"].clone();
+        let ab = s.generate["stops"]
+            .as_array()
+            .is_some_and(|v| !v.is_empty());
         let v = compute_loops(&g, serde_json::from_value(s.generate).ok()?).ok()?;
         let mut r = v["routes"].get(s.index)?.clone();
         let mut star = "";
@@ -614,11 +629,13 @@ async fn preview(st: &ShareState, q: &HashMap<String, String>, raw: &str) -> Opt
             .collect::<Option<Vec<_>>>()?;
         Some(Preview {
             title: format!(
-                "Loop {}{star} · {:.1} km · {:.0} m climb",
+                "{} {}{star} · {:.1} km · {:.0} m climb",
+                if ab { "Route" } else { "Loop" },
                 char::from(b'A' + s.index.min(25) as u8),
                 r["distance_m"].as_f64()? / 1000.0,
                 r["climb_m"].as_f64()?,
             ),
+            kind: if ab { "route" } else { "loop" },
             coords,
             jpeg: OnceLock::new(),
         })
@@ -663,12 +680,13 @@ async fn index_page(
         let tags = format!(
             concat!(
                 r#"<meta property="og:type" content="website" /><meta property="og:site_name" content="ayoo" />"#,
-                r#"<meta property="og:title" content="{t}" /><meta property="og:description" content="A trail-running loop on ayoo" />"#,
+                r#"<meta property="og:title" content="{t}" /><meta property="og:description" content="A trail-running {k} on ayoo" />"#,
                 r#"<meta property="og:url" content="{o}/?{q}" /><meta property="og:image" content="{o}/api/og.jpg?{q}" />"#,
                 r#"<meta property="og:image:width" content="{w}" /><meta property="og:image:height" content="{hh}" />"#,
                 r#"<meta name="twitter:card" content="summary_large_image" />"#,
             ),
             t = attr(&p.title),
+            k = p.kind,
             o = attr(&origin),
             q = attr(&raw),
             w = crate::og::W,
