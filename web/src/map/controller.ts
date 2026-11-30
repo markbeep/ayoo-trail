@@ -178,6 +178,7 @@ export class MapController {
   private zoneDrag: { i: number; edge: boolean; at: LatLon | null; from: maplibregl.Point } | null = null;
   private origins: readonly TravelOrigin[] = [];
   private stops: LatLon[] = [];
+  private start: LatLon | null = null;
   /** Dragging a travel origin or an A→B stop. */
   private pointDrag: { kind: "origin" | "stop"; i: number; at: LatLon | null; from: maplibregl.Point } | null = null;
 
@@ -451,7 +452,13 @@ export class MapController {
     });
     this.map.addLayer({
       id: "start-point", type: "circle", source: START,
-      paint: { "circle-radius": 7, "circle-color": c.start, "circle-stroke-color": c.casing, "circle-stroke-width": 3 },
+      // A→B: the start is station A, sized like the stops (ADR 0016); a loop keeps the plain dot.
+      paint: { "circle-radius": ["case", ["get", "ab"], 9, 7], "circle-color": c.start, "circle-stroke-color": c.casing, "circle-stroke-width": ["case", ["get", "ab"], 2, 3] },
+    });
+    this.map.addLayer({
+      id: "start-label", type: "symbol", source: START, filter: ["get", "ab"],
+      layout: { "text-field": "A", "text-font": ["Noto Sans Bold"], "text-size": 11, "text-allow-overlap": true, "text-ignore-placement": true },
+      paint: { "text-color": c.casing },
     });
     this.map.addLayer({
       id: "waypoints", type: "circle", source: WAYPOINTS,
@@ -488,10 +495,10 @@ export class MapController {
       layout: { ...travelVis, "text-field": ["to-string", ["get", "n"]], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-allow-overlap": true, "text-ignore-placement": true },
       paint: { "text-color": c.casing },
     });
-    // A→B stops, numbered; the finish in the route color. Placeholder look (start marker), restyled in Task 5.
+    // A→B stops as the query card's station list: 1, 2 … then B, the finish; ink, red stays the route's (ADR 0016).
     this.map.addLayer({
       id: "stops", type: "circle", source: STOPS,
-      paint: { "circle-radius": 9, "circle-color": ["case", ["get", "finish"], c.selected, c.start], "circle-stroke-color": c.casing, "circle-stroke-width": 2 },
+      paint: { "circle-radius": 9, "circle-color": c.start, "circle-stroke-color": c.casing, "circle-stroke-width": 2 },
     });
     this.map.addLayer({
       id: "stop-labels", type: "symbol", source: STOPS,
@@ -591,10 +598,17 @@ export class MapController {
   }
 
   async setStart(p: LatLon | null) {
+    this.start = p;
     await this.ready;
+    this.drawStart();
+  }
+
+  /** With stops shown (A→B) the start is labelled A. */
+  private drawStart() {
+    const p = this.start;
     (this.map.getSource(START) as GeoJSONSource).setData({
       type: "FeatureCollection",
-      features: p ? [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [p.lon, p.lat] } }] : [],
+      features: p ? [{ type: "Feature", properties: { ab: this.stops.length > 0 }, geometry: { type: "Point", coordinates: [p.lon, p.lat] } }] : [],
     });
   }
 
@@ -695,6 +709,7 @@ export class MapController {
   async setStops(points: LatLon[]) {
     this.stops = points;
     await this.ready;
+    this.drawStart();
     if (!this.pointDrag) this.drawStops(points);
   }
 
@@ -702,7 +717,7 @@ export class MapController {
     (this.map.getSource(STOPS) as GeoJSONSource).setData({
       type: "FeatureCollection",
       features: points.map((p, i) => ({
-        type: "Feature", properties: { i, n: i + 1, finish: i === points.length - 1 }, geometry: { type: "Point", coordinates: [p.lon, p.lat] },
+        type: "Feature", properties: { i, n: i === points.length - 1 ? "B" : i + 1 }, geometry: { type: "Point", coordinates: [p.lon, p.lat] },
       })),
     });
   }
