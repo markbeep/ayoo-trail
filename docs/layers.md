@@ -100,6 +100,18 @@ License conclusions checked on this date:
 - **Cost**: seconds for the demo region; one rasterization pass over CH.
 - **Status**: built. Weights, reach and colours are starting points to tune.
 
+## Slope overlay (ADR 0020)
+
+- **Source**: Mapterhorn terrarium tiles (512 px), the same tiles as relief shading.
+- **Derivation** (`web/src/map/slope.ts`, in the browser): a MapLibre `slope://`
+  protocol fetches the terrain tile, decodes it, and takes the slope from central
+  differences (one-sided at the tile edges). Clear below 15 % of the max, then
+  green, yellow at 60 %, red at the max. The max is set under the switch (default
+  35°, 10–60°) and stored on this device; changing it re-renders the tiles.
+- **Caveat**: tiles stop at z14 and MapLibre stretches them above that. Where
+  Mapterhorn has no tile, the overlay is clear.
+- **Status**: built. Colours and the 15 % cut-off are starting points to tune.
+
 ## Travel time (start reachability)
 
 - **Source**: the Swiss GTFS feed from opentransportdata.swiss (SBB and regional

@@ -12,6 +12,7 @@ import {
 import { OMT, outdoorFills, outdoorLabels, outdoorLines, type MapPalette } from "./outdoorStyle";
 import { stepGradient } from "./gradient";
 import { segmentColors, type ColorBy } from "./segments";
+import { slopeRgba, SLOPE_DEFAULT_DEG, terrariumToElev } from "./slope";
 import type { LatLon, Route } from "../routes/types";
 import { bounds, legAt, nearestIndex } from "../routes/geo";
 import { circle, edgePoint, radiusTo, type Zone } from "../routes/zones";
@@ -47,6 +48,31 @@ export const termBucket = (ratio: number) => { const i = TERM_STOPS.findIndex((s
 
 maplibregl.setWorkerUrl(workerUrl);
 
+// Slope tiles (ADR 0020): `slope://{z}/{x}/{y}?max=<deg>` from the Mapterhorn terrarium tile.
+let terrainTiles: Promise<string> | null = null;
+const slopeTiles = (max: number) => [`slope://{z}/{x}/{y}?max=${max}`];
+const blankPng = () => fetch(BLANK).then((r) => r.arrayBuffer());
+maplibregl.addProtocol("slope", async (params, abort) => {
+  try {
+    const [, z, x, y, max] = /^slope:\/\/(\d+)\/(\d+)\/(\d+)\?max=(\d+)/.exec(params.url)!.map(Number) as number[];
+    terrainTiles ??= fetch(TERRAIN).then((r) => r.json()).then((j: { tiles: string[] }) => j.tiles[0]!);
+    const url = (await terrainTiles).replace("{z}", `${z}`).replace("{x}", `${x}`).replace("{y}", `${y}`);
+    const res = await fetch(url, { signal: abort.signal });
+    if (!res.ok) return { data: await blankPng() }; // outside coverage
+    const bmp = await createImageBitmap(await res.blob());
+    const size = bmp.width, canvas = new OffscreenCanvas(size, size), ctx = canvas.getContext("2d")!;
+    ctx.drawImage(bmp, 0, 0);
+    const lat = Math.atan(Math.sinh(Math.PI * (1 - (2 * (y! + 0.5)) / 2 ** z!)));
+    const mPerPx = (40075016.686 * Math.cos(lat)) / (size * 2 ** z!);
+    const rgba = slopeRgba(terrariumToElev(ctx.getImageData(0, 0, size, size).data), size, mPerPx, max!);
+    ctx.putImageData(new ImageData(rgba, size, size), 0, 0);
+    return { data: await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer() };
+  } catch (e) {
+    if (abort.signal.aborted) throw e;
+    return { data: await blankPng() };
+  }
+});
+
 const SWITZERLAND: [[number, number], [number, number]] = [[5.9, 45.8], [10.5, 47.85]];
 const ROUTES = "routes";
 const START = "start";
@@ -80,6 +106,7 @@ function buildStyle(base: BaseMapId, overlays: readonly string[], c: MapColors):
     terrain: { type: "raster-dem", url: TERRAIN, tileSize: 512, encoding: "terrarium" },
     trails: { type: "raster", ...TRAILS_SOURCE },
     view: { type: "raster", ...VIEW_SOURCE },
+    slope: { type: "raster", tiles: slopeTiles(SLOPE_DEFAULT_DEG), tileSize: 512, maxzoom: 14 },
     town: { type: "raster", ...TOWN_SOURCE },
     roads: { type: "raster", ...ROADS_SOURCE },
     schweizmobil: { type: "raster", ...SCHWEIZMOBIL_SOURCE },
@@ -106,6 +133,7 @@ function buildStyle(base: BaseMapId, overlays: readonly string[], c: MapColors):
         "hillshade-accent-color": c.shade,
       },
     },
+    { id: "overlay-slope", type: "raster", source: "slope", layout: { visibility: overlay("slope") }, paint: { "raster-fade-duration": 0 } },
     {
       id: "overlay-forest", type: "fill", source: OMT, "source-layer": "landcover",
       filter: ["==", ["get", "class"], "wood"], layout: { visibility: overlay("forest") },
@@ -646,6 +674,12 @@ export class MapController {
         type: "Feature", properties: { i }, geometry: { type: "Point", coordinates: [p.lon, p.lat] },
       })),
     });
+  }
+
+  /** Redraw the slope overlay with a new full-red angle (ADR 0020). */
+  async setSlopeMax(deg: number) {
+    await this.ready;
+    (this.map.getSource("slope") as maplibregl.RasterTileSource).setTiles(slopeTiles(deg));
   }
 
   /** "Color by" for the selected route's line (ADR 0018). */

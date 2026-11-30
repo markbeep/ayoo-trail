@@ -567,6 +567,7 @@ button.pref-row:hover { background: var(--well); }
 
 /* Travel origins under the Travel time switch (ADR 0002): timetable rows, ink numbers. */
 .travel { padding: 2px 0 4px; }
+.slope-max { display: flex; align-items: center; gap: 8px; }
 .travel-note { font-size: 11px; color: var(--muted); line-height: 1.35; padding: 2px 0 4px; }
 .travel-note.warn { color: var(--warn); }
 .travel-list { list-style: none; border-top: 1px solid var(--line); }

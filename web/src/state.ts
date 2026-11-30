@@ -3,6 +3,7 @@
 import { createEffect, createMemo, createRoot, createSignal, flush } from "solid-js";
 import type { BaseMapId } from "./map/basemaps";
 import { DEFAULT_BASE_MAP, DEFAULT_OVERLAYS } from "./map/basemaps";
+import { SLOPE_DEFAULT_DEG, SLOPE_MAX_DEG, SLOPE_MIN_DEG } from "./map/slope";
 import type { BreakdownKey, Checkpoint, LatLon, Penalties, Route, Weights } from "./routes/types";
 import { ApiError, generate, routeVia, travel, type ClimbGoal } from "./api";
 import { clampMinutes, loadOrigins, withOrigin, type Stop, type TravelOrigin } from "./routes/travel";
@@ -52,6 +53,8 @@ interface Stored {
   /** Travel origins (ADR 0002): this device only, never in share links. */
   origins?: TravelOrigin[];
   mode?: RouteMode; stops?: RouteStop[];
+  /** Slope overlay's full-red angle (ADR 0020). */
+  slopeMax?: number;
 }
 function load(): Stored {
   try { return JSON.parse(localStorage.getItem(STORE_KEY) ?? "{}") as Stored; } catch { return {}; }
@@ -120,6 +123,13 @@ export function setStart(p: LatLon, name: string | null = null) {
 export function setBaseMap(id: BaseMapId) {
   setBaseMapRaw(id);
   save({ baseMap: id });
+}
+/** Slope overlay: the angle drawn fully red (ADR 0020). */
+export const [slopeMax, setSlopeMaxRaw] = createSignal(clampSlope(stored.slopeMax ?? SLOPE_DEFAULT_DEG));
+function clampSlope(v: number) { return Math.min(SLOPE_MAX_DEG, Math.max(SLOPE_MIN_DEG, Math.round(v) || SLOPE_DEFAULT_DEG)); }
+export function setSlopeMax(v: number) {
+  setSlopeMaxRaw(clampSlope(v));
+  save({ slopeMax: slopeMax() });
 }
 export function toggleOverlay(id: string) {
   const next = overlays().includes(id) ? overlays().filter((o) => o !== id) : [...overlays(), id];

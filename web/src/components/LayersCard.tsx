@@ -2,13 +2,15 @@ import { For, Show } from "solid-js";
 import { X } from "@lucide/solid";
 import { ScrubField } from "./ScrubField";
 import { MAX_MINUTES, MIN_MINUTES } from "../routes/travel";
+import { SLOPE_MAX_DEG, SLOPE_MIN_DEG } from "../map/slope";
 import { BASE_MAPS, LATER_OVERLAYS, OVERLAYS } from "../map/basemaps";
-import { baseMap, origins, overlays, removeOrigin, setBaseMap, setOriginMinutes, setTravelFocus, toggleOverlay, travelError } from "../state";
+import { baseMap, origins, overlays, removeOrigin, setBaseMap, setOriginMinutes, setSlopeMax, setTravelFocus, slopeMax, toggleOverlay, travelError } from "../state";
 
 const SWATCH: Record<string, string> = {
   outdoor: "linear-gradient(135deg,#f2efe9 0 40%,#dde4cf 40% 70%,#bfd4df 70%)",
   topo: "linear-gradient(135deg,#f1ecd9 0 45%,#d8c9a3 45% 52%,#e9e2cb 52%)",
   satellite: "linear-gradient(135deg,#55633f,#7b7a55 50%,#3d4a33)",
+  slope: "linear-gradient(135deg,transparent 0 25%,rgba(76,175,80,.5) 25% 50%,rgba(242,201,76,.6) 50% 75%,rgba(215,48,31,.75) 75%),#f2efe9",
   relief: "linear-gradient(135deg,#f6f3ee 0 35%,#b9b0a6 60%,#7c726a)",
   trails: "repeating-linear-gradient(135deg,#f2efe9 0 7px,#e6b422 7px 9px,#f2efe9 9px 14px,#c8322a 14px 16px)",
   view: "linear-gradient(135deg,#28285a,#466eaa 35%,#fadc50 55%,#f58228 75%,#d72828)",
@@ -40,6 +42,13 @@ export function LayersCard(props: { onPicked?: () => void }) {
           <span class="swatch small" style={{ background: SWATCH[o.id] }} />{o.label}<span class="switch" aria-hidden="true" />
         </button>
       )}</For>
+      <Show when={overlays().includes("slope")}>
+        <div class="travel slope-max">
+          <span class="travel-note">Full red at</span>
+          <ScrubField value={slopeMax()} label="Slope at full red" format={(v) => `${v}°`}
+            scale="linear" step={1} min={SLOPE_MIN_DEG} max={SLOPE_MAX_DEG} onCommit={setSlopeMax} />
+        </div>
+      </Show>
       <Show when={overlays().includes("travel")}><TravelOrigins /></Show>
 
       <p class="later-title">Coming later</p>
