@@ -4,6 +4,7 @@
 import type { Checkpoint, LatLon, Penalties, Weights } from "./routes/types";
 import type { Zone } from "./routes/zones";
 import type { TlmMode } from "./routes/tlm";
+import { MAX_STOPS } from "./routes/ab.ts";
 
 export type ShareClimb = { preset: "gentle" | "hilly" | "mountain" } | { m: number } | "max" | "off";
 
@@ -23,6 +24,8 @@ export interface Share {
   penalties: Penalties;
   /** No `v` = swisstopo ways only; `v=0` = OSM routing, opened as "mark" (ADR 0009). */
   tlm: TlmMode;
+  /** Ordered stops after the start; non-empty makes it an A→B route (ADR 0014). */
+  stops: LatLon[];
 }
 
 /** The server's defaults (`Profile::default`, D109). */
@@ -63,6 +66,7 @@ export function encodeShare(s: Share): string {
   if (PENALTIES.some(([k]) => s.penalties[k] !== DEFAULT_PENALTIES[k])) parts.push(`n=${PENALTIES.map(([k]) => s.penalties[k]).join(",")}`);
   if (s.zones.length) parts.push(`z=${s.zones.map((z) => `${pt(z)},${Math.round(z.radius_m)}${zoneFlag(z)}`).join(";")}`);
   if (s.checkpoints.length) parts.push(`k=${s.checkpoints.map((c) => `${pt(c)},${nameOut(c.name)}`).join(";")}`);
+  if (s.stops.length) parts.push(`e=${s.stops.map(pt).join(";")}`);
   if (s.wps) parts.push(`p=${s.wps.map(pt).join(";")}`);
   // %3B, not `;`: the deployed proxy splits a raw `;` like `&` and cuts `p=` and `z=` short (ADR 0006).
   return parts.join("&").replaceAll(";", "%3B");
@@ -86,6 +90,7 @@ export function decodeShare(hash: string): Share | null {
   const q = new URLSearchParams(hash.replace(/^[#?]/, ""));
   const start = q.get("s");
   if (!start) return null;
+  const ab = q.has("e");
   try {
     const w = nums(q.get("w") ?? "");
     const weights = {} as Weights;
@@ -98,7 +103,7 @@ export function decodeShare(hash: string): Share | null {
     const climb: ShareClimb = c === "max" || c === "off" ? c : PRESETS.includes(c) ? { preset: c as "hilly" } : { m: num(c, 0, 20_000) };
     return {
       start: latLon(nums(start)),
-      km: num(q.get("d"), 3, 80),
+      km: num(q.get("d"), ab ? 0.5 : 3, 80),
       climb,
       strictness: num(q.get("t"), 0, 1),
       weights,
@@ -113,6 +118,7 @@ export function decodeShare(hash: string): Share | null {
       penalties: q.has("n")
         ? Object.fromEntries(PENALTIES.map(([k, lo, hi], i) => [k, num(nums(q.get("n")!)[i], lo, hi)])) as unknown as Penalties
         : { ...DEFAULT_PENALTIES },
+      stops: ab ? list(q.get("e"), MAX_STOPS).map(latLon) : [],
       tlm: q.get("v") === "0" ? "mark" : "swisstopo",
     };
   } catch {

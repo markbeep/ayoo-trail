@@ -395,7 +395,7 @@ export function shareLink(): string {
   const hash = encodeShare({
     start: start()!, km: distanceKm(), climb: climb(), strictness: strictness(),
     weights: weights(), maxSac: maxSac(), zones: [...zones()], checkpoints: [...checkpoints()], loop: i,
-    wps: r?.copyOf ? r.waypoints : null, penalties: penalties(), tlm: tlmMode(),
+    wps: r?.copyOf ? r.waypoints : null, penalties: penalties(), tlm: tlmMode(), stops: [], // Task 4 wires the real list
   });
   // A query, not a hash: link-preview crawlers only send the server the query (ADR 0006).
   return `${location.origin}${location.pathname}?${hash}`;

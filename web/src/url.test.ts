@@ -16,6 +16,7 @@ const share: Share = {
   wps: [{ lat: 47.2985, lon: 9.095 }, { lat: 47.31, lon: 9.12 }, { lat: 47.2985, lon: 9.095 }],
   penalties: { repeat: 5, avoid_factor: 5, prefer_factor: 0.5, stem_m: 500, max_overlap: 0.5 },
   tlm: "swisstopo",
+  stops: [],
 };
 
 test("a share link round-trips", () => {
@@ -113,4 +114,24 @@ test("an old link's downhill strength follows its slope; a 12-entry link keeps i
 test("weights in links keep four decimals", () => {
   const d = decodeShare("#" + encodeShare({ ...share, weights: { ...share.weights, forest: 1.1368 } }));
   assert.equal(d?.weights.forest, 1.1368);
+});
+
+test("stops round-trip in links", () => {
+  const s = { ...share, stops: [{ lat: 47.31, lon: 9.12 }, { lat: 47.32, lon: 9.13 }] };
+  assert.deepEqual(decodeShare(encodeShare(s))!.stops, s.stops);
+});
+
+test("loop links have no e= and decode to no stops", () => {
+  assert.ok(!encodeShare({ ...share, stops: [] }).includes("e="));
+  assert.deepEqual(decodeShare(encodeShare({ ...share, stops: [] }))!.stops, []);
+});
+
+test("too many stops reject the link", () => {
+  const s = { ...share, stops: Array(9).fill({ lat: 47.3, lon: 9.1 }) };
+  assert.equal(decodeShare(encodeShare(s)), null);
+});
+
+test("A→B links allow short distances", () => {
+  assert.equal(decodeShare(encodeShare({ ...share, km: 1, stops: [{ lat: 47.31, lon: 9.12 }] }))!.km, 1);
+  assert.equal(decodeShare(encodeShare({ ...share, km: 1 })), null);
 });
