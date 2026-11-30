@@ -32,6 +32,8 @@ pub struct OsmExtras {
     pub peaks: Vec<(LatLon, f32)>,
     /// `tourism=viewpoint`.
     pub viewpoints: Vec<LatLon>,
+    /// Loud roads for the noise overlay (ADR 0019), walkable or not, with their weight.
+    pub loud_roads: Vec<(Vec<LatLon>, f32)>,
 }
 
 type Tags<'a> = Vec<(&'a str, &'a str)>;
@@ -177,6 +179,18 @@ fn cover(tags: &[(&str, &str)]) -> Option<Cover> {
     }
 }
 
+/// Noise weight of a road for the loud-roads overlay (ADR 0019), `None` for quiet ways.
+/// Starting points to tune.
+fn loud_weight(highway: &str) -> Option<f32> {
+    Some(match highway.trim_end_matches("_link") {
+        "tertiary" => 0.3,
+        "secondary" => 0.6,
+        "primary" => 0.8,
+        "trunk" | "motorway" => 1.0,
+        _ => return None,
+    })
+}
+
 /// The highway class, or `None` when the way is not walkable.
 fn walkable(highway: &str, tags: &[(&str, &str)]) -> Option<Highway> {
     let h = match highway {
@@ -312,6 +326,7 @@ fn run(
     let mut ways: Vec<(Vec<i64>, EdgeAttrs)> = Vec::new();
     let mut cover_ways: Vec<(Cover, Vec<i64>)> = Vec::new();
     let mut member_refs: HashMap<i64, Vec<i64>> = HashMap::new();
+    let mut loud_ways: Vec<(Vec<i64>, f32)> = Vec::new();
     pass(&mut |e| {
         let Elem::Way { id, refs, tags } = e else {
             return;
@@ -325,6 +340,9 @@ fn run(
             }
         }
         if let Some(hw) = tag(&tags, "highway") {
+            if let Some(wt) = loud_weight(hw) {
+                loud_ways.push((refs.clone(), wt));
+            }
             match walkable(hw, &tags) {
                 Some(h) => ways.push((refs, edge_attrs(h, &tags))),
                 None => stats.ways_skipped += 1,
@@ -337,6 +355,7 @@ fn run(
     let mut ids: Vec<i64> = ways.iter().flat_map(|w| &w.0).copied().collect();
     ids.extend(cover_ways.iter().flat_map(|w| &w.1));
     ids.extend(member_refs.values().flatten());
+    ids.extend(loud_ways.iter().flat_map(|w| &w.0));
     ids.sort_unstable();
     ids.dedup();
     ids.shrink_to_fit();
@@ -366,6 +385,20 @@ fn run(
     })?;
 
     let resolve = |id: i64| ids.binary_search(&id).ok().filter(|&i| !pos[i][0].is_nan());
+
+    for (refs, wt) in loud_ways {
+        let line: Vec<LatLon> = refs
+            .iter()
+            .filter_map(|&id| resolve(id))
+            .map(|i| LatLon {
+                lat: pos[i][0] as f64,
+                lon: pos[i][1] as f64,
+            })
+            .collect();
+        if line.len() >= 2 && line.iter().any(|p| inside(p.lat, p.lon)) {
+            extras.loud_roads.push((line, wt));
+        }
+    }
 
     // Resolve walkable ways to node-table indices and apply the bbox.
     let mut kept: Vec<(Vec<u32>, EdgeAttrs)> = Vec::new();

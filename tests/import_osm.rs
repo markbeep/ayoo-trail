@@ -122,3 +122,21 @@ fn bbox_keeps_ways_touching_the_region() {
     assert_eq!(w.edge_attrs(0).highway, Highway::Path);
     assert_eq!(w.edge_geometry(0).len(), 3, "whole way kept");
 }
+
+#[test]
+fn keeps_loud_roads_as_noise_lines_without_edges() {
+    let (w, _stats, extras) = import_osm(&fixture("loud.osm"), None, 0).unwrap();
+    let mut weights: Vec<f32> = extras
+        .loud_roads
+        .iter()
+        .map(|(l, wt)| {
+            assert_eq!(l.len(), 2);
+            *wt
+        })
+        .collect();
+    weights.sort_by(f32::total_cmp);
+    assert_eq!(weights, [0.3, 1.0]);
+    // The path and the tertiary road are walkable; the motorway is not an edge.
+    assert_eq!(w.edge_count(), 2);
+    assert!(edge_of(&w, Highway::Tertiary).is_some());
+}

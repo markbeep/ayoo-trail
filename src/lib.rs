@@ -8,6 +8,7 @@ pub mod cost;
 pub mod generate;
 pub mod geodesy;
 pub mod graph;
+pub mod heat;
 pub mod import;
 pub mod og;
 mod region;

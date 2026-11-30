@@ -259,6 +259,7 @@ fn forest_urban_and_anchors_from_polygons() {
             lat: 46.9,
             lon: 7.402,
         }],
+        loud_roads: vec![],
     };
     apply_landcover(&mut w, &extras);
     collect_anchors(&mut w, &extras);

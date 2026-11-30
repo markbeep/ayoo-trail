@@ -82,6 +82,24 @@ License conclusions checked on this date:
   from the raster. The user's stance is strong: cities are a last resort.
 - **Status**: v1.
 
+## Towns and loud roads overlays (ADR 0019)
+
+- **Source**: the same OSM data as the `urban` and `traffic` terms. Towns are the
+  settlement polygons of at least 1 ha (D77). Roads are tertiary, secondary,
+  primary, trunk and motorway ways (and their `_link`s). Trunk and motorway roads
+  aren't walkable, so they are kept only as noise lines (`OsmExtras.loud_roads`)
+  and never become graph edges.
+- **Derivation** (`src/heat.rs`, at import): 100 m LV95 grids over the graph's
+  bbox padded by 1 km. Towns: 1 inside a polygon. Roads: the weight stamped along
+  each line (tertiary 0.3, secondary 0.6, primary 0.8, trunk and motorway 1.0).
+  Then three box-blur passes, radius 2 cells for towns (reach ~600 m) and 1 for
+  roads (~300 m), scaled so deep inside a big town, or a motorway's centreline,
+  reads 255. Written as `town.bin` and `roads.bin` in the `view.bin` format.
+- **Use**: map overlays only, served as `/api/tiles/{town,roads}/{z}/{x}/{y}`.
+  They don't change routing.
+- **Cost**: seconds for the demo region; one rasterization pass over CH.
+- **Status**: built. Weights, reach and colours are starting points to tune.
+
 ## Travel time (start reachability)
 
 - **Source**: the Swiss GTFS feed from opentransportdata.swiss (SBB and regional

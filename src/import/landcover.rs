@@ -19,13 +19,13 @@ const URBAN_MIN_AREA_M2: f64 = 10_000.0;
 /// Polygons in LV95: their bboxes and all their ring segments, each tagged
 /// with the polygon index. Containment is a ray cast over the segments the
 /// R-tree returns, so the cost per point does not grow with polygon size.
-struct PolyIndex {
+pub(crate) struct PolyIndex {
     boxes: RTree<GeomWithData<Rectangle<[f64; 2]>, u32>>,
     segs: RTree<Seg>,
 }
 
 impl PolyIndex {
-    fn new(polys: &[Polygon<f64>]) -> PolyIndex {
+    pub(crate) fn new(polys: &[Polygon<f64>]) -> PolyIndex {
         let (mut boxes, mut segs) = (Vec::new(), Vec::new());
         for (i, poly) in polys.iter().enumerate() {
             let (id, first) = (i as u32, segs.len());
@@ -58,7 +58,7 @@ impl PolyIndex {
         }
     }
 
-    fn contains(&self, p: &[f64; 2]) -> bool {
+    pub(crate) fn contains(&self, p: &[f64; 2]) -> bool {
         self.boxes.locate_all_at_point(p).any(|b| {
             let ray = AABB::from_corners(*p, [b.geom().upper()[0], p[1]]);
             let crossings = self
@@ -81,19 +81,23 @@ impl PolyIndex {
     }
 }
 
+/// Settlement polygons that count as built-up: at least 1 ha (D77).
+pub fn settlements(extras: &OsmExtras) -> Vec<Polygon<f64>> {
+    extras
+        .residential
+        .iter()
+        .filter(|p| p.geodesic_area_unsigned() >= URBAN_MIN_AREA_M2)
+        .cloned()
+        .collect()
+}
+
 /// forest_pct = share (0..=100) of edge sample points (every ~25 m, endpoints included) inside a forest
 /// polygon. urban = 2 if a sample is inside a settlement polygon of at least 1 ha, else 1 if any sample
 /// is within 50 m of one, else 0 (max over samples). R-tree of polygon bboxes + geo containment; prepared geometry or
 /// equivalent so a CH-wide run is minutes, not hours.
 pub fn apply_landcover(w: &mut GraphWriter, extras: &OsmExtras) {
     let forest = PolyIndex::new(&extras.forest);
-    let towns: Vec<Polygon<f64>> = extras
-        .residential
-        .iter()
-        .filter(|p| p.geodesic_area_unsigned() >= URBAN_MIN_AREA_M2)
-        .cloned()
-        .collect();
-    let urban = PolyIndex::new(&towns);
+    let urban = PolyIndex::new(&settlements(extras));
     let writer = &*w;
     let out: Vec<(u8, u8)> = (0..writer.edge_count() as u32)
         .into_par_iter()
