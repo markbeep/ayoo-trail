@@ -22,6 +22,20 @@ _Avoid_: drag mode
 A preference's value on −100…+100: 0 is off, negative avoids, positive prefers, and the row's factor is `1 + |n|` (ADR 0012).
 _Avoid_: multiplier, weight (in UI copy)
 
+## A→B
+
+**A→B route**:
+A route from the start through ordered stops to the last stop, the finish; the other mode besides a loop (ADR 0014). The UI calls the mode "A → B" and its results "routes".
+_Avoid_: point-to-point, one-way, linear route
+
+**Stop**:
+A point an A→B route visits, in list order; the last one is the finish. At most 8 (ADR 0015).
+_Avoid_: waypoint, via (those are the route's drag handles)
+
+**Direct distance**:
+The length of the route through the start and the stops under the current settings; the shortest distance an A→B route may ask for (ADR 0014).
+_Avoid_: minimum distance, straight-line distance
+
 ## Travel time
 
 **Travel origin**:

@@ -21,3 +21,10 @@ test("labels come from the original's id, copies get a star and a number after t
 test("copy ids are unique", () => {
   assert.notEqual(copyId("loop-0"), copyId("loop-0"));
 });
+
+test("A→B routes are numbered: Route 1, Route 1*", () => {
+  const rs = [r("loop-0"), r("loop-0*1", "loop-0"), r("loop-2")];
+  assert.deepEqual(rs.map((x) => loopLabel(rs, x, true)), [
+    { name: "Route 1", star: "" }, { name: "Route 1", star: "*" }, { name: "Route 3", star: "" },
+  ]);
+});

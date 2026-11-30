@@ -520,6 +520,35 @@ button.pref-row:hover { background: var(--well); }
 .qpair + .qpair { border-left: 1px solid var(--line); }
 .qpair .scrub, .qpair .scrub-input { width: 84px; flex: none; min-height: 26px; padding: 2px 6px; font-size: 14px; }
 .qgrid .start-results { margin: 2px -6px -4px; border-width: 1px 0 0; }
+/* Round trip | A → B (ADR 0016): the first row of the grid. */
+.qgrid .qmode { grid-column: 1 / -1; border-top: 0; border-bottom: 1px solid var(--ink); }
+.seg > button:disabled { color: var(--muted); cursor: default; background: transparent; }
+.seg-pre { font: 700 12px var(--font-narrow); margin-right: 4px; opacity: .75; }
+.qnote { flex: 1; display: flex; align-items: center; padding: 4px 6px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--muted); }
+.qnote.warn { color: var(--warn); background: var(--warn-wash); }
+/* A→B station list: a timetable rail through A, the numbered stops, B; the open "add" end is dashed. */
+.stations { list-style: none; }
+.station { position: relative; display: flex; align-items: flex-start; gap: 4px; min-height: 30px; }
+.station + .station { border-top: 1px solid var(--line); }
+.station::before { content: ""; position: absolute; left: 8px; top: 0; bottom: 0; border-left: 1px solid var(--ink); }
+.station:first-child::before { top: 15px; }
+.station.st-add::before { bottom: 15px; border-left-style: dashed; }
+.station .start-search { flex: 1; min-width: 0; }
+/* The station mark already names the row. */
+.station .start-field > svg:first-child { display: none; }
+.st-mark {
+  position: relative; flex: none; width: 17px; height: 17px; margin: 6px 4px 0 0; display: grid; place-items: center;
+  border: 1px solid var(--ink); background: var(--paper); font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums;
+}
+.st-mark.end { background: var(--ink); color: var(--paper); }
+.st-add .st-mark { width: 9px; height: 9px; margin: 10px 8px 0 4px; border-style: dashed; }
+.st-btn { flex: none; width: 24px; height: 24px; margin-top: 3px; display: grid; place-items: center; color: var(--muted); }
+.st-btn:hover:not(:disabled) { background: var(--well); color: var(--ink); }
+.st-btn:disabled { opacity: .3; cursor: default; }
+.st-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.st-count, .st-full { flex: none; align-self: center; font: 700 12px var(--font-narrow); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.st-full { flex: 1; }
+.station .start-results { margin: 2px 0 4px; border-width: 1px; }
 
 /* Travel origins under the Travel time switch (ADR 0002): timetable rows, ink numbers. */
 .travel { padding: 2px 0 4px; }

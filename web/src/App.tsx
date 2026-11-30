@@ -10,7 +10,7 @@ import { RouteTiles } from "./components/RouteTiles";
 import { LayersCard } from "./components/LayersCard";
 import { attachSheetDrag, setSnap, snap, snapHeight, SNAPS, type Snap } from "./components/Sheet";
 import { narrow, TYPING } from "./layout";
-import { openShared, pickingStart, routes, selected, status } from "./state";
+import { mode, openShared, pickingStart, pickingStop, routes, selected, status } from "./state";
 import { loopLabel } from "./routes/copies";
 
 function Brand() {
@@ -115,7 +115,7 @@ export function App() {
       scroller.scrollTo({ top: 0 });
     }
   }, { defer: true });
-  createEffect(pickingStart, (p) => { if (p) setSnap("peek"); }, { defer: true });
+  createEffect(() => pickingStart() || pickingStop(), (p) => { if (p) setSnap("peek"); }, { defer: true });
   createEffect(narrow, (n) => { setLayersOpen(!n); }, { defer: true });
 
   return (
@@ -124,7 +124,7 @@ export function App() {
 
       <Show when={narrow()}><div class="brand-float"><Brand /></div></Show>
 
-      <aside class="panel" ref={panel} aria-label="Plan a loop" data-snap={snap()}>
+      <aside class="panel" ref={panel} aria-label={mode() === "ab" ? "Plan a route" : "Plan a loop"} data-snap={snap()}>
         <div class="sheet-handle" ref={handle} role="button" tabindex="0"
           aria-label={snap() === "closed" || snap() === "peek" ? "Expand panel" : "Collapse panel"}
           onKeyDown={(e) => {
@@ -139,9 +139,9 @@ export function App() {
           <Show when={DEV_ROUTE}><DevRouteCard /></Show>
           <QueryCard />
           <Show when={routes().length} fallback={
-            <p class="empty">Pick a start and a distance, then find loops.</p>
+            <p class="empty">{mode() === "ab" ? "Pick a start, stops and a distance, then find routes." : "Pick a start and a distance, then find loops."}</p>
           }><RouteTiles routes={routes()} /></Show>
-          <Show when={selected()} fallback={<section class="card"><Preferences /></section>}>{(r) => <RouteCard route={r()} label={loopLabel(routes(), r())} />}</Show>
+          <Show when={selected()} fallback={<section class="card"><Preferences /></section>}>{(r) => <RouteCard route={r()} label={loopLabel(routes(), r(), mode() === "ab")} />}</Show>
         </div>
       </aside>
 

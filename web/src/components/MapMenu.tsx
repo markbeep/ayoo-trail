@@ -1,14 +1,15 @@
 // Map context menu (D46): right-click, or long-press on phones.
 import { createEffect, createSignal, onSettled, Show } from "solid-js";
-import { CircleDot, CircleSlash, Copy, Flag, MapPin, Repeat2, TrainFront, Trash2 } from "@lucide/solid";
+import { CircleDot, CircleSlash, Copy, Flag, MapPin, MapPinPlus, Repeat2, TrainFront, Trash2 } from "@lucide/solid";
 import type { LatLon } from "../routes/types";
 import {
-  addCheckpoint, addOrigin, addZone, checkpoints, origins, removeCheckpoint, removeOrigin, removeZone, renameCheckpoint, selected, setStart,
+  addCheckpoint, addOrigin, addStop, addZone, checkpoints, mode, stops, origins, removeCheckpoint, removeOrigin, removeZone, renameCheckpoint, selected, setStart,
   toggleHard, zones,
 } from "../state";
 import { MAX_CHECKPOINTS } from "../url";
 import { isMust, MAX_MUST, MAX_ZONES } from "../routes/zones";
 import { MAX_ORIGINS } from "../routes/travel";
+import { MAX_STOPS } from "../routes/ab";
 
 /** `zone` / `checkpoint` / `origin`: what was long-pressed or right-clicked, if anything (D90, D97, D98, ADR 0002). */
 export interface MenuState { p: LatLon; x: number; y: number; zone?: number | undefined; checkpoint?: number | undefined; origin?: number | undefined }
@@ -76,6 +77,11 @@ export function MapMenu(props: { menu: MenuState; onClose: () => void }) {
       <button role="menuitem" onClick={() => { setStart(props.menu.p); props.onClose(); }}>
         <MapPin size={16} />Start here
       </button>
+      <Show when={mode() === "ab"}>
+        <button role="menuitem" disabled={stops().length >= MAX_STOPS} onClick={() => { addStop(props.menu.p); props.onClose(); }}>
+          <MapPinPlus size={16} />Add stop here<small>{stops().length ? "New finish" : "Finish"}</small>
+        </button>
+      </Show>
       <Show
         when={zone()}
         fallback={<>
@@ -91,7 +97,7 @@ export function MapMenu(props: { menu: MenuState; onClose: () => void }) {
           <Show when={selected()}>
             <button role="menuitem" disabled={checkpoints().length >= MAX_CHECKPOINTS}
               onClick={() => { addCheckpoint(props.menu.p); props.onClose(); }}>
-              <Flag size={16} />Checkpoint here<small>On the selected loop</small>
+              <Flag size={16} />Checkpoint here<small>On the selected {mode() === "ab" ? "route" : "loop"}</small>
             </button>
           </Show>
         </>}

@@ -3,7 +3,7 @@ import { Check, Download, Link, LoaderCircle, Pencil, RefreshCw, Trash2, Triangl
 import type { Route } from "../routes/types";
 import { DEV_ROUTE } from "../dev/routeDebug";
 import {
-  checkpoints, costView, tlmMode, editError, editMode, setEditMode, findRoutes, deleteCopy, hoverIndex, refreshing, setCostView, shareLink, stale, undoEdit,
+  checkpoints, mode, costView, tlmMode, editError, editMode, setEditMode, findRoutes, deleteCopy, hoverIndex, refreshing, setCostView, shareLink, stale, undoEdit,
 } from "../state";
 import { costBucket, termBucket } from "../map/controller";
 import { narrow } from "../layout";
@@ -18,6 +18,7 @@ const PREFERENCE = ["preferred", "good", "fine", "avoided", "strongly avoided"];
 
 export function RouteCard(props: { route: Route; label: { name: string; star: string } }) {
   const name = () => props.label.name + props.label.star;
+  const noun = () => (mode() === "ab" ? "route" : "loop");
   const [copied, setCopied] = createSignal(false);
   const share = () => void navigator.clipboard?.writeText(shareLink()).then(() => {
     setCopied(true);
@@ -86,9 +87,9 @@ export function RouteCard(props: { route: Route; label: { name: string; star: st
           <span class="cost-scale" aria-hidden="true"><span>Preferred</span><span>Avoided</span></span>
           <p class="hint">
             <Show when={hoverAt()} fallback={
-              "Green is what your settings like, red what they avoid. The loop takes the most preferred way between its points, so red shows where it had to compromise. Hover the line for details."
+              `Green is what your settings like, red what they avoid. The ${noun()} takes the most preferred way between its points, so red shows where it had to compromise. Hover the line for details.`
             }>{(h) => (
-              <>Here: <strong>{PREFERENCE[costBucket(h().cost)]}</strong>{h().ratio >= 1.05 ? `, ${h().ratio.toFixed(1)}× the cost of this loop's best stretch` : ", as good as this loop gets"}</>
+              <>Here: <strong>{PREFERENCE[costBucket(h().cost)]}</strong>{h().ratio >= 1.05 ? `, ${h().ratio.toFixed(1)}× the cost of this ${noun()}'s best stretch` : `, as good as this ${noun()} gets`}</>
             )}</Show>
           </p>
         </div>
@@ -97,7 +98,7 @@ export function RouteCard(props: { route: Route; label: { name: string; star: st
       <Show when={stale()}>
         <div class="stale">
           <span>Settings changed</span>
-          <button class="link-btn" onClick={() => void findRoutes()}><RefreshCw size={14} />Find loops again</button>
+          <button class="link-btn" onClick={() => void findRoutes()}><RefreshCw size={14} />Find {noun()}s again</button>
         </div>
       </Show>
 

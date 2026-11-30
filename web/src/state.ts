@@ -92,8 +92,15 @@ export const [refreshing, setRefreshing] = createSignal(false);
 export const [errorMsg, setErrorMsg] = createSignal<string | null>(null);
 export const [queryOpen, setQueryOpen] = createSignal(true);
 export const [pickingStart, setPickingStart] = createSignal(false);
-/** The next map click adds an A→B stop (like `pickingStart`). */
+/** The next map click adds an A→B stop (like `pickingStart`); `stopPickIndex` set: it moves that stop instead. */
 export const [pickingStop, setPickingStop] = createSignal(false);
+export const [stopPickIndex, setStopPickIndex] = createSignal<number | null>(null);
+/** Pick stop `i` on the map (null: add one); one pick at a time. */
+export function pickStop(i: number | null) {
+  setPickingStart(false);
+  setStopPickIndex(i);
+  setPickingStop(true);
+}
 /** Settings changed since the routes were generated. */
 export const [stale, setStale] = createSignal(false);
 
@@ -144,9 +151,11 @@ export function addStop(p: LatLon, name: string | null = null) {
   if (stops().length < MAX_STOPS) setStops([...stops(), { lat: p.lat, lon: p.lon, name }]);
 }
 /** A dragged stop loses its searched name, as a map-picked start has none. */
-export const moveStop = (i: number, p: LatLon) => setStops(stops().map((s, j) => (j === i ? { lat: p.lat, lon: p.lon, name: null } : s)));
-export const removeStop = (i: number) => setStops(stops().filter((_, j) => j !== i));
-export const reorderStop = (from: number, to: number) => setStops(moveItem(stops(), from, to));
+export const moveStop = (i: number, p: LatLon, name: string | null = null) =>
+  setStops(stops().map((s, j) => (j === i ? { lat: p.lat, lon: p.lon, name } : s)));
+// Indices shift: a pending map pick would land on the wrong stop.
+export const removeStop = (i: number) => { setPickingStop(false); setStops(stops().filter((_, j) => j !== i)); };
+export const reorderStop = (from: number, to: number) => { setPickingStop(false); setStops(moveItem(stops(), from, to)); };
 
 /** Shortest A→B distance through the stops, in meters; null in loop mode, without stops, or on error. */
 export const [directM, setDirectM] = createSignal<number | null>(null);

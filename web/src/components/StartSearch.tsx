@@ -1,14 +1,41 @@
 // The start field (D57): type to search swisstopo places, or press the crosshair to tap the map.
+// A→B stop rows reuse it with their own props (ADR 0016).
 import { createSignal, For, Show } from "solid-js";
 import { Crosshair, LoaderCircle, MapPin } from "@lucide/solid";
-import { pickingStart, setPickingStart, setStart, start, startName } from "../state";
+import { pickingStart, setPickingStart, setPickingStop, setStart, start, startName } from "../state";
 import { coord } from "../routes/format";
 import { searchPlaces, type Place } from "../search";
 import { mapController } from "./MapView";
 
 export const startLabel = () => { const s = start(); return startName() ?? (s ? coord(s) : "Pick a start"); };
 
-export function StartSearch() {
+export interface PlaceFieldProps {
+  /** Unique per field: the listbox and option ids. */
+  id: string;
+  /** Screen-reader name of the input, e.g. "Start: search a place". */
+  label: string;
+  /** Shown when not editing; "" shows the placeholder. */
+  value: string;
+  placeholder: string;
+  /** Placeholder while the next map tap sets this point. */
+  pickHint: string;
+  /** Crosshair button name, e.g. "Pick the start on the map". */
+  pickLabel: string;
+  picking: boolean;
+  setPicking: (v: boolean) => void;
+  onPick: (p: Place) => void;
+}
+
+const startProps = (): PlaceFieldProps => ({
+  id: "start", label: "Start: search a place", value: startLabel(), placeholder: "Search a place",
+  pickHint: "Tap the map to set your start", pickLabel: "Pick the start on the map",
+  picking: pickingStart(),
+  setPicking: (v) => { setPickingStop(false); setPickingStart(v); },
+  onPick: (p) => setStart(p.pos, p.name),
+});
+
+export function StartSearch(props: Partial<PlaceFieldProps>) {
+  const f = <K extends keyof PlaceFieldProps>(k: K): PlaceFieldProps[K] => (k in props ? props[k] : startProps()[k]) as PlaceFieldProps[K];
   const [text, setText] = createSignal<string | null>(null); // null: not editing, show the start
   const [results, setResults] = createSignal<Place[]>([]);
   const [active, setActive] = createSignal(-1);
@@ -45,7 +72,7 @@ export function StartSearch() {
   };
 
   const pick = (p: Place) => {
-    setStart(p.pos, p.name);
+    f("onPick")(p);
     mapController?.flyTo(p.pos, 14);
     close();
     input.blur();
@@ -61,34 +88,34 @@ export function StartSearch() {
 
   return (
     <div class="start-search">
-      <div class={["field start-field", { active: pickingStart() || text() !== null }]}>
+      <div class={["field start-field", { active: f("picking") || text() !== null }]}>
         <MapPin size={18} />
         <input
           ref={input}
           class="grow start-input"
           type="search" enterkeyhint="search" autocomplete="off" spellcheck={false}
-          role="combobox" aria-label="Start: search a place" aria-autocomplete="list"
-          aria-expanded={`${open()}`} aria-controls="start-results"
-          aria-activedescendant={active() >= 0 && open() ? `start-opt-${active()}` : undefined}
-          placeholder={pickingStart() ? "Tap the map to set your start" : "Search a place"}
-          value={text() ?? (pickingStart() ? "" : startLabel())}
-          onFocus={(e) => { setPickingStart(false); setText(""); e.currentTarget.value = ""; }}
+          role="combobox" aria-label={f("label")} aria-autocomplete="list"
+          aria-expanded={`${open()}`} aria-controls={`${f("id")}-results`}
+          aria-activedescendant={active() >= 0 && open() ? `${f("id")}-opt-${active()}` : undefined}
+          placeholder={f("picking") ? f("pickHint") : f("placeholder")}
+          value={text() ?? (f("picking") ? "" : f("value"))}
+          onFocus={(e) => { if (f("picking")) f("setPicking")(false); setText(""); e.currentTarget.value = ""; }}
           onInput={(e) => query(e.currentTarget.value)}
           onKeyDown={key}
           onBlur={() => setTimeout(close, 150)} // after a tap on a result has picked it
         />
         <Show when={busy()}><LoaderCircle size={16} class="spin muted-icon" /></Show>
-        <button class="field-btn" aria-label={pickingStart() ? "Stop picking on the map" : "Pick the start on the map"}
-          aria-pressed={`${pickingStart()}`} title="Tap the map instead"
-          onClick={() => { close(); setPickingStart(!pickingStart()); }}>
+        <button class="field-btn" aria-label={f("picking") ? "Stop picking on the map" : f("pickLabel")}
+          aria-pressed={`${f("picking")}`} title="Tap the map instead"
+          onClick={() => { close(); f("setPicking")(!f("picking")); }}>
           <Crosshair size={18} />
         </button>
       </div>
       <Show when={open()}>
-        <ul class="start-results" id="start-results" role="listbox" aria-label="Places">
+        <ul class="start-results" id={`${f("id")}-results`} role="listbox" aria-label="Places">
           <Show when={error()}>{(m) => <li class="start-empty" role="presentation">{m()}</li>}</Show>
           <For each={results()}>{(p, i) => (
-            <li id={`start-opt-${i()}`} role="option" aria-selected={`${active() === i()}`} class={{ on: active() === i() }}
+            <li id={`${f("id")}-opt-${i()}`} role="option" aria-selected={`${active() === i()}`} class={{ on: active() === i() }}
               // Pick on click, not pointerdown: a finger landing to scroll the list must not pick.
               // mousedown keeps focus in the field so the list stays open until the click.
               onMouseDown={(e) => e.preventDefault()} onClick={() => pick(p)} onPointerEnter={() => setActive(i())}>

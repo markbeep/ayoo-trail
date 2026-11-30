@@ -247,6 +247,15 @@ As built (D39, D52, D70, D82–D87, D92, D94):
    flagged `distance_met: false`. Dedup at `max_overlap` (default 0.5) shared distance; up to `count`
    loops, best score first (D79).
 
+**A→B routes** (ADR 0014, 0015) take the same steps on a path branch: the region is
+the nodes within (D + |AB|) / 2 of the start (a point on a path of length D from A to
+B lies within it); the sequence is start → stops in order, with must-pass areas
+inserted where each adds the least distance. When the direct route through them is
+short of the distance, detour seeds add vias on the 3 longest legs at fractions
+0.5, 0.25, 0.75 or 0.3 + 0.7 along the leg, pushed sideways so the isosceles detour
+adds the missing distance; tuning rescales that offset. A distance the stops can't
+fit in answers "these stops need at least N km".
+
 `Route` is a list of steps `{edge, from_t, to_t}`. A route can start and end
 mid-edge; geometry, distance and climb are sliced from those fractions.
 
@@ -274,7 +283,7 @@ validated to `0..=4`; anything outside is a `422`.
 
 | Endpoint | Body / query | Returns |
 |---|---|---|
-| `POST /api/generate` | `{start, distance_m, climb?: {target_m: number \| null, strictness: 0–1}, profile, count}` | `{routes: [...]}` |
+| `POST /api/generate` | `{start, stops?: [{lat, lon}], distance_m, climb?: {target_m: number \| null, strictness: 0–1}, profile, count}` | `{routes: [...]}` |
 | `POST /api/route` | `{waypoints, profile}` | `{route}` |
 | `GET /api/health` | | `{status, graph_date}` |
 | `GET /api/tiles/view/{z}/{x}/{y}` | | 256 px PNG of the 360° view overlay from `view.bin` (D100); 204 without data, 404 without `view.bin` |
@@ -310,6 +319,10 @@ area has no reachable trail", "must-pass areas need at least N km" (the shortest
 loop through them is over the distance tolerance), or "no loop fits the hard
 avoid areas" (no seed gives a loop, or with `block` areas the closest loop is
 more than 50 % off the distance).
+`stops` (ADR 0014, at most 8, else `422` "too many stops") makes an A→B route ending at
+the last stop; it adds "no trail near stop N", "these stops need at least N km" and
+"no route fits the hard avoid areas". Share links carry the stops; a link with stops
+opens in A→B mode.
 
 `POST /api/route` never applies the repetition penalty: a manual drag may
 legitimately produce an out-and-back. It requires 2–20 waypoints and snaps
@@ -341,9 +354,19 @@ link (D91) reproduces the loop until the graph is rebuilt.
   other. Travel budget and the query card's climb fields keep scrub fields (drag,
   Shift ×10, click to type). "Clear all" (D108, ADR 0010) leaves only the distance
   and removes all map markers.
+- A "Round trip | A → B" switch heads the query card (ADR 0014–0016). A→B shows the
+  start and the stops as a timetable station list (A, numbered stops, B = finish),
+  each row searched or picked on the map, reordered or removed, with an "Add stop"
+  row (max 8); the map menu has "Add stop here". The client fetches the direct
+  distance with `/api/route` through start and stops; the distance chips read
+  "Direct 8.4 │ ×1.25 │ ×1.5 │ Other" (custom ≥ direct, ≤ 80 km), and the row shows
+  the error or "Stops are more than 80 km apart." instead. Copy says "routes" in A→B
+  ("Find routes", "Route 1"), "loops" in round trip. Switching mode drops shown
+  routes; stops stay stored on the device.
 - Presets follow the distance (30/60/90 m per km); a typed target is fixed
   meters; Max asks for as much climb as possible.
-- A "must-pass areas need at least N km" error offers "Use N km".
+- A "must-pass areas need at least N km" or "these stops need at least N km" error
+  offers "Use N km".
 - Travel time overlay (ADR 0002): "Travel time from here" in the map menu
   adds a numbered travel origin (at most 8, 60 min by default) and turns the
   overlay on. Origins are draggable map markers while it is on; their time

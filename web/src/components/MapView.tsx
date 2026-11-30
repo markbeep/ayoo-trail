@@ -9,7 +9,7 @@ import {
   hoverIndex, selected, setHoverIndex, baseMap, overlays, pickingStart, routes, selectedId, setPickingStart, setSelectedId, setStart, start,
   checkpoints, costView, tlmMode, editWaypoints, MAX_WAYPOINTS, refreshing, zones, moveZone, resizeZone,
   origins, moveOrigin, travelReach, travelFocus, refreshTravel, editMode, setEditMode,
-  mode, stops, addStop, moveStop, pickingStop, setPickingStop,
+  mode, stops, addStop, moveStop, pickingStop, setPickingStop, stopPickIndex,
 } from "../state";
 import { reachImage, timeTo } from "../routes/travel";
 
@@ -67,7 +67,8 @@ export function MapView(props: { padding: () => { left: number; right: number; t
           setStart(p);
           setPickingStart(false);
         } else if (pickingStop()) {
-          addStop(p);
+          const i = stopPickIndex();
+          if (i === null) addStop(p); else moveStop(i, p);
           setPickingStop(false);
         } else if (DEV_ROUTE) addWaypoint(p);
         else void ctl?.showInfo(p);

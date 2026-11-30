@@ -1,11 +1,22 @@
-import { For, Show } from "solid-js";
-import { MapPin, Search, LoaderCircle } from "@lucide/solid";
+import { flush, For, Show } from "solid-js";
+import { ArrowDown, ArrowUp, MapPin, Search, LoaderCircle, X } from "@lucide/solid";
 import {
-  CLIMB_STEP_M, DISTANCE_PRESETS_KM, HILLINESS, climb, climbLabel, climbMaxM, climbTargetM, start, distanceKm, editQuery, findRoutes,
+  CLIMB_STEP_M, HILLINESS, climb, climbLabel, climbMaxM, climbTargetM, start, distanceKm, editQuery, findRoutes,
   queryOpen, setClimb, setDistanceKm, setStrictness, status, strictness, errorMsg, type Climb, type Hilliness,
+  addStop, directError, directM, directTooFar, distancePresets, mode, moveStop, pickStop, pickingStop, removeStop, reorderStop,
+  setMode, setPickingStop, stopPickIndex, stops, type RouteMode, type RouteStop,
 } from "../state";
+import { MAX_STOPS, minKm } from "../routes/ab";
+import { coord } from "../routes/format";
 import { ScrubField } from "./ScrubField";
 import { StartSearch, startLabel } from "./StartSearch";
+
+const MODES: { label: string; aria: string; m: RouteMode }[] = [
+  { label: "Round trip", aria: "Round trip", m: "loop" },
+  { label: "A → B", aria: "A to B", m: "ab" },
+];
+const stopLabel = (s: RouteStop) => s.name ?? coord(s);
+const NEED_ENDS = "Set a start and a stop first.";
 
 const CLIMBS: { label: string; c: Climb }[] = [
   { label: "Off", c: "off" },
@@ -18,37 +29,101 @@ const sameClimb = (a: Climb, b: Climb) =>
 const km1 = (v: number) => Math.round(v * 10) / 10;
 
 export function QueryCard() {
+  const ab = () => mode() === "ab";
+  const presets = distancePresets;
+  const isPreset = () => presets().includes(distanceKm());
+  // Loops start at 3 km; A→B at the direct distance, or the server's 500 m floor while it loads.
+  const minDist = () => (ab() ? minKm((directM() ?? 0) / 1000) : minKm(null));
+  /** In A→B, what the distance row says instead of chips, or null for chips. */
+  const kmNote = () => {
+    if (!ab()) return null;
+    if (!start() || !stops().length) return NEED_ENDS;
+    if (directError()) return directError();
+    if (directTooFar()) return "Stops are more than 80 km apart.";
+    return null;
+  };
+  const canFind = () => !!start() && (!ab() || (stops().length > 0 && !directTooFar()));
+  const noun = () => (ab() ? "routes" : "loops");
+  const last = () => stops().length - 1;
   return (
     <section class="card query" aria-label="Route search">
       <Show when={queryOpen()} fallback={
         <div class="chips-row">
-          <button class="chip" onClick={editQuery}><MapPin size={15} /><span class="chip-text">{startLabel()}</span></button>
+          <button class="chip" onClick={editQuery}><MapPin size={15} /><span class="chip-text">
+            {startLabel()}<Show when={ab() && stops().length}> → {stopLabel(stops()[last()]!)}</Show>
+          </span></button>
           <button class="chip" onClick={editQuery}>{distanceKm()} km</button>
           <button class="chip" onClick={editQuery}>{climbLabel()}</button>
           <button class="link-btn push" onClick={editQuery}>Change</button>
         </div>
       }>
-        {/* One ruled grid: start across, then distance and Find loops; two rows because the panel is 400 px wide. */}
+        {/* One ruled grid: route type, start (A→B: the station list), then distance and Find; two rows because the panel is 400 px wide. */}
         <div class="qgrid">
-          <div class="qcell qstart"><span class="qlabel">Start</span><StartSearch /></div>
+          <div class="seg qmode" role="radiogroup" aria-label="Route type">
+            <For each={MODES}>{(o) => (
+              <button role="radio" aria-checked={`${mode() === o.m}`} aria-label={o.aria} class={{ on: mode() === o.m }} onClick={() => setMode(o.m)}>{o.label}</button>
+            )}</For>
+          </div>
+          <Show when={ab()} fallback={<div class="qcell qstart"><span class="qlabel">Start</span><StartSearch /></div>}>
+            {/* Timetable station list (ADR 0016): A, numbered stops, B; the rail joins the marks. */}
+            <div class="qcell qstart qstations">
+              <span class="qlabel">Start, stops, finish</span>
+              <ol class="stations">
+                <li class="station"><span class="st-mark end" aria-hidden="true">A</span><StartSearch /></li>
+                <For each={stops()}>{(s, i) => {
+                  const name = () => (i() === last() ? "the finish" : `stop ${i() + 1}`);
+                  return (
+                    <li class="station">
+                      <span class={["st-mark", { end: i() === last() }]} aria-hidden="true">{i() === last() ? "B" : i() + 1}</span>
+                      <StartSearch id={`stop-${i()}`} label={`${i() === last() ? "Finish" : `Stop ${i() + 1}`}: search a place`}
+                        value={stopLabel(s)} placeholder="Search a place" pickHint={`Tap the map to set ${name()}`} pickLabel={`Pick ${name()} on the map`}
+                        picking={pickingStop() && stopPickIndex() === i()}
+                        setPicking={(v) => (v ? pickStop(i()) : setPickingStop(false))}
+                        onPick={(p) => moveStop(i(), p.pos, p.name)} />
+                      <button class="st-btn" aria-label={`Move ${name()} up`} disabled={i() === 0} onClick={() => reorderStop(i(), i() - 1)}><ArrowUp size={15} /></button>
+                      <button class="st-btn" aria-label={`Move ${name()} down`} disabled={i() === last()} onClick={() => reorderStop(i(), i() + 1)}><ArrowDown size={15} /></button>
+                      <button class="st-btn" aria-label={`Remove ${name()}`} onClick={() => removeStop(i())}><X size={15} /></button>
+                    </li>
+                  );
+                }}</For>
+                <li class="station st-add">
+                  <span class="st-mark" aria-hidden="true" />
+                  <Show when={stops().length < MAX_STOPS} fallback={<span class="st-full">Stop list full</span>}>
+                    <StartSearch id="stop-add" label="Add a stop: search a place" value="" placeholder={stops().length ? "Add stop" : "Add finish"}
+                      pickHint="Tap the map to add a stop" pickLabel="Add a stop on the map"
+                      picking={pickingStop() && stopPickIndex() === null}
+                      setPicking={(v) => (v ? pickStop(null) : setPickingStop(false))}
+                      onPick={(p) => addStop(p.pos, p.name)} />
+                  </Show>
+                  <span class="st-count">{stops().length} of {MAX_STOPS}</span>
+                </li>
+              </ol>
+            </div>
+          </Show>
           <div class="qcell qkm">
             <span class="qlabel">Distance, km</span>
-            <div class="seg" role="radiogroup" aria-label="Distance in km">
-              <For each={DISTANCE_PRESETS_KM}>{(d) => (
-                <button role="radio" aria-checked={`${distanceKm() === d}`} class={{ on: distanceKm() === d }} onClick={() => setDistanceKm(d)}>{d}</button>
-              )}</For>
-              <label class={["seg-input", { on: !DISTANCE_PRESETS_KM.includes(distanceKm() as 10) }]}>
-                <input
-                  type="number" min="3" max="80" step="0.1" inputmode="decimal" aria-label="Custom distance in km"
-                  placeholder="Other"
-                  value={DISTANCE_PRESETS_KM.includes(distanceKm() as 10) ? "" : distanceKm()}
-                  onInput={(e) => { const v = km1(Number(e.currentTarget.value)); if (v >= 3 && v <= 80) setDistanceKm(v); }}
-                />
-              </label>
-            </div>
+            <Show when={kmNote()} fallback={
+              <div class="seg" role="radiogroup" aria-label="Distance in km">
+                {/* A→B: the direct distance loads first; its chip says so (ADR 0016). */}
+                <Show when={ab() && !presets().length}><button role="radio" aria-checked="false" disabled>Direct …</button></Show>
+                <For each={presets()}>{(d, i) => (
+                  <button role="radio" aria-checked={`${distanceKm() === d}`} class={{ on: distanceKm() === d }} onClick={() => setDistanceKm(d)}>
+                    {ab() && i() === 0 ? <><span class="seg-pre">Direct</span>{d}</> : d}
+                  </button>
+                )}</For>
+                <label class={["seg-input", { on: !isPreset() }]}>
+                  <input
+                    type="number" min={minDist()} max="80" step="0.1" inputmode="decimal" aria-label="Custom distance in km"
+                    placeholder="Other"
+                    value={isPreset() ? "" : distanceKm()}
+                    onInput={(e) => { const v = km1(Number(e.currentTarget.value)); if (v >= minDist() && v <= 80) setDistanceKm(v); }}
+                  />
+                </label>
+              </div>
+            }>{(m) => <p class={["qnote", { warn: m() !== NEED_ENDS }]} role="status">{m()}</p>}</Show>
           </div>
-          <button class="primary qgo" onClick={() => void findRoutes()} disabled={status() === "loading" || !start()} aria-busy={`${status() === "loading"}`}>
-            <Show when={status() === "loading"} fallback={<><Search size={16} />Find loops</>}>
+          <button class="primary qgo" onClick={() => void findRoutes()} disabled={status() === "loading" || !canFind()} aria-busy={`${status() === "loading"}`}>
+            <Show when={status() === "loading"} fallback={<><Search size={16} />Find {noun()}</>}>
               <LoaderCircle size={16} class="spin" />Finding…
             </Show>
           </button>
@@ -77,12 +152,13 @@ export function QueryCard() {
           </Show>
         </div>
         <Show when={errorMsg()}>{(m) => {
-          // Matches `MustPassTooFar`'s message in src/server.rs (D110).
+          // Matches `MustPassTooFar`'s and `TooShort`'s messages in src/server.rs (D110, ADR 0014).
+          // flush: Solid 2 applies the set at the next flush, and findRoutes must read the new distance.
           const need = () => Number(/need at least (\d+(?:\.\d)?) km/.exec(m())?.[1] ?? NaN);
           return (
             <p class="query-error" role="alert">{m()}
               <Show when={need() <= 80}>
-                {" "}<button class="link-btn" onClick={() => { setDistanceKm(need()); void findRoutes(); }}>Use {need()} km</button>
+                {" "}<button class="link-btn" onClick={() => { setDistanceKm(need()); flush(); void findRoutes(); }}>Use {need()} km</button>
               </Show>
             </p>
           );
