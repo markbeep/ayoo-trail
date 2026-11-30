@@ -1,14 +1,17 @@
-import { createMemo, Show } from "solid-js";
+import { createMemo, createUniqueId, For, Show } from "solid-js";
 import type { Route } from "../routes/types";
 import { cumulative } from "../routes/geo";
 import { km } from "../routes/format";
 import { hoverIndex, routes, setHoverIndex } from "../state";
+import { gradientStops } from "../map/segments";
 
 /** Smallest vertical span, so a flat loop doesn't get its 20 m bumps blown up into mountains. */
 const MIN_SPAN_M = 150;
 const W = 360, H = 88;
 
-export function ElevationProfile(props: { route: Route }) {
+/** `colors`: one per vertex from "Color by" (ADR 0018), or null for the plain chart. `label`: hover text for a vertex. */
+export function ElevationProfile(props: { route: Route; colors: string[] | null; label: (i: number) => string | null }) {
+  const gid = createUniqueId();
   // One vertical scale for all current loops (the largest range), so their profiles compare honestly.
   const span = createMemo(() => Math.max(MIN_SPAN_M, ...routes().map((r) => {
     const zs = r.geometry.coordinates.map((c) => c[2]);
@@ -47,8 +50,15 @@ export function ElevationProfile(props: { route: Route }) {
       <div class="profile-plot" ref={plot} onPointerMove={pick} onPointerDown={pick} onPointerLeave={() => setHoverIndex(null)}>
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img"
           aria-label={`Elevation from ${Math.round(data().lo)} to ${Math.round(data().hi)} m over ${km(data().total)}`}>
-          <path d={data().area} class="profile-area" />
-          <path d={data().line} class="profile-line" vector-effect="non-scaling-stroke" />
+          <Show when={props.colors}>{(cols) => (
+            <defs>
+              <linearGradient id={gid} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2={W} y2="0">
+                <For each={gradientStops(data().d, cols())}>{(s) => <stop offset={s.offset} style={{ "stop-color": s.color }} />}</For>
+              </linearGradient>
+            </defs>
+          )}</Show>
+          <path d={data().area} class={["profile-area", { colored: !!props.colors }]} style={props.colors ? { fill: `url(#${gid})` } : undefined} />
+          <path d={data().line} class="profile-line" vector-effect="non-scaling-stroke" style={props.colors ? { stroke: `url(#${gid})`, "stroke-width": 2.5 } : undefined} />
         </svg>
         <Show when={at()}>{(p) => (
           <>
@@ -59,7 +69,7 @@ export function ElevationProfile(props: { route: Route }) {
       </div>
       <figcaption aria-live="polite">
         <Show when={at()} fallback={<span>{Math.round(data().lo)}–{Math.round(data().hi)} m</span>}>{(p) => (
-          <span class="profile-readout"><strong>{Math.round(p().z)} m</strong> at {km(p().m)}</span>
+          <span class="profile-readout"><strong>{Math.round(p().z)} m</strong> at {km(p().m)}<Show when={props.label(hoverIndex()!)}>{(l) => <> · {l()}</>}</Show></span>
         )}</Show>
         <span>{km(data().total)}</span>
       </figcaption>

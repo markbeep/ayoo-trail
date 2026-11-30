@@ -214,6 +214,7 @@ input { caret-color: var(--signal); }
 .profile-readout strong { font-weight: 800; color: var(--ink); }
 .profile-area { fill: var(--well); }
 .profile-line { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+.profile-area.colored { fill-opacity: .35; }
 .profile figcaption { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--muted); margin-top: 2px; }
 
 /* Stale results: the rule turns dashed, the colour stays (state by line form). */

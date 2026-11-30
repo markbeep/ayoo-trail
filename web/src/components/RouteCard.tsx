@@ -6,7 +6,7 @@ import {
   checkpoints, mode, colorBy, setColorBy, editError, editMode, setEditMode, findRoutes, deleteCopy, hoverIndex, refreshing, shareLink, stale, undoEdit,
 } from "../state";
 import { termBucket } from "../map/controller";
-import { COLOR_BY, costBucket, SURFACES, segmentLabel } from "../map/segments";
+import { COLOR_BY, costBucket, SURFACES, segmentColors, segmentLabel, type SegmentPalette } from "../map/segments";
 import { narrow } from "../layout";
 import { setSnap } from "./Sheet";
 import { downloadGpx } from "../routes/gpx";
@@ -16,6 +16,12 @@ import { Preferences } from "./Preferences";
 
 /** Plain words for each color of the cost ramp, best first. */
 const PREFERENCE = ["preferred", "good", "fine", "avoided", "strongly avoided"];
+/** The map's color tokens as CSS variables, so the chart follows the same theme (ADR 0018). */
+const CSS_PALETTE: SegmentPalette = {
+  ramp: [1, 2, 3, 4, 5].map((i) => `var(--cost-${i})`),
+  surface: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `var(--surface-${i})`),
+  tlm: { on: "var(--tlm-on)", off: "var(--tlm-off)" },
+};
 
 export function RouteCard(props: { route: Route; label: { name: string; star: string } }) {
   const name = () => props.label.name + props.label.star;
@@ -61,7 +67,7 @@ export function RouteCard(props: { route: Route; label: { name: string; star: st
       </p>
       <Show when={!r().distance_met}><p class="badge warn"><TriangleAlert size={14} />Closest match to your distance</p></Show>
 
-      <ElevationProfile route={r()} />
+      <ElevationProfile route={r()} colors={segmentColors(r(), colorBy(), CSS_PALETTE)} label={(i) => segmentLabel(r(), colorBy(), i)} />
 
       {/* Vias are edited only in map edit mode (ADR 0011); edited copies stay editable. */}
       <Show when={editMode()} fallback={
@@ -100,9 +106,6 @@ export function RouteCard(props: { route: Route; label: { name: string; star: st
           <For each={surfacesHere()}>{(s) => <span class="surface-key"><i style={{ background: `var(--surface-${s + 1})` }} />{SURFACES[s]}</span>}</For>
         </p>
       </Show>
-      <Show when={colorBy() !== "cost" && hoverIndex() !== null && segmentLabel(r(), colorBy(), hoverIndex()!)}>{(l) => (
-        <p class="hint">Here: <strong>{l()}</strong></p>
-      )}</Show>
       <Show when={colorBy() === "cost"}>
         <div class="cost-legend">
           <span class="cost-ramp" aria-hidden="true"><i /><i /><i /><i /><i /></span>

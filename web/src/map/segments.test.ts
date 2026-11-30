@@ -1,7 +1,7 @@
 // Run with `node --test web/src/map/segments.test.ts`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { costBucket, grades, segmentColors, segmentLabel, type SegmentPalette } from "./segments.ts";
+import { costBucket, gradientStops, grades, segmentColors, segmentLabel, type SegmentPalette } from "./segments.ts";
 import type { Route } from "../routes/types.ts";
 
 const D_LON = 100 / 111320; // ~100 m on the equator
@@ -54,4 +54,10 @@ test("labels", () => {
   assert.equal(segmentLabel(route([0, 10, 20, 30]), "gradient", 0), "10 % grade");
   assert.equal(segmentLabel(route([0, 0], { in_tlm: [false, false] }), "tlm", 0), "OSM only");
   assert.equal(segmentLabel(route([0, 0]), "cost", 0), null);
+});
+
+test("gradientStops: hard stops at each color change", () => {
+  assert.deepEqual(gradientStops([0, 100, 200, 300], ["a", "a", "b", "b"]),
+    [{ offset: 0, color: "a" }, { offset: 2 / 3, color: "a" }, { offset: 2 / 3, color: "b" }, { offset: 1, color: "b" }]);
+  assert.deepEqual(gradientStops([0, 100], ["a", "a"]), [{ offset: 0, color: "a" }, { offset: 1, color: "a" }]);
 });

@@ -70,3 +70,16 @@ export function segmentLabel(r: Route, by: ColorBy, i: number): string | null {
     default: return null;
   }
 }
+
+/** SVG gradient stops for per-vertex colors over cumulative distances `d`: hard stops at each change. */
+export function gradientStops(d: readonly number[], colors: readonly string[]): { offset: number; color: string }[] {
+  const total = d[d.length - 1] || 1;
+  const out = [{ offset: 0, color: colors[0]! }];
+  for (let i = 1; i < colors.length - 1; i++) {
+    if (colors[i] === colors[i - 1]) continue;
+    const offset = d[i]! / total;
+    out.push({ offset, color: colors[i - 1]! }, { offset, color: colors[i]! });
+  }
+  out.push({ offset: 1, color: colors[Math.max(0, colors.length - 2)]! });
+  return out;
+}
