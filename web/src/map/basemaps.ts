@@ -115,3 +115,8 @@ export const LATER_OVERLAYS = [
 export type BaseMapId = (typeof BASE_MAPS)[number]["id"];
 export const DEFAULT_BASE_MAP: BaseMapId = "outdoor";
 export const DEFAULT_OVERLAYS: readonly string[] = OVERLAYS.filter((o) => o.defaultOn).map((o) => o.id);
+
+/** Overlays whose state differs between `prev` and `next`, with their new state. */
+export function overlayChanges(next: readonly string[], prev: readonly string[]): [string, boolean][] {
+  return [...new Set([...next, ...prev])].filter((id) => next.includes(id) !== prev.includes(id)).map((id) => [id, next.includes(id)]);
+}

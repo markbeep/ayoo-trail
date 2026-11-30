@@ -2,6 +2,7 @@ import { createEffect, createSignal, onSettled, Show, untrack } from "solid-js";
 import { MapMenu, type MenuState } from "./MapMenu";
 import { DEV_ROUTE, addWaypoint, devHealth, devWaypoints } from "../dev/routeDebug";
 import { MapController } from "../map/controller";
+import { overlayChanges } from "../map/basemaps";
 import { getHealth } from "../api";
 import { nearestIndex } from "../routes/geo";
 import type { LatLon } from "../routes/types";
@@ -122,8 +123,11 @@ export function MapView(props: { padding: () => { left: number; right: number; t
 
   if (DEV_ROUTE) createEffect(devWaypoints, (w) => void ctl?.setWaypoints(w), { defer: true });
   createEffect(baseMap, (id) => ctl?.setBaseMap(id), { defer: true });
-  createEffect(overlays, (on, prev) => {
-    for (const id of new Set([...on, ...(prev ?? [])])) ctl?.setOverlay(id, on.includes(id));
+  // A deferred effect gets no `prev` on its first run: diff against what the map was built with.
+  let shown = untrack(overlays);
+  createEffect(overlays, (on) => {
+    for (const [id, vis] of overlayChanges(on, shown)) ctl?.setOverlay(id, vis);
+    shown = on;
   }, { defer: true });
   createEffect(start, (p) => void ctl?.setStart(p), { defer: true });
   createEffect(zones, (z) => void ctl?.setZones(z), { defer: true });
