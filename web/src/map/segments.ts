@@ -1,0 +1,72 @@
+// "Color by" for the selected route (ADR 0018): one color per geometry vertex (the step leaving
+// it), shared by the map line and the elevation chart. Pure, so node --test can run it.
+
+import { cumulative } from "../routes/geo.ts";
+import type { Route } from "../routes/types.ts";
+
+export type ColorBy = "off" | "cost" | "elevation" | "gradient" | "surface" | "tlm";
+export const COLOR_BY: readonly [ColorBy, string][] = [
+  ["off", "Off"], ["cost", "Preference"], ["elevation", "Elevation"], ["gradient", "Gradient"], ["surface", "Surface"], ["tlm", "swisstopo"],
+];
+
+/** Upper cost/m bound of each cost color but the last; 0.63 is a flat official forest trail (D32). */
+export const COST_STOPS = [0.8, 1.1, 1.6, 2.4];
+/** Index into the cost ramp for a cost per meter. */
+export const costBucket = (c: number) => { const i = COST_STOPS.findIndex((s) => c <= s); return i < 0 ? COST_STOPS.length : i; };
+
+/** Upper |grade| bound (%) of each gradient color but the last. Starting points to tune. */
+export const GRADE_STOPS = [3, 8, 15, 25];
+/** `Surface` byte → name, as in `src/graph.rs`. */
+export const SURFACES = ["Asphalt", "Paved", "Compacted", "Gravel", "Dirt", "Grass", "Rock", "Unknown"] as const;
+
+export interface SegmentPalette {
+  /** Five colors, green (low/flat/preferred) to red. */
+  ramp: string[];
+  /** One color per `Surface` byte. */
+  surface: string[];
+  tlm: { on: string; off: string };
+}
+
+/** |grade| in % at each vertex, over its step widened by `windowM` both ways (DEM noise). */
+export function grades(coords: readonly (readonly number[])[], windowM = 25): number[] {
+  const d = cumulative(coords), n = coords.length;
+  return coords.map((_, i) => {
+    const [s, e] = i + 1 < n ? [i, i + 1] : [Math.max(0, i - 1), i];
+    const lo = d[s]! - windowM, hi = d[e]! + windowM;
+    let a = s, b = e;
+    while (a > 0 && d[a]! > lo) a--;
+    while (b < n - 1 && d[b]! < hi) b++;
+    const dd = d[b]! - d[a]!;
+    return dd > 0 ? (Math.abs(coords[b]![2]! - coords[a]![2]!) / dd) * 100 : 0;
+  });
+}
+
+const gradeBucket = (g: number) => { const i = GRADE_STOPS.findIndex((s) => g <= s); return i < 0 ? GRADE_STOPS.length : i; };
+
+/** One color per vertex, or null when nothing should be colored (off, or the data is missing). */
+export function segmentColors(r: Route, by: ColorBy, p: SegmentPalette): string[] | null {
+  const c = r.geometry.coordinates;
+  const ramp = (i: number) => p.ramp[Math.min(i, p.ramp.length - 1)]!;
+  switch (by) {
+    case "off": return null;
+    case "cost": return r.cost_per_m?.length ? r.cost_per_m.map((x) => ramp(costBucket(x))) : null;
+    case "tlm": return r.in_tlm?.length ? r.in_tlm.map((on) => (on ? p.tlm.on : p.tlm.off)) : null;
+    case "surface": return r.surface?.length ? r.surface.map((s) => p.surface[Math.min(s, 7)]!) : null;
+    case "gradient": return c.length ? grades(c).map((g) => ramp(gradeBucket(g))) : null;
+    case "elevation": {
+      if (!c.length) return null;
+      const zs = c.map((x) => x[2]), lo = Math.min(...zs), hi = Math.max(...zs);
+      return zs.map((z) => ramp(hi > lo ? Math.min(4, Math.floor((5 * (z - lo)) / (hi - lo))) : 0));
+    }
+  }
+}
+
+/** What the coloring says at vertex `i`, for hover readouts; null where the chart or card says it already. */
+export function segmentLabel(r: Route, by: ColorBy, i: number): string | null {
+  switch (by) {
+    case "gradient": { const g = grades(r.geometry.coordinates)[i]; return g === undefined ? null : `${Math.round(g)} % grade`; }
+    case "surface": { const s = r.surface?.[i]; return s === undefined ? null : SURFACES[Math.min(s, 7)]!; }
+    case "tlm": { const t = r.in_tlm?.[i]; return t === undefined ? null : t ? "on swisstopo's map" : "OSM only"; }
+    default: return null;
+  }
+}

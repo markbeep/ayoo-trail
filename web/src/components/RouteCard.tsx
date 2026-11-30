@@ -5,7 +5,8 @@ import { DEV_ROUTE } from "../dev/routeDebug";
 import {
   checkpoints, mode, costView, tlmMode, editError, editMode, setEditMode, findRoutes, deleteCopy, hoverIndex, refreshing, setCostView, shareLink, stale, undoEdit,
 } from "../state";
-import { costBucket, termBucket } from "../map/controller";
+import { termBucket } from "../map/controller";
+import { costBucket } from "../map/segments";
 import { narrow } from "../layout";
 import { setSnap } from "./Sheet";
 import { downloadGpx } from "../routes/gpx";

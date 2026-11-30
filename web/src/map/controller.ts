@@ -11,6 +11,7 @@ import {
 } from "./basemaps";
 import { OMT, outdoorFills, outdoorLabels, outdoorLines, type MapPalette } from "./outdoorStyle";
 import { stepGradient } from "./gradient";
+import { costBucket } from "./segments";
 import type { LatLon, Route } from "../routes/types";
 import { bounds, legAt, nearestIndex } from "../routes/geo";
 import { circle, edgePoint, radiusTo, type Zone } from "../routes/zones";
@@ -38,13 +39,9 @@ export interface MapColors extends RouteColors {
   tlm: { on: string; off: string };
 }
 
-/** Upper cost/m bound of each cost color but the last; 0.63 is a flat official forest trail (D32). */
-export const COST_STOPS = [0.8, 1.1, 1.6, 2.4];
 /** One term at one stretch relative to its best (1 = ideal): upper bound of each color but the last. */
 export const TERM_STOPS = [1.05, 1.2, 1.5, 2.2];
 export const termBucket = (ratio: number) => { const i = TERM_STOPS.findIndex((s) => ratio <= s); return i < 0 ? TERM_STOPS.length : i; };
-/** Index into the cost ramp for a cost per meter. */
-export const costBucket = (c: number) => { const i = COST_STOPS.findIndex((s) => c <= s); return i < 0 ? COST_STOPS.length : i; };
 
 maplibregl.setWorkerUrl(workerUrl);
 
