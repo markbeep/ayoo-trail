@@ -5,6 +5,7 @@ use trail_calc::graph::{flags, EdgeAttrs, Graph, GraphWriter, LatLon, GRADE_BAND
 use trail_calc::import::alti3d::Alti3dTiles;
 use trail_calc::import::ch1903::{lv95_to_wgs84, wgs84_to_lv95};
 use trail_calc::import::dem::{apply_dem, grade_band, AscGrid, ElevationSource, DEM_ASC};
+use trail_calc::import::glo30::Glo30Tiles;
 
 #[test]
 fn projects_the_bern_reference_point() {
@@ -537,4 +538,83 @@ fn alti3d_huge_tile_header_is_rejected() {
     let t = Alti3dTiles::open(dir.path()).unwrap();
     // A load error samples as None; the process must not abort on allocation.
     assert_eq!(t.sample_lv95(2_600_500.0, 1_200_500.0), None);
+}
+
+/// Copernicus-style float32 tile: tiepoint at the top-left corner of the
+/// top-left pixel, `value(col, row)` row-major from the north.
+fn write_glo30(
+    dir: &Path,
+    name: &str,
+    lon0: f64,
+    lat0: f64,
+    w: u32,
+    h: u32,
+    v: impl Fn(u32, u32) -> f32,
+) {
+    use tiff::encoder::{colortype::Gray32Float, TiffEncoder};
+    use tiff::tags::Tag;
+    let file = std::fs::File::create(dir.join(name)).unwrap();
+    let mut enc = TiffEncoder::new(file).unwrap();
+    let mut img = enc.new_image::<Gray32Float>(w, h).unwrap();
+    let scale = [1.0 / w as f64, 1.0 / h as f64, 0.0];
+    let tie = [0.0, 0.0, 0.0, lon0, lat0 + 1.0, 0.0];
+    img.encoder()
+        .write_tag(Tag::ModelPixelScaleTag, &scale[..])
+        .unwrap();
+    img.encoder()
+        .write_tag(Tag::ModelTiepointTag, &tie[..])
+        .unwrap();
+    let data: Vec<f32> = (0..w * h).map(|i| v(i % w, i / w)).collect();
+    img.write_data(&data).unwrap();
+}
+
+#[test]
+fn glo30_samples_bilinear() {
+    let dir = tempfile::tempdir().unwrap();
+    write_glo30(
+        dir.path(),
+        "Copernicus_DSM_COG_10_N47_00_E008_00_DEM.tif",
+        8.0,
+        47.0,
+        4,
+        4,
+        |c, r| 100.0 + 10.0 * c as f32 + 100.0 * r as f32,
+    );
+    let t = Glo30Tiles::open(dir.path()).unwrap();
+    assert_eq!(t.tile_count(), 1);
+    // Pixel (1,1) center: lon 8.375, lat 47.625 → 210.
+    assert!((t.sample(47.625, 8.375).unwrap() - 210.0).abs() < 1e-3);
+    // Halfway to pixel (2,2) center → 210 + 5 + 50.
+    assert!((t.sample(47.5, 8.5).unwrap() - 265.0).abs() < 1e-3);
+    assert_eq!(t.sample(48.5, 8.5), None);
+    assert_eq!(t.decode_count(), 1);
+}
+
+#[test]
+fn glo30_reads_narrow_northern_tile() {
+    let dir = tempfile::tempdir().unwrap();
+    write_glo30(
+        dir.path(),
+        "Copernicus_DSM_COG_10_N52_00_E013_00_DEM.tif",
+        13.0,
+        52.0,
+        4,
+        6,
+        |c, r| (10 * r + c) as f32,
+    );
+    let t = Glo30Tiles::open(dir.path()).unwrap();
+    // Pixel (col 2, row 3) center: lon 13 + 2.5/4, lat 53 - 3.5/6.
+    let v = t.sample(53.0 - 3.5 / 6.0, 13.0 + 2.5 / 4.0).unwrap();
+    assert!((v - 32.0).abs() < 1e-3, "{v}");
+}
+
+/// Real tile: `GLO30_DIR=<dir with the N47 E008 tile> cargo test --test import_dem -- --ignored`.
+#[test]
+#[ignore]
+fn real_glo30_feldberg() {
+    let dir = std::env::var("GLO30_DIR").unwrap();
+    let t = Glo30Tiles::open(Path::new(&dir)).unwrap();
+    let z = t.sample(47.874, 8.004).unwrap();
+    println!("Feldberg {z}");
+    assert!((z - 1490.0).abs() < 25.0);
 }

@@ -44,7 +44,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 osmpbf = "0.3.8"
 roxmltree = "0.21"
 geo = "0.33"
-tiff = { version = "0.11", default-features = false, features = ["lzw"] }
+tiff = { version = "0.11", default-features = false, features = ["lzw", "deflate"] }
 rayon = "1"
 flate2 = "1"
 weezl = "0.1"

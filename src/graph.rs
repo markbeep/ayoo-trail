@@ -470,7 +470,7 @@ impl GraphWriter {
         self.anchors.push(Anchor { pos, kind, weight });
     }
 
-    /// 0 none, 1 swissALTI3D, 2 DHM25.
+    /// 0 none, 1 swissALTI3D, 2 DHM25, 3 Copernicus GLO-30.
     pub fn set_dem_source(&mut self, id: u8) {
         self.dem_source = id;
     }

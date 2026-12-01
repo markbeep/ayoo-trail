@@ -4,6 +4,7 @@
 pub mod alti3d;
 pub mod ch1903;
 pub mod dem;
+pub mod glo30;
 pub mod landcover;
 pub mod official;
 pub mod osm;

@@ -16,6 +16,7 @@ use crate::graph::{flags, GraphWriter, FLAT_GRADE, GRADE_BANDS};
 pub const DEM_NONE: u8 = 0;
 pub const DEM_ALTI3D: u8 = 1;
 pub const DEM_ASC: u8 = 2;
+pub const DEM_GLO30: u8 = 3;
 
 pub trait ElevationSource: Sync {
     /// Elevation at a WGS84 point, None outside coverage.
