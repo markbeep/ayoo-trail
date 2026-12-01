@@ -1,15 +1,16 @@
 //! A loop from Alt St. Johann over all seven Churfirsten with every cost off and the shortest
-//! distance (D110). Needs a CH `data/ch/graph.bin`:
+//! distance (D110). Needs CH cells in `data/cells`:
 //! `cargo test --release --test churfirsten -- --ignored --nocapture`. Writes
 //! `target/churfirsten.gpx` for review.
 
 use std::collections::HashMap;
 use std::path::Path;
 
+use trail_calc::assemble::assemble_around;
 use trail_calc::cost::{Exclusion, ExclusionMode, Profile, Weights};
 use trail_calc::generate::{generate, GenerateError, GenerateRequest};
 use trail_calc::geodesy::haversine_m;
-use trail_calc::graph::{Graph, LatLon};
+use trail_calc::graph::LatLon;
 use trail_calc::route::route_geometry;
 
 const fn ll(lat: f64, lon: f64) -> LatLon {
@@ -69,9 +70,11 @@ fn request(max_sac: u8, distance_m: f64) -> GenerateRequest {
 }
 
 #[test]
-#[ignore = "needs a CH data/ch/graph.bin"]
+#[ignore = "needs CH cells in data/cells"]
 fn loops_over_the_seven_churfirsten() {
-    let g = Graph::open(Path::new("data/ch/graph.bin")).unwrap();
+    let g = assemble_around(Path::new("data/cells"), START, 20_000.0)
+        .unwrap()
+        .expect("CH cells in data/cells");
     // The easiest grade that reaches every summit, and the shortest loop over them.
     let (sac, min_m) = (3..=6)
         .find_map(|sac| match generate(&g, &request(sac, 5000.0)) {

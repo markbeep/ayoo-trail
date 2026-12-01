@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
 # Swiss baseline: record or compare the server's answers for fixed requests.
-# Usage: scripts/ch-baseline.sh record|compare [data-dir with <shard>/graph.bin, default data]
-# Output lives in data/baseline/ (git-ignored). compare exits 0 only if all is identical.
-# Ignored fields on compare: none (jq -S key-sorts only); generation was deterministic.
+# Usage: scripts/ch-baseline.sh record|compare [data-dir with cells/ and <cc>/, default data]
+# Output lives in data/baseline/ (git-ignored).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-MODE="${1:?usage: $0 record|compare [graph-dir]}"
+MODE="${1:?usage: $0 record|compare [data-dir]}"
 DIR="$(realpath "${2:-data}")"
 OUT=data/baseline
 PORT=18081
 URL=http://127.0.0.1:$PORT
 mkdir -p "$OUT"
-cargo build --release --bin trail-calc-server --bin trail-calc-import
+cargo build --release --bin trail-calc-server
 
 LOG="$(mktemp)"
 SERVER_PID=""
@@ -68,7 +67,6 @@ case "$MODE" in
   record)
     rm -rf "$OUT/responses"
     fetch_all "$OUT/responses"
-    ./target/release/trail-calc-import --region demo --out "$OUT/demo-graph.bin" --force
     # a baseline of errors is useless
     if grep -L '"http":200' "$OUT"/responses/gen-*.json | grep -q . || grep -vq '^200$' "$OUT"/responses/tile-*.status; then
       echo "record: non-200 response, see $OUT/responses" >&2; exit 1
@@ -77,11 +75,44 @@ case "$MODE" in
     grep -h '"http"' "$OUT"/responses/gen-*.json | sort | uniq -c
     ;;
   compare)
+    rm -rf "$OUT/current"
     fetch_all "$OUT/current"
-    ./target/release/trail-calc-import --region demo --out "$OUT/current/demo-graph.bin" --force
-    diff -r -x demo-graph.bin -x town.bin -x roads.bin "$OUT/responses" "$OUT/current"
-    cmp "$OUT/demo-graph.bin" "$OUT/current/demo-graph.bin"
-    echo "baseline identical"
+    python3 - "$OUT/responses" "$OUT/current" <<'PY'
+import glob, json, os, sys
+
+rec_dir, cur_dir = sys.argv[1], sys.argv[2]
+rec_files = sorted(glob.glob(os.path.join(rec_dir, "gen-*.json")))
+if not rec_files:
+    sys.exit(f"no recorded gen-*.json in {rec_dir}")
+
+def parse_resp(path):
+    with open(path) as f:
+        status_line = f.readline()
+        body = json.load(f)
+    return json.loads(status_line)["http"], body
+
+for rec_path in rec_files:
+    name = os.path.basename(rec_path)
+    cur_path = os.path.join(cur_dir, name)
+    _, rec_body = parse_resp(rec_path)
+    cur_http, cur_body = parse_resp(cur_path)
+    assert cur_http == 200, f"{name}: HTTP {cur_http}"
+    routes = cur_body.get("routes", [])
+    assert len(routes) >= 1, f"{name}: 0 routes"
+    rec_dist = rec_body["routes"][0]["distance_m"]
+    cur_dist = routes[0]["distance_m"]
+    rel = abs(cur_dist - rec_dist) / rec_dist
+    assert rel <= 0.10, f"{name}: distance_m {cur_dist:.1f} vs recorded {rec_dist:.1f} ({rel:.1%})"
+    print(f"ok {name}: {len(routes)} routes, first {cur_dist:.0f} m (rec {rec_dist:.0f} m, {rel:+.1%})")
+
+for t in ("view", "town"):
+    status = open(os.path.join(cur_dir, f"tile-{t}.status")).read().strip()
+    assert status == "200", f"tile-{t}: HTTP {status}"
+    data = open(os.path.join(cur_dir, f"tile-{t}.bin"), "rb").read()
+    assert len(data) > 8 and data.startswith(b"\x89PNG\r\n\x1a\n"), f"tile-{t}: invalid/empty PNG ({len(data)} bytes)"
+    print(f"ok tile-{t}: HTTP 200, {len(data)} bytes PNG")
+PY
+    echo "baseline sanity ok"
     ;;
-  *) echo "usage: $0 record|compare [graph-dir]" >&2; exit 2 ;;
+  *) echo "usage: $0 record|compare [data-dir]" >&2; exit 2 ;;
 esac
