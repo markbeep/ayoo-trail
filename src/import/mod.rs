@@ -10,13 +10,30 @@ pub mod landcover;
 pub mod official;
 pub mod osm;
 
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::time::{Instant, UNIX_EPOCH};
 
+use h3o::CellIndex;
 use rstar::{PointDistance, RTreeObject, AABB};
+use tracing::info;
 
+use crate::cellfile::{cell_path, partition, remove_cell, write_cell};
+use crate::cells::{cell_of, cells_covering, cells_covering_multipolygon, cut_at_cells, edge_cell};
 use crate::crs::Crs;
-use crate::geodesy::closest_on_segment;
-use crate::graph::Bbox;
+use crate::geodesy::{closest_on_segment, haversine_m, polyline_length_m};
+use crate::graph::{AnchorKind, Bbox, GraphWriter, LatLon, StagedEdge};
+use crate::heat;
+
+use self::alti3d::Alti3dTiles;
+use self::countries::Countries;
+use self::dem::{apply_dem_where, AscGrid, DemStats, Fallback};
+use self::glo30::Glo30Tiles;
+use self::landcover::{apply_landcover, settlements};
+use self::official::{
+    apply_official_where, apply_tlm_where, read_official_gpkg, read_tlm_shp, OFFICIAL_TOLERANCE_M,
+};
+use self::osm::{apply_hiking_relations, import_osm, OsmInput};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ImportError {
@@ -171,6 +188,543 @@ pub fn read_meta(data: &Path) -> std::io::Result<Vec<CountryMeta>> {
     }
     out.sort_by(|a, b| a.code.cmp(&b.code));
     Ok(out)
+}
+
+#[derive(Debug, Clone)]
+pub struct RegionSpec {
+    pub code: String,
+    pub labels: Vec<[u8; 2]>,
+    pub osm: PathBuf,
+    pub clip_bbox: Option<Bbox>,
+    pub crs: Crs,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImportConfig {
+    pub data_dir: PathBuf,
+    pub region: RegionSpec,
+    pub regions: Vec<RegionSpec>,
+    pub countries_geojson: PathBuf,
+    pub alti3d: Option<PathBuf>,
+    pub glo30: Option<PathBuf>,
+    pub asc: Option<PathBuf>,
+    pub official: Option<PathBuf>,
+    pub tlm: Option<PathBuf>,
+    pub force: bool,
+}
+
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct ImportSummary {
+    pub skipped: bool,
+    pub cells_written: usize,
+    pub cells_removed: usize,
+    pub nodes: usize,
+    pub edges: usize,
+    pub length_m: f64,
+    pub anchors: usize,
+    pub peaks: usize,
+    pub viewpoints: usize,
+    pub dem: DemStats,
+}
+
+fn is_swiss_label(label: [u8; 2]) -> bool {
+    label == *b"CH" || label == *b"LI"
+}
+
+fn rebuild_cells(countries: &Countries, spec: &RegionSpec) -> Vec<CellIndex> {
+    let mp = countries.multi_polygon(&spec.labels);
+    let mut cells = cells_covering_multipolygon(&mp);
+    if let Some(b) = spec.clip_bbox {
+        let ring = [
+            LatLon {
+                lat: b.min_lat,
+                lon: b.min_lon,
+            },
+            LatLon {
+                lat: b.min_lat,
+                lon: b.max_lon,
+            },
+            LatLon {
+                lat: b.max_lat,
+                lon: b.max_lon,
+            },
+            LatLon {
+                lat: b.max_lat,
+                lon: b.min_lon,
+            },
+            LatLon {
+                lat: b.min_lat,
+                lon: b.min_lon,
+            },
+        ];
+        let clip = cells_covering(&ring);
+        cells.retain(|c| clip.binary_search(c).is_ok());
+    }
+    cells
+}
+
+fn cells_bbox(cells: &[CellIndex]) -> Option<Bbox> {
+    let mut b = Bbox {
+        min_lat: f64::INFINITY,
+        min_lon: f64::INFINITY,
+        max_lat: f64::NEG_INFINITY,
+        max_lon: f64::NEG_INFINITY,
+    };
+    for &c in cells {
+        for v in c.boundary().iter() {
+            b.min_lat = b.min_lat.min(v.lat());
+            b.min_lon = b.min_lon.min(v.lng());
+            b.max_lat = b.max_lat.max(v.lat());
+            b.max_lon = b.max_lon.max(v.lng());
+        }
+    }
+    (b.min_lat <= b.max_lat).then_some(b)
+}
+
+fn edge_midpoint(w: &GraphWriter, e: u32) -> LatLon {
+    let geom = w.edge_geometry(e);
+    if geom.is_empty() {
+        return w.node_pos(w.edge_endpoints(e).0);
+    }
+    if geom.len() == 1 {
+        return LatLon {
+            lat: geom[0].0,
+            lon: geom[0].1,
+        };
+    }
+    let total = polyline_length_m(geom.iter().copied());
+    if total <= 0.0 {
+        return LatLon {
+            lat: geom[0].0,
+            lon: geom[0].1,
+        };
+    }
+    let half = 0.5 * total;
+    let mut acc = 0.0;
+    for seg in geom.windows(2) {
+        let p0 = LatLon {
+            lat: seg[0].0,
+            lon: seg[0].1,
+        };
+        let p1 = LatLon {
+            lat: seg[1].0,
+            lon: seg[1].1,
+        };
+        let seg_len = haversine_m(p0, p1);
+        if acc + seg_len >= half {
+            let t = ((half - acc) / seg_len).clamp(0.0, 1.0);
+            return LatLon {
+                lat: p0.lat + t * (p1.lat - p0.lat),
+                lon: p0.lon + t * (p1.lon - p0.lon),
+            };
+        }
+        acc += seg_len;
+    }
+    let last = geom[geom.len() - 1];
+    LatLon {
+        lat: last.0,
+        lon: last.1,
+    }
+}
+
+fn apply_swiss_dem(
+    w: &mut GraphWriter,
+    cfg: &ImportConfig,
+    labels: &[[u8; 2]],
+) -> Result<DemStats, ImportError> {
+    let mask = |e: u32| is_swiss_label(labels[e as usize]);
+    match (&cfg.alti3d, &cfg.glo30, &cfg.asc) {
+        (Some(a), Some(g), _) => {
+            let tiles = Alti3dTiles::open(a)?;
+            let dem = Fallback(tiles, Glo30Tiles::open(g)?);
+            let s = apply_dem_where(w, &dem, Crs::Lv95, mask);
+            info!(
+                tiles = dem.0.tile_count(),
+                decodes = dem.0.decode_count(),
+                "alti3d"
+            );
+            Ok(s)
+        }
+        (Some(a), None, _) => {
+            let tiles = Alti3dTiles::open(a)?;
+            let s = apply_dem_where(w, &tiles, Crs::Lv95, mask);
+            info!(
+                tiles = tiles.tile_count(),
+                decodes = tiles.decode_count(),
+                "alti3d"
+            );
+            Ok(s)
+        }
+        (None, _, Some(asc)) => Ok(apply_dem_where(
+            w,
+            &AscGrid::from_asc(asc)?,
+            Crs::Lv95,
+            mask,
+        )),
+        (None, Some(g), None) => Ok(apply_dem_where(w, &Glo30Tiles::open(g)?, Crs::Lv95, mask)),
+        (None, None, None) => Err(ImportError::Format(
+            "no DEM configured for CH/LI edges".into(),
+        )),
+    }
+}
+
+fn apply_other_dem(
+    w: &mut GraphWriter,
+    cfg: &ImportConfig,
+    labels: &[[u8; 2]],
+) -> Result<DemStats, ImportError> {
+    let mask = |e: u32| !is_swiss_label(labels[e as usize]);
+    match (&cfg.glo30, &cfg.asc) {
+        (Some(g), _) => Ok(apply_dem_where(
+            w,
+            &Glo30Tiles::open(g)?,
+            cfg.region.crs,
+            mask,
+        )),
+        (None, Some(asc)) => Ok(apply_dem_where(
+            w,
+            &AscGrid::from_asc(asc)?,
+            cfg.region.crs,
+            mask,
+        )),
+        (None, None) => Err(ImportError::Format(
+            "no DEM configured for non-CH/LI edges".into(),
+        )),
+    }
+}
+
+fn add_dem_stats(acc: &mut DemStats, s: DemStats) {
+    acc.edges += s.edges;
+    acc.samples += s.samples;
+    acc.missing_samples += s.missing_samples;
+    acc.vertices_added += s.vertices_added;
+}
+
+/// Imports `cfg.region` (plus shared border cells of covered neighbours), cuts ways at H3 res-5
+/// cell boundaries, writes cell files under `$DATA_DIR/cells/`, and writes heat grids and
+/// `meta.json` under `$DATA_DIR/<code>/` (ADR 0023).
+pub fn import_region(cfg: &ImportConfig) -> Result<ImportSummary, ImportError> {
+    let region_dir = cfg.data_dir.join(&cfg.region.code);
+    let meta_path = region_dir.join("meta.json");
+    if meta_path.is_file() && !cfg.force {
+        return Ok(ImportSummary {
+            skipped: true,
+            ..Default::default()
+        });
+    }
+
+    let start = Instant::now();
+    let countries = Countries::open(&cfg.countries_geojson)?;
+    let rebuild = rebuild_cells(&countries, &cfg.region);
+    let rebuild_set: HashSet<CellIndex> = rebuild.iter().copied().collect();
+
+    // Covered regions = existing meta.json matched against `cfg.regions`, plus `cfg.region`.
+    let existing_metas = read_meta(&cfg.data_dir)?;
+    let mut covered_labels: HashSet<[u8; 2]> = cfg.region.labels.iter().copied().collect();
+    let mut neighbour_specs: Vec<&RegionSpec> = Vec::new();
+    for m in &existing_metas {
+        if m.code == cfg.region.code {
+            continue;
+        }
+        if let Some(spec) = cfg.regions.iter().find(|r| r.code == m.code) {
+            covered_labels.extend(spec.labels.iter().copied());
+            let n_cells = rebuild_cells(&countries, spec);
+            if n_cells.iter().any(|c| rebuild_set.contains(c)) && spec.osm != cfg.region.osm {
+                neighbour_specs.push(spec);
+            }
+        } else {
+            for s in &m.labels {
+                let b = s.as_bytes();
+                if b.len() == 2 {
+                    covered_labels.insert([b[0], b[1]]);
+                }
+            }
+        }
+    }
+    neighbour_specs.sort_by(|a, b| a.code.cmp(&b.code));
+
+    let osm_date = std::fs::metadata(&cfg.region.osm)?
+        .modified()?
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+
+    let keep_fn = |lat: f64, lon: f64| rebuild_set.contains(&cell_of(LatLon { lat, lon }));
+    let input_bbox = cfg.region.clip_bbox.or_else(|| cells_bbox(&rebuild));
+    let mut inputs = vec![OsmInput {
+        path: &cfg.region.osm,
+        keep: Some(&keep_fn),
+        bbox: input_bbox,
+    }];
+    for spec in &neighbour_specs {
+        inputs.push(OsmInput {
+            path: &spec.osm,
+            keep: Some(&keep_fn),
+            bbox: input_bbox,
+        });
+    }
+
+    let t = Instant::now();
+    let (mut w, osm_stats, extras) = import_osm(&inputs, osm_date)?;
+    info!(?osm_stats, inputs = inputs.len(), elapsed = ?t.elapsed(), "osm");
+
+    let origin = cut_at_cells(&mut w);
+    let in_hiking: Vec<bool> = origin
+        .iter()
+        .map(|&orig| extras.in_hiking[orig as usize])
+        .collect();
+
+    let mut kept_edges = Vec::with_capacity(w.edge_count());
+    let mut kept_labels = Vec::with_capacity(w.edge_count());
+    let mut kept_hiking = Vec::with_capacity(w.edge_count());
+    for e in 0..w.edge_count() as u32 {
+        if !rebuild_set.contains(&edge_cell(&w, e)) {
+            continue;
+        }
+        let Some(label) = countries.label(edge_midpoint(&w, e)) else {
+            continue;
+        };
+        if !covered_labels.contains(&label) {
+            continue;
+        }
+        let (from, to) = w.edge_endpoints(e);
+        kept_edges.push(StagedEdge {
+            from,
+            to,
+            attrs: *w.edge_attrs(e),
+            geometry: w.edge_geometry(e).to_vec(),
+        });
+        kept_labels.push(label);
+        kept_hiking.push(in_hiking[e as usize]);
+    }
+    w.replace_edges(kept_edges);
+
+    let has_swiss = kept_labels.iter().any(|&l| is_swiss_label(l));
+    let has_other = kept_labels.iter().any(|&l| !is_swiss_label(l));
+
+    let t = Instant::now();
+    let mut dem_stats = DemStats::default();
+    let region_is_swiss = cfg.region.labels.iter().any(|&l| is_swiss_label(l));
+    if region_is_swiss {
+        if has_other {
+            add_dem_stats(&mut dem_stats, apply_other_dem(&mut w, cfg, &kept_labels)?);
+        }
+        if has_swiss {
+            add_dem_stats(&mut dem_stats, apply_swiss_dem(&mut w, cfg, &kept_labels)?);
+        }
+    } else {
+        if has_swiss {
+            add_dem_stats(&mut dem_stats, apply_swiss_dem(&mut w, cfg, &kept_labels)?);
+        }
+        if has_other {
+            add_dem_stats(&mut dem_stats, apply_other_dem(&mut w, cfg, &kept_labels)?);
+        }
+    }
+    info!(?dem_stats, elapsed = ?t.elapsed(), "dem");
+
+    if has_swiss {
+        let mut clip = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        for (e, &label) in kept_labels.iter().enumerate() {
+            if !is_swiss_label(label) {
+                continue;
+            }
+            for &(lat, lon, _) in w.edge_geometry(e as u32) {
+                let (east, north) = Crs::Lv95.fwd(lat, lon);
+                clip = [
+                    clip[0].min(east - 1000.0),
+                    clip[1].min(north - 1000.0),
+                    clip[2].max(east + 1000.0),
+                    clip[3].max(north + 1000.0),
+                ];
+            }
+        }
+        let swiss_mask = |e: u32| is_swiss_label(kept_labels[e as usize]);
+        if let Some(ref official) = cfg.official {
+            let t = Instant::now();
+            let lines = read_official_gpkg(official, Some(clip))?;
+            let marked = apply_official_where(&mut w, &lines, OFFICIAL_TOLERANCE_M, swiss_mask);
+            info!(lines = lines.len(), marked, elapsed = ?t.elapsed(), "official");
+        }
+        if let Some(ref tlm) = cfg.tlm {
+            let t = Instant::now();
+            let lines = read_tlm_shp(tlm, Some(clip))?;
+            let marked = apply_tlm_where(&mut w, &lines, OFFICIAL_TOLERANCE_M, swiss_mask);
+            info!(lines = lines.len(), marked, elapsed = ?t.elapsed(), "tlm");
+        }
+    }
+    if has_other {
+        apply_hiking_relations(&mut w, &kept_hiking, |e| {
+            !is_swiss_label(kept_labels[e as usize])
+        });
+    }
+
+    let t = Instant::now();
+    apply_landcover(&mut w, &extras, cfg.region.crs);
+    info!(
+        forest = extras.forest.len(),
+        residential = extras.residential.len(),
+        elapsed = ?t.elapsed(),
+        "landcover"
+    );
+
+    for &(pos, ele) in &extras.peaks {
+        if rebuild_set.contains(&cell_of(pos))
+            && countries
+                .label(pos)
+                .is_some_and(|l| covered_labels.contains(&l))
+        {
+            w.add_anchor(pos, AnchorKind::Peak, ele);
+        }
+    }
+    for &pos in &extras.viewpoints {
+        if rebuild_set.contains(&cell_of(pos))
+            && countries
+                .label(pos)
+                .is_some_and(|l| covered_labels.contains(&l))
+        {
+            w.add_anchor(pos, AnchorKind::Viewpoint, 1.0);
+        }
+    }
+
+    let cells_dir = cfg.data_dir.join("cells");
+    let parts = partition(&w, |c| rebuild_set.contains(&c));
+    let mut cells_written = 0usize;
+    let mut cells_removed = 0usize;
+    for &c in &rebuild {
+        if let Some((cw, boundary)) = parts.get(&c) {
+            write_cell(&cells_dir, c, cw, boundary)?;
+            cells_written += 1;
+        } else {
+            if cell_path(&cells_dir, c).exists() {
+                cells_removed += 1;
+            }
+            remove_cell(&cells_dir, c)?;
+        }
+    }
+
+    let region_labels: HashSet<[u8; 2]> = cfg.region.labels.iter().copied().collect();
+    let mut wgs_bb = Bbox {
+        min_lat: f64::INFINITY,
+        min_lon: f64::INFINITY,
+        max_lat: f64::NEG_INFINITY,
+        max_lon: f64::NEG_INFINITY,
+    };
+    let mut crs_bb = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    for (e, &label) in kept_labels.iter().enumerate() {
+        if !region_labels.contains(&label) {
+            continue;
+        }
+        for &(lat, lon, _) in w.edge_geometry(e as u32) {
+            wgs_bb.min_lat = wgs_bb.min_lat.min(lat);
+            wgs_bb.min_lon = wgs_bb.min_lon.min(lon);
+            wgs_bb.max_lat = wgs_bb.max_lat.max(lat);
+            wgs_bb.max_lon = wgs_bb.max_lon.max(lon);
+            let (east, north) = cfg.region.crs.fwd(lat, lon);
+            crs_bb = [
+                crs_bb[0].min(east),
+                crs_bb[1].min(north),
+                crs_bb[2].max(east),
+                crs_bb[3].max(north),
+            ];
+        }
+    }
+    if wgs_bb.min_lat > wgs_bb.max_lat {
+        wgs_bb = Bbox {
+            min_lat: 0.0,
+            min_lon: 0.0,
+            max_lat: 0.0,
+            max_lon: 0.0,
+        };
+    }
+
+    std::fs::create_dir_all(&region_dir)?;
+    let t = Instant::now();
+    if crs_bb[0] <= crs_bb[2] {
+        let bb = [
+            crs_bb[0] - 1000.0,
+            crs_bb[1] - 1000.0,
+            crs_bb[2] + 1000.0,
+            crs_bb[3] + 1000.0,
+        ];
+        for (name, grid) in [
+            (
+                "town.bin",
+                heat::town_grid(&settlements(&extras), bb, cfg.region.crs),
+            ),
+            (
+                "roads.bin",
+                heat::road_grid(&extras.loud_roads, bb, cfg.region.crs),
+            ),
+        ] {
+            let path = region_dir.join(name);
+            let tmp = region_dir.join(format!("{name}.tmp"));
+            grid.write(&tmp)?;
+            std::fs::rename(&tmp, &path)?;
+            info!(out = %path.display(), cells = grid.v.len(), "heat grid");
+        }
+    }
+    info!(
+        loud_roads = extras.loud_roads.len(),
+        elapsed = ?t.elapsed(),
+        "heat"
+    );
+
+    let mp = countries.multi_polygon(&cfg.region.labels);
+    let meta = CountryMeta {
+        code: cfg.region.code.clone(),
+        bbox: wgs_bb,
+        osm_date,
+        labels: cfg
+            .region
+            .labels
+            .iter()
+            .map(|l| String::from_utf8_lossy(l).into_owned())
+            .collect(),
+        polygons: CountryMeta::rings_of(&mp),
+    };
+    let meta_tmp = region_dir.join("meta.json.tmp");
+    std::fs::write(
+        &meta_tmp,
+        serde_json::to_vec(&meta).expect("serialize CountryMeta"),
+    )?;
+    std::fs::rename(&meta_tmp, &meta_path)?;
+    info!(
+        code = %cfg.region.code,
+        cells_written,
+        cells_removed,
+        total = ?start.elapsed(),
+        "written"
+    );
+
+    let mut used_nodes = vec![false; w.node_count()];
+    let mut length_m = 0.0;
+    for e in 0..w.edge_count() as u32 {
+        let (from, to) = w.edge_endpoints(e);
+        used_nodes[from as usize] = true;
+        used_nodes[to as usize] = true;
+        length_m += w.edge_attrs(e).length_m as f64;
+    }
+    let nodes = used_nodes.into_iter().filter(|&u| u).count();
+    let anchors: Vec<_> = parts
+        .values()
+        .flat_map(|(cw, _)| cw.anchors().iter().copied())
+        .collect();
+    let peaks = anchors
+        .iter()
+        .filter(|a| a.kind == AnchorKind::Peak)
+        .count();
+
+    Ok(ImportSummary {
+        skipped: false,
+        cells_written,
+        cells_removed,
+        nodes,
+        edges: w.edge_count(),
+        length_m,
+        anchors: anchors.len(),
+        peaks,
+        viewpoints: anchors.len() - peaks,
+        dem: dem_stats,
+    })
 }
 
 /// An LV95 line segment tagged with the index of the line or polygon it belongs to.

@@ -6,7 +6,8 @@ use trail_calc::graph::{flags, AnchorKind, EdgeAttrs, Graph, GraphWriter, LatLon
 use trail_calc::import::ch1903::{lv95_to_wgs84, wgs84_to_lv95};
 use trail_calc::import::landcover::{apply_landcover, collect_anchors};
 use trail_calc::import::official::{
-    apply_official, apply_tlm, read_official_gpkg, read_tlm_shp, OfficialLine, OFFICIAL_TOLERANCE_M,
+    apply_official, apply_official_where, apply_tlm, apply_tlm_where, read_official_gpkg,
+    read_tlm_shp, OfficialLine, OFFICIAL_TOLERANCE_M,
 };
 use trail_calc::import::osm::OsmExtras;
 use trail_calc::import::region;
@@ -261,6 +262,7 @@ fn forest_urban_and_anchors_from_polygons() {
             lon: 7.402,
         }],
         loud_roads: vec![],
+        in_hiking: vec![],
     };
     apply_landcover(&mut w, &extras, Crs::Lv95);
     collect_anchors(&mut w, &extras);
@@ -333,9 +335,11 @@ fn real_gpkg_smoke() {
 #[test]
 fn import_binary_skips_existing_output() {
     let dir = tempfile::tempdir().unwrap();
-    let out = dir.path().join("graph.bin");
-    std::fs::write(&out, b"keep me").unwrap();
+    let meta = dir.path().join("demo/meta.json");
+    std::fs::create_dir_all(meta.parent().unwrap()).unwrap();
+    std::fs::write(&meta, b"keep me").unwrap();
     let status = std::process::Command::new(env!("CARGO_BIN_EXE_trail-calc-import"))
+        .env("DATA_DIR", dir.path())
         .args([
             "--region",
             "demo",
@@ -343,13 +347,54 @@ fn import_binary_skips_existing_output() {
             "/nonexistent.pbf",
             "--dem",
             "/nonexistent",
+            "--official",
+            "/nonexistent.gpkg",
         ])
-        .args(["--official", "/nonexistent.gpkg", "--out"])
-        .arg(&out)
         .status()
         .unwrap();
     assert!(status.success());
-    assert_eq!(std::fs::read(&out).unwrap(), b"keep me");
+    assert_eq!(std::fs::read(&meta).unwrap(), b"keep me");
+}
+
+#[test]
+fn official_and_tlm_where_respect_mask() {
+    let mut w = one_edge(&[(46.0, 7.0), (46.0, 7.01)]);
+    let n2 = w.add_node(
+        LatLon {
+            lat: 46.0,
+            lon: 7.01,
+        },
+        0.0,
+    );
+    let n3 = w.add_node(
+        LatLon {
+            lat: 46.0,
+            lon: 7.02,
+        },
+        0.0,
+    );
+    w.add_edge(
+        n2,
+        n3,
+        EdgeAttrs::default(),
+        &[(46.0, 7.01, 0.0), (46.0, 7.02, 0.0)],
+    );
+    let lines = vec![OfficialLine {
+        lv95: vec![lv95(46.0, 7.0), lv95(46.0, 7.02)],
+        category: 2,
+    }];
+    assert_eq!(
+        apply_official_where(&mut w, &lines, OFFICIAL_TOLERANCE_M, |e| e == 1),
+        1
+    );
+    assert_eq!(
+        apply_tlm_where(&mut w, &lines, OFFICIAL_TOLERANCE_M, |e| e == 1),
+        1
+    );
+    assert_eq!(w.edge_attrs(0).official_category, 0);
+    assert_eq!(w.edge_attrs(0).flags & flags::IN_TLM, 0);
+    assert_eq!(w.edge_attrs(1).official_category, 2);
+    assert_ne!(w.edge_attrs(1).flags & flags::IN_TLM, 0);
 }
 
 #[test]

@@ -237,8 +237,21 @@ fn wkb(r: &mut Rd, out: &mut Vec<Vec<[f64; 2]>>, allow_multi: bool) -> Option<()
 /// included) lie within tolerance of some official line (R-tree of LV95 line segments); it takes the
 /// category of the line nearest to the majority of its matching samples. Returns edges marked.
 pub fn apply_official(w: &mut GraphWriter, lines: &[OfficialLine], tolerance_m: f64) -> u64 {
+    apply_official_where(w, lines, tolerance_m, |_| true)
+}
+
+/// Like [`apply_official`], restricted to edges where `mask(e)` is true.
+pub fn apply_official_where(
+    w: &mut GraphWriter,
+    lines: &[OfficialLine],
+    tolerance_m: f64,
+    mask: impl Fn(u32) -> bool + Sync,
+) -> u64 {
     let mut marked = 0;
-    for (e, c) in match_edges(w, lines, tolerance_m).into_iter().enumerate() {
+    for (e, c) in match_edges(w, lines, tolerance_m, &mask)
+        .into_iter()
+        .enumerate()
+    {
         if c > 0 {
             w.edge_attrs_mut(e as u32).official_category = c;
             marked += 1;
@@ -250,8 +263,21 @@ pub fn apply_official(w: &mut GraphWriter, lines: &[OfficialLine], tolerance_m: 
 /// Sets `flags::IN_TLM` on edges that match a swissTLM3D way by the same rule (ADR 0007).
 /// Returns edges flagged.
 pub fn apply_tlm(w: &mut GraphWriter, lines: &[OfficialLine], tolerance_m: f64) -> u64 {
+    apply_tlm_where(w, lines, tolerance_m, |_| true)
+}
+
+/// Like [`apply_tlm`], restricted to edges where `mask(e)` is true.
+pub fn apply_tlm_where(
+    w: &mut GraphWriter,
+    lines: &[OfficialLine],
+    tolerance_m: f64,
+    mask: impl Fn(u32) -> bool + Sync,
+) -> u64 {
     let mut marked = 0;
-    for (e, c) in match_edges(w, lines, tolerance_m).into_iter().enumerate() {
+    for (e, c) in match_edges(w, lines, tolerance_m, &mask)
+        .into_iter()
+        .enumerate()
+    {
         if c > 0 {
             w.edge_attrs_mut(e as u32).flags |= flags::IN_TLM;
             marked += 1;
@@ -261,7 +287,15 @@ pub fn apply_tlm(w: &mut GraphWriter, lines: &[OfficialLine], tolerance_m: f64) 
 }
 
 /// Per edge: the matched line category, 0 for no match.
-fn match_edges(w: &GraphWriter, lines: &[OfficialLine], tolerance_m: f64) -> Vec<u8> {
+fn match_edges(
+    w: &GraphWriter,
+    lines: &[OfficialLine],
+    tolerance_m: f64,
+    mask: &(impl Fn(u32) -> bool + Sync),
+) -> Vec<u8> {
+    if !(0..w.edge_count() as u32).any(mask) {
+        return vec![0; w.edge_count()];
+    }
     let segs: Vec<Seg> = lines
         .iter()
         .enumerate()
@@ -279,6 +313,9 @@ fn match_edges(w: &GraphWriter, lines: &[OfficialLine], tolerance_m: f64) -> Vec
     (0..writer.edge_count() as u32)
         .into_par_iter()
         .map(|e| {
+            if !mask(e) {
+                return 0;
+            }
             let samples = sample_xy(writer.edge_geometry(e), SAMPLE_SPACING_M, Crs::Lv95);
             // Votes per category (index 1..=3) of the nearest line within tolerance.
             let mut votes = [0usize; 4];

@@ -30,6 +30,25 @@ pub trait ElevationSource: Sync {
     }
 }
 
+/// Samples `A` first, falling back to `B` outside `A`'s coverage.
+pub struct Fallback<A, B>(pub A, pub B);
+
+impl<A: ElevationSource, B: ElevationSource> ElevationSource for Fallback<A, B> {
+    fn sample(&self, lat: f64, lon: f64) -> Option<f32> {
+        self.0.sample(lat, lon).or_else(|| self.1.sample(lat, lon))
+    }
+
+    fn sample_native(&self, crs: Crs, e: f64, n: f64) -> Option<f32> {
+        self.0
+            .sample_native(crs, e, n)
+            .or_else(|| self.1.sample_native(crs, e, n))
+    }
+
+    fn source_id(&self) -> u8 {
+        self.0.source_id()
+    }
+}
+
 /// `sample_native` for a source whose own grid is LV95.
 pub(crate) fn sample_native_lv95(
     crs: Crs,
@@ -243,10 +262,24 @@ struct EdgeOut {
 /// Samples z along the edge, elevations of the bridge/tunnel deck interpolated.
 /// `crs` is the region's grid; LV95 for CH keeps it bit-identical.
 pub fn apply_dem(w: &mut GraphWriter, dem: &dyn ElevationSource, crs: Crs) -> DemStats {
+    let stats = apply_dem_where(w, dem, crs, |_| true);
+    w.set_dem_source(dem.source_id());
+    stats
+}
+
+/// Like [`apply_dem`], restricted to edges where `mask(e)` is true.
+pub fn apply_dem_where(
+    w: &mut GraphWriter,
+    dem: &dyn ElevationSource,
+    crs: Crs,
+    mask: impl Fn(u32) -> bool,
+) -> DemStats {
     let writer = &*w;
     // Spatial order (1 km `crs` tile of the first vertex, row by row), in
     // contiguous chunks per thread, so the tile cache sees few distinct tiles.
-    let mut order: Vec<u32> = (0..writer.edge_count() as u32).collect();
+    let mut order: Vec<u32> = (0..writer.edge_count() as u32)
+        .filter(|&e| mask(e))
+        .collect();
     order.sort_by_cached_key(|&e| {
         writer.edge_geometry(e).first().map(|&(la, lo, _)| {
             let (east, north) = crs.fwd(la, lo);
@@ -278,7 +311,9 @@ pub fn apply_dem(w: &mut GraphWriter, dem: &dyn ElevationSource, crs: Crs) -> De
         stats.missing_samples += o.missing;
         stats.vertices_added += o.added;
     }
-    w.set_dem_source(dem.source_id());
+    if stats.edges > 0 {
+        w.set_dem_source(dem.source_id());
+    }
     stats
 }
 
@@ -453,4 +488,118 @@ fn densify(d: &[f64], z: &[f32], orig: &[bool]) -> Vec<bool> {
         }
     }
     keep
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::{EdgeAttrs, LatLon};
+
+    #[derive(Clone, Copy)]
+    struct StubDem {
+        id: u8,
+        z: Option<f32>,
+        native_z: Option<f32>,
+    }
+
+    impl ElevationSource for StubDem {
+        fn sample(&self, _lat: f64, _lon: f64) -> Option<f32> {
+            self.z
+        }
+        fn sample_native(&self, _crs: Crs, _e: f64, _n: f64) -> Option<f32> {
+            self.native_z
+        }
+        fn source_id(&self) -> u8 {
+            self.id
+        }
+    }
+
+    #[test]
+    fn fallback_uses_primary_then_secondary_including_native() {
+        let a = StubDem {
+            id: 1,
+            z: None,
+            native_z: Some(111.0),
+        };
+        let b = StubDem {
+            id: 3,
+            z: Some(222.0),
+            native_z: Some(333.0),
+        };
+        let fb = Fallback(a, b);
+        assert_eq!(fb.source_id(), 1);
+        assert_eq!(fb.sample(47.0, 8.0), Some(222.0));
+        assert_eq!(
+            fb.sample_native(Crs::Lv95, 2_600_000.0, 1_200_000.0),
+            Some(111.0)
+        );
+
+        let a_empty = StubDem {
+            id: 1,
+            z: None,
+            native_z: None,
+        };
+        let fb2 = Fallback(a_empty, b);
+        assert_eq!(
+            fb2.sample_native(Crs::Lv95, 2_600_000.0, 1_200_000.0),
+            Some(333.0)
+        );
+    }
+
+    #[test]
+    fn apply_dem_where_touches_only_masked_edges() {
+        let mut w = GraphWriter::new(0);
+        let n0 = w.add_node(
+            LatLon {
+                lat: 47.0,
+                lon: 8.0,
+            },
+            0.0,
+        );
+        let n1 = w.add_node(
+            LatLon {
+                lat: 47.0,
+                lon: 8.001,
+            },
+            0.0,
+        );
+        let n2 = w.add_node(
+            LatLon {
+                lat: 47.01,
+                lon: 8.0,
+            },
+            0.0,
+        );
+        let n3 = w.add_node(
+            LatLon {
+                lat: 47.01,
+                lon: 8.001,
+            },
+            0.0,
+        );
+        w.add_edge(
+            n0,
+            n1,
+            EdgeAttrs::default(),
+            &[(47.0, 8.0, 0.0), (47.0, 8.001, 0.0)],
+        );
+        w.add_edge(
+            n2,
+            n3,
+            EdgeAttrs::default(),
+            &[(47.01, 8.0, 0.0), (47.01, 8.001, 0.0)],
+        );
+
+        let dem = StubDem {
+            id: DEM_ASC,
+            z: Some(500.0),
+            native_z: Some(500.0),
+        };
+        let stats = apply_dem_where(&mut w, &dem, Crs::Lv95, |e| e == 1);
+        assert_eq!(stats.edges, 1);
+        assert_eq!(w.edge_geometry(0)[0].2, 0.0);
+        assert_eq!(w.edge_geometry(1)[0].2, 500.0);
+        assert_eq!(w.node_elev(n0), 0.0);
+        assert_eq!(w.node_elev(n2), 500.0);
+    }
 }

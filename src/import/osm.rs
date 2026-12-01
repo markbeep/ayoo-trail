@@ -2,9 +2,11 @@
 //! polygons, peaks and viewpoints are returned for the later stages.
 //!
 //! XML (fixtures) and PBF (real extracts) feed the same three passes:
-//! relations → ways → nodes, which is the order a PBF stores them in.
+//! relations → ways → nodes, which is the order a PBF stores them in. Several
+//! extracts (a country plus covered neighbours, ADR 0023) are read pass by pass,
+//! and elements they share are merged by OSM id.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use geo::{BoundingRect, Intersects, LineString, Point, Polygon};
@@ -34,6 +36,64 @@ pub struct OsmExtras {
     pub viewpoints: Vec<LatLon>,
     /// Loud roads for the noise overlay (ADR 0019), walkable or not, with their weight.
     pub loud_roads: Vec<(Vec<LatLon>, f32)>,
+    /// Per edge: its way is a member of an OSM `route=hiking` relation (ADR 0022).
+    pub in_hiking: Vec<bool>,
+}
+
+/// One extract to read. `keep` and `bbox` both limit what is used from it: a walkable
+/// way, loud road, peak or viewpoint must touch the area (`bbox`, then `keep`), and land
+/// cover must overlap `bbox`. With `keep`, ways are pre-filtered by an extra node pass,
+/// so a neighbour's ways outside the area are never held in memory.
+pub struct OsmInput<'a> {
+    pub path: &'a Path,
+    pub keep: Option<&'a dyn Fn(f64, f64) -> bool>,
+    pub bbox: Option<Bbox>,
+}
+
+impl OsmInput<'_> {
+    fn inside(&self, lat: f64, lon: f64) -> bool {
+        self.bbox.is_none_or(|b| {
+            (b.min_lat..=b.max_lat).contains(&lat) && (b.min_lon..=b.max_lon).contains(&lon)
+        }) && self.keep.is_none_or(|k| k(lat, lon))
+    }
+
+    fn overlaps(&self, p: &Polygon<f64>) -> bool {
+        self.bbox.is_none_or(|b| {
+            p.bounding_rect().is_some_and(|r| {
+                r.min().x <= b.max_lon
+                    && r.max().x >= b.min_lon
+                    && r.min().y <= b.max_lat
+                    && r.max().y >= b.min_lat
+            })
+        })
+    }
+}
+
+/// Edge flags and official category from OSM hiking relations on the edges `mask` selects
+/// (ADR 0022): a hiking-relation member, or any way that is not a plain path, counts as
+/// mapped (`IN_TLM`); members also get an official category from their SAC scale.
+pub fn apply_hiking_relations(w: &mut GraphWriter, in_hiking: &[bool], mask: impl Fn(u32) -> bool) {
+    for e in 0..w.edge_count() as u32 {
+        if !mask(e) {
+            continue;
+        }
+        let hiking = in_hiking.get(e as usize).copied().unwrap_or(false);
+        let a = w.edge_attrs_mut(e);
+        let plain = matches!(
+            a.highway,
+            Highway::Path | Highway::Footway | Highway::Bridleway | Highway::Steps
+        );
+        if hiking || !plain {
+            a.flags |= flags::IN_TLM;
+        }
+        if hiking {
+            a.official_category = match a.sac {
+                0 | 1 => 1,
+                2 | 3 => 2,
+                _ => 3,
+            };
+        }
+    }
 }
 
 type Tags<'a> = Vec<(&'a str, &'a str)>;
@@ -52,6 +112,7 @@ enum Elem<'a> {
     },
     /// Way members only, as (way id, role).
     Relation {
+        id: i64,
         members: Vec<(i64, &'a str)>,
         tags: Tags<'a>,
     },
@@ -61,20 +122,41 @@ enum Elem<'a> {
 type Pass<'s> = dyn FnMut(&mut dyn FnMut(Elem<'_>)) -> Result<(), ImportError> + 's;
 
 /// `.pbf` is read with osmpbf (streamed, once per pass); anything else is XML,
-/// loaded whole. `bbox = None` keeps everything.
+/// loaded whole. Elements shared by several inputs are used once (by OSM id).
 pub fn import_osm(
-    path: &Path,
-    bbox: Option<Bbox>,
+    inputs: &[OsmInput],
     osm_date: i64,
-    hiking_relations: bool,
 ) -> Result<(GraphWriter, ImportStats, OsmExtras), ImportError> {
-    if path.extension().is_some_and(|e| e == "pbf") {
-        run(&mut |f| pbf_pass(path, f), bbox, osm_date, hiking_relations)
-    } else {
-        let text = std::fs::read_to_string(path)?;
-        let doc = roxmltree::Document::parse(&text).map_err(|e| ImportError::Xml(e.to_string()))?;
-        run(&mut |f| xml_pass(&doc, f), bbox, osm_date, hiking_relations)
-    }
+    let is_pbf = |p: &Path| p.extension().is_some_and(|e| e == "pbf");
+    let texts = inputs
+        .iter()
+        .map(|i| {
+            (!is_pbf(i.path))
+                .then(|| std::fs::read_to_string(i.path))
+                .transpose()
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let docs = texts
+        .iter()
+        .map(|t| {
+            t.as_deref()
+                .map(roxmltree::Document::parse)
+                .transpose()
+                .map_err(|e| ImportError::Xml(e.to_string()))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut passes: Vec<Box<Pass<'_>>> = inputs
+        .iter()
+        .zip(&docs)
+        .map(|(input, doc)| match doc {
+            Some(doc) => Box::new(move |f: &mut dyn FnMut(Elem<'_>)| xml_pass(doc, f)) as Box<Pass>,
+            None => {
+                let path = input.path;
+                Box::new(move |f: &mut dyn FnMut(Elem<'_>)| pbf_pass(path, f))
+            }
+        })
+        .collect();
+    run(&mut passes, inputs, osm_date)
 }
 
 fn pbf_pass(path: &Path, f: &mut dyn FnMut(Elem<'_>)) -> Result<(), ImportError> {
@@ -101,6 +183,7 @@ fn pbf_pass(path: &Path, f: &mut dyn FnMut(Elem<'_>)) -> Result<(), ImportError>
                 tags: w.tags().collect(),
             }),
             Element::Relation(r) => f(Elem::Relation {
+                id: r.id(),
                 members: r
                     .members()
                     .filter(|m| m.member_type == RelMemberType::Way)
@@ -144,6 +227,7 @@ fn xml_pass(doc: &roxmltree::Document, f: &mut dyn FnMut(Elem<'_>)) -> Result<()
                 tags: tags(),
             }),
             "relation" => f(Elem::Relation {
+                id: num(n, "id")?,
                 members: children("member")
                     .filter(|c| c.attribute("type") == Some("way"))
                     .map(|c| Ok((num(c, "ref")?, c.attribute("role").unwrap_or(""))))
@@ -294,130 +378,155 @@ fn edge_attrs(highway: Highway, tags: &[(&str, &str)]) -> EdgeAttrs {
 }
 
 fn run(
-    pass: &mut Pass<'_>,
-    bbox: Option<Bbox>,
+    passes: &mut [Box<Pass<'_>>],
+    inputs: &[OsmInput],
     osm_date: i64,
-    hiking_relations: bool,
 ) -> Result<(GraphWriter, ImportStats, OsmExtras), ImportError> {
     let mut stats = ImportStats::default();
     let mut extras = OsmExtras::default();
-    let inside = |lat: f64, lon: f64| {
-        bbox.is_none_or(|b| {
-            (b.min_lat..=b.max_lat).contains(&lat) && (b.min_lon..=b.max_lon).contains(&lon)
-        })
-    };
 
-    // Pass 1: land-cover multipolygons, as (cover, [(way id, is_inner)]).
-    let mut relations: Vec<(Cover, Vec<(i64, bool)>)> = Vec::new();
+    // Pass 0, inputs with `keep` only: ids of the nodes inside their area, so pass 2 can
+    // skip ways that never touch it.
+    let mut area_nodes: Vec<Option<Vec<i64>>> = Vec::with_capacity(inputs.len());
+    for (input, pass) in inputs.iter().zip(passes.iter_mut()) {
+        if input.keep.is_none() {
+            area_nodes.push(None);
+            continue;
+        }
+        let mut ids = Vec::new();
+        pass(&mut |e| {
+            if let Elem::Node { id, lat, lon, .. } = e {
+                if input.inside(lat, lon) {
+                    ids.push(id);
+                }
+            }
+        })?;
+        ids.sort_unstable();
+        ids.dedup();
+        area_nodes.push(Some(ids));
+    }
+
+    // Pass 1: land-cover multipolygons, as (input, cover, [(way id, is_inner)]), and the
+    // member ways of hiking relations.
+    type CoverRel = (usize, Cover, Vec<(i64, bool)>);
+    let mut relations: Vec<CoverRel> = Vec::new();
     let mut hiking_ids: Vec<i64> = Vec::new();
-    pass(&mut |e| {
-        if let Elem::Relation { members, tags } = e {
-            if hiking_relations
-                && tag(&tags, "type") == Some("route")
-                && tag(&tags, "route") == Some("hiking")
-            {
+    let mut seen_rel: HashSet<i64> = HashSet::new();
+    for (k, pass) in passes.iter_mut().enumerate() {
+        pass(&mut |e| {
+            let Elem::Relation { id, members, tags } = e else {
+                return;
+            };
+            // Collect hiking relation members from every input before deduping: cross-border
+            // relations may be clipped differently in neighbouring country extracts.
+            if tag(&tags, "type") == Some("route") && tag(&tags, "route") == Some("hiking") {
                 hiking_ids.extend(members.iter().map(|m| m.0));
+                return;
+            }
+            if !seen_rel.insert(id) {
                 return;
             }
             if let (Some("multipolygon"), Some(c)) = (tag(&tags, "type"), cover(&tags)) {
                 let m = members.into_iter().map(|(id, role)| (id, role == "inner"));
-                relations.push((c, m.collect()));
+                relations.push((k, c, m.collect()));
             }
-        }
-    })?;
+        })?;
+    }
     let mut member_ids: Vec<i64> = relations
         .iter()
-        .flat_map(|r| r.1.iter().map(|m| m.0))
+        .flat_map(|r| r.2.iter().map(|m| m.0))
         .collect();
     member_ids.sort_unstable();
     member_ids.dedup();
     hiking_ids.sort_unstable();
+    hiking_ids.dedup();
 
-    // Pass 2: walkable ways, closed land-cover ways, multipolygon member ways.
-    let mut ways: Vec<(Vec<i64>, EdgeAttrs)> = Vec::new();
-    let mut cover_ways: Vec<(Cover, Vec<i64>)> = Vec::new();
+    // Pass 2: walkable ways, closed land-cover ways, multipolygon member ways, loud roads.
+    // Each way is taken from the first input that uses it.
+    let mut ways: Vec<(usize, i64, Vec<i64>, EdgeAttrs)> = Vec::new();
+    let mut cover_ways: Vec<(usize, Cover, Vec<i64>)> = Vec::new();
     let mut member_refs: HashMap<i64, Vec<i64>> = HashMap::new();
-    let mut loud_ways: Vec<(Vec<i64>, f32)> = Vec::new();
-    pass(&mut |e| {
-        let Elem::Way { id, refs, tags } = e else {
-            return;
-        };
-        if member_ids.binary_search(&id).is_ok() {
-            member_refs.insert(id, refs.clone());
-        }
-        if let Some(c) = cover(&tags) {
-            if refs.len() >= 4 && refs.first() == refs.last() {
-                cover_ways.push((c, refs.clone()));
+    let mut loud_ways: Vec<(usize, Vec<i64>, f32)> = Vec::new();
+    let (mut seen_way, mut seen_cover): (HashSet<i64>, HashSet<i64>) = Default::default();
+    for (k, pass) in passes.iter_mut().enumerate() {
+        let area = area_nodes[k].as_deref();
+        pass(&mut |e| {
+            let Elem::Way { id, refs, tags } = e else {
+                return;
+            };
+            if member_ids.binary_search(&id).is_ok() {
+                member_refs.entry(id).or_insert_with(|| refs.clone());
             }
-        }
-        if let Some(hw) = tag(&tags, "highway") {
+            let in_area = area.is_none_or(|a| refs.iter().any(|r| a.binary_search(r).is_ok()));
+            // Land cover is filtered by bbox overlap later, not by the area's nodes: a
+            // forest can cover the area with every vertex outside it.
+            if let Some(c) = cover(&tags) {
+                if refs.len() >= 4 && refs.first() == refs.last() && seen_cover.insert(id) {
+                    cover_ways.push((k, c, refs.clone()));
+                }
+            }
+            let Some(hw) = tag(&tags, "highway") else {
+                return;
+            };
+            if !in_area || !seen_way.insert(id) {
+                return;
+            }
             if let Some(wt) = loud_weight(hw) {
-                loud_ways.push((refs.clone(), wt));
+                loud_ways.push((k, refs.clone(), wt));
             }
             match walkable(hw, &tags) {
-                Some(h) => {
-                    let mut a = edge_attrs(h, &tags);
-                    if hiking_relations {
-                        let hiking = hiking_ids.binary_search(&id).is_ok();
-                        let plain = matches!(
-                            h,
-                            Highway::Path | Highway::Footway | Highway::Bridleway | Highway::Steps
-                        );
-                        if hiking || !plain {
-                            a.flags |= flags::IN_TLM;
-                        }
-                        if hiking {
-                            a.official_category = match a.sac {
-                                0 | 1 => 1,
-                                2 | 3 => 2,
-                                _ => 3,
-                            };
-                        }
-                    }
-                    ways.push((refs, a))
-                }
+                Some(h) => ways.push((k, id, refs, edge_attrs(h, &tags))),
                 None => stats.ways_skipped += 1,
             }
-        }
-    })?;
+        })?;
+    }
+    drop(area_nodes);
 
     // Coordinates only for referenced nodes: sorted ids + parallel positions.
     // shortcut: the id list holds every ref before dedup (~8 B each), fine for CH; upgrade to chunked sort if a larger extract runs out of memory.
-    let mut ids: Vec<i64> = ways.iter().flat_map(|w| &w.0).copied().collect();
-    ids.extend(cover_ways.iter().flat_map(|w| &w.1));
+    let mut ids: Vec<i64> = ways.iter().flat_map(|w| &w.2).copied().collect();
+    ids.extend(cover_ways.iter().flat_map(|w| &w.2));
     ids.extend(member_refs.values().flatten());
-    ids.extend(loud_ways.iter().flat_map(|w| &w.0));
+    ids.extend(loud_ways.iter().flat_map(|w| &w.1));
     ids.sort_unstable();
     ids.dedup();
     ids.shrink_to_fit();
     let mut pos = vec![[f32::NAN; 2]; ids.len()];
 
     // Pass 3: node coordinates, peaks, viewpoints.
-    pass(&mut |e| {
-        let Elem::Node { id, lat, lon, tags } = e else {
-            return;
-        };
-        if let Ok(i) = ids.binary_search(&id) {
-            pos[i] = [lat as f32, lon as f32];
-        }
-        if tags.is_empty() || !inside(lat, lon) {
-            return;
-        }
-        let p = LatLon { lat, lon };
-        if tag(&tags, "natural") == Some("peak") {
-            let ele = tag(&tags, "ele").and_then(|v| v.parse::<f32>().ok());
-            extras
-                .peaks
-                .push((p, ele.filter(|v| v.is_finite()).unwrap_or(1.0)));
-        }
-        if tag(&tags, "tourism") == Some("viewpoint") {
-            extras.viewpoints.push(p);
-        }
-    })?;
+    let mut seen_node: HashSet<i64> = HashSet::new();
+    for (input, pass) in inputs.iter().zip(passes.iter_mut()) {
+        pass(&mut |e| {
+            let Elem::Node { id, lat, lon, tags } = e else {
+                return;
+            };
+            if let Ok(i) = ids.binary_search(&id) {
+                pos[i] = [lat as f32, lon as f32];
+            }
+            if tags.is_empty() || !input.inside(lat, lon) {
+                return;
+            }
+            let peak = tag(&tags, "natural") == Some("peak");
+            let view = tag(&tags, "tourism") == Some("viewpoint");
+            if !(peak || view) || !seen_node.insert(id) {
+                return;
+            }
+            let p = LatLon { lat, lon };
+            if peak {
+                let ele = tag(&tags, "ele").and_then(|v| v.parse::<f32>().ok());
+                extras
+                    .peaks
+                    .push((p, ele.filter(|v| v.is_finite()).unwrap_or(1.0)));
+            }
+            if view {
+                extras.viewpoints.push(p);
+            }
+        })?;
+    }
 
     let resolve = |id: i64| ids.binary_search(&id).ok().filter(|&i| !pos[i][0].is_nan());
 
-    for (refs, wt) in loud_ways {
+    for (k, refs, wt) in loud_ways {
         let line: Vec<LatLon> = refs
             .iter()
             .filter_map(|&id| resolve(id))
@@ -426,14 +535,14 @@ fn run(
                 lon: pos[i][1] as f64,
             })
             .collect();
-        if line.len() >= 2 && line.iter().any(|p| inside(p.lat, p.lon)) {
+        if line.len() >= 2 && line.iter().any(|p| inputs[k].inside(p.lat, p.lon)) {
             extras.loud_roads.push((line, wt));
         }
     }
 
-    // Resolve walkable ways to node-table indices and apply the bbox.
-    let mut kept: Vec<(Vec<u32>, EdgeAttrs)> = Vec::new();
-    for (refs, attrs) in ways {
+    // Resolve walkable ways to node-table indices and apply each input's area.
+    let mut kept: Vec<(Vec<u32>, EdgeAttrs, bool)> = Vec::new();
+    for (k, id, refs, attrs) in ways {
         let mut v: Vec<u32> = refs
             .iter()
             .filter_map(|&id| resolve(id))
@@ -442,26 +551,26 @@ fn run(
         v.dedup();
         let touches = v.iter().any(|&i| {
             let [lat, lon] = pos[i as usize];
-            inside(lat as f64, lon as f64)
+            inputs[k].inside(lat as f64, lon as f64)
         });
         if v.len() < 2 || !touches {
             stats.ways_skipped += 1;
             continue;
         }
-        kept.push((v, attrs));
+        kept.push((v, attrs, hiking_ids.binary_search(&id).is_ok()));
     }
     stats.ways_used = kept.len() as u64;
 
     // A node is a split point when it is used twice: shared, or repeated in one way.
     let mut uses = vec![0u8; ids.len()];
-    for (v, _) in &kept {
+    for (v, _, _) in &kept {
         for &i in v {
             uses[i as usize] = uses[i as usize].saturating_add(1);
         }
     }
     let mut w = GraphWriter::new(osm_date);
     let mut gid = vec![u32::MAX; ids.len()];
-    for (v, attrs) in &kept {
+    for (v, attrs, hiking) in &kept {
         let mut start = 0;
         for k in 1..v.len() {
             if k == v.len() - 1 || uses[v[k] as usize] >= 2 {
@@ -469,6 +578,7 @@ fn run(
                 start = k;
             }
         }
+        extras.in_hiking.resize(w.edge_count(), *hiking);
     }
     stats.nodes = w.node_count() as u64;
     stats.edges = w.edge_count() as u64;
@@ -483,14 +593,14 @@ fn run(
             .collect::<Option<Vec<_>>>()
             .map(LineString::from)
     };
-    let mut polygons: Vec<(Cover, Polygon<f64>)> = Vec::new();
-    for (c, refs) in &cover_ways {
+    let mut polygons: Vec<(usize, Cover, Polygon<f64>)> = Vec::new();
+    for (k, c, refs) in &cover_ways {
         match ring(refs) {
-            Some(r) => polygons.push((*c, Polygon::new(r, vec![]))),
+            Some(r) => polygons.push((*k, *c, Polygon::new(r, vec![]))),
             None => stats.rings_failed += 1,
         }
     }
-    for (c, members) in relations {
+    for (k, c, members) in relations {
         let (mut outer, mut inner) = (Vec::new(), Vec::new());
         for (id, is_inner) in members {
             if let Some(r) = member_refs.get(&id) {
@@ -515,19 +625,12 @@ fn run(
                 None => stats.rings_failed += 1,
             }
         }
-        polygons.extend(polys.into_iter().map(|p| (c, p)));
+        polygons.extend(polys.into_iter().map(|p| (k, c, p)));
     }
-    let overlaps = |p: &Polygon<f64>| {
-        bbox.is_none_or(|b| {
-            p.bounding_rect().is_some_and(|r| {
-                r.min().x <= b.max_lon
-                    && r.max().x >= b.min_lon
-                    && r.min().y <= b.max_lat
-                    && r.max().y >= b.min_lat
-            })
-        })
-    };
-    for (c, p) in polygons.into_iter().filter(|(_, p)| overlaps(p)) {
+    for (_, c, p) in polygons
+        .into_iter()
+        .filter(|(k, _, p)| inputs[*k].overlaps(p))
+    {
         match c {
             Cover::Forest => extras.forest.push(p),
             Cover::Residential => extras.residential.push(p),

@@ -36,7 +36,7 @@ check:
 smoke:
     scripts/smoke.sh
 
-# Build data/<region>/graph.bin from data/raw (`just import ch --force` to replace an existing graph; default demo).
+# Build cells and $DATA_DIR/<region>/{town,roads}.bin,meta.json from data/raw (`just import ch --force` to rebuild; default demo).
 import REGION="demo" *ARGS:
     cargo run --release --bin trail-calc-import -- --region {{REGION}} {{ARGS}}
 
@@ -80,8 +80,10 @@ data REGION="demo":
       *) echo "unknown region '$region' (demo|ch|de)" >&2; exit 1 ;;
     esac
     raw=data/raw
+    mkdir -p "$raw"
     # Download to .part first so an interrupted fetch is not mistaken for a finished one.
     fetch() { [ -f "$2" ] || { curl -fL --retry 3 -o "$2.part" "$1" && mv "$2.part" "$2"; }; }
+    fetch https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_0_countries.geojson "$raw/ne_10m_admin_0_countries.geojson"
     if [ "$region" = de ]; then
       fetch https://download.geofabrik.de/europe/germany-latest.osm.pbf "$raw/germany-latest.osm.pbf"
       # GLO-30 1° tiles N47–N55 × E005–E015 (ADR 0022). Sea-only tiles do not exist (S3 answers

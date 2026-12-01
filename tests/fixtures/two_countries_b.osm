@@ -1,0 +1,44 @@
+<?xml version="1.0"?>
+<osm version="0.6">
+  <node id="5" lat="47.3" lon="9.097"/>
+  <node id="105" lat="47.302" lon="9.097"/>
+  <node id="6" lat="47.3" lon="9.101"/>
+  <node id="106" lat="47.302" lon="9.101"/>
+  <node id="7" lat="47.3" lon="9.105"/>
+  <node id="107" lat="47.302" lon="9.105"/>
+  <node id="8" lat="47.3" lon="9.109"/>
+  <node id="108" lat="47.302" lon="9.109"/>
+  <node id="9" lat="47.3" lon="9.113"/>
+  <node id="109" lat="47.302" lon="9.113"/>
+  <node id="10" lat="47.3" lon="9.117"/>
+  <node id="110" lat="47.302" lon="9.117"/>
+  <node id="11" lat="47.3" lon="9.121"/>
+  <node id="111" lat="47.302" lon="9.121"/>
+  <node id="601" lat="47.3" lon="9.4"/>
+  <node id="602" lat="47.3" lon="9.41"/>
+  <node id="603" lat="47.3" lon="9.42"/>
+  <node id="604" lat="47.3" lon="9.43"/>
+  <node id="702" lat="47.301" lon="9.11"><tag k="natural" v="peak"/><tag k="ele" v="900"/></node>
+  <way id="1004"><nd ref="5"/><nd ref="6"/><tag k="highway" v="path"/></way>
+  <way id="2004"><nd ref="105"/><nd ref="106"/><tag k="highway" v="track"/></way>
+  <way id="3004"><nd ref="5"/><nd ref="105"/><tag k="highway" v="path"/></way>
+  <way id="1005"><nd ref="6"/><nd ref="7"/><tag k="highway" v="path"/></way>
+  <way id="2005"><nd ref="106"/><nd ref="107"/><tag k="highway" v="track"/></way>
+  <way id="3005"><nd ref="6"/><nd ref="106"/><tag k="highway" v="path"/></way>
+  <way id="1006"><nd ref="7"/><nd ref="8"/><tag k="highway" v="path"/></way>
+  <way id="2006"><nd ref="107"/><nd ref="108"/><tag k="highway" v="track"/></way>
+  <way id="3006"><nd ref="7"/><nd ref="107"/><tag k="highway" v="path"/></way>
+  <way id="1007"><nd ref="8"/><nd ref="9"/><tag k="highway" v="path"/></way>
+  <way id="2007"><nd ref="108"/><nd ref="109"/><tag k="highway" v="track"/></way>
+  <way id="3007"><nd ref="8"/><nd ref="108"/><tag k="highway" v="path"/></way>
+  <way id="1008"><nd ref="9"/><nd ref="10"/><tag k="highway" v="path"/></way>
+  <way id="2008"><nd ref="109"/><nd ref="110"/><tag k="highway" v="track"/></way>
+  <way id="3008"><nd ref="9"/><nd ref="109"/><tag k="highway" v="path"/></way>
+  <way id="1009"><nd ref="10"/><nd ref="11"/><tag k="highway" v="path"/></way>
+  <way id="2009"><nd ref="110"/><nd ref="111"/><tag k="highway" v="track"/></way>
+  <way id="3009"><nd ref="10"/><nd ref="110"/><tag k="highway" v="path"/></way>
+  <way id="3010"><nd ref="11"/><nd ref="111"/><tag k="highway" v="path"/></way>
+  <way id="6010"><nd ref="601"/><nd ref="602"/><tag k="highway" v="path"/></way>
+  <way id="6011"><nd ref="602"/><nd ref="603"/><tag k="highway" v="path"/></way>
+  <way id="6012"><nd ref="603"/><nd ref="604"/><tag k="highway" v="path"/></way>
+</osm>
