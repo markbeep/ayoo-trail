@@ -31,7 +31,7 @@ drag one point to adjust it, export the GPX.
 - Live (real-time) public transport. The Travel time layer (ADR 0002) uses a
   static Saturday timetable and never affects routing.
 - Mobile app, PWA/offline support, turn-by-turn navigation (D23).
-- Coverage outside Switzerland, including cross-border loops.
+- Cross-border loops. (Coverage outside Switzerland is now per-country shards, ADR 0021.)
 - Viewshed, POIs, webcams, photos, elevation-profile matching
   in the first usable version.
 

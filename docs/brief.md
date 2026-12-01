@@ -149,7 +149,7 @@ Answered questions are recorded as ADRs in `docs/adr/` (D1–D116 in `docs/decis
 | Q | Question | State |
 |---|---|---|
 | Q5 | Hosting and monthly cost ceiling for tiles + route computation | answered in part — personal, one image; no cost cap stated |
-| Q10 | Licensing: OSM/ODbL, swisstopo, SLF, webcams/photos | answered in part — swisstopo OGD free incl. commercial with attribution, SLF CC BY 4.0, GTFS free with registration; Windy webcam caching terms and SchweizMobil (ASTRA) attribution still to confirm |
+| Q10 | Licensing: OSM/ODbL, swisstopo, SLF, webcams/photos | answered in part — swisstopo OGD free incl. commercial with attribution, SLF CC BY 4.0, GTFS free with registration; Windy webcam caching terms, SchweizMobil (ASTRA) attribution, Waymarked Trails tile terms, Photon public-instance fair use, and Copernicus GLO-30 attribution text still to confirm |
 | Q27 | Hikr.org reports on the map. No public API, so it means scraping (points or tracks) after checking hikr's terms and robots.txt | open — deferred by the owner, 2026-11-22 |
 | Q30 | Should edit mode end when another loop is selected or new loops are found? Today it stays on (ADR 0011) | open |
 | Q31 | On phones, should "Done" put the sheet back where it was before editing? Today it stays at peek (ADR 0011) | open |
