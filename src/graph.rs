@@ -223,7 +223,7 @@ pub struct Anchor {
     pub weight: f32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Bbox {
     pub min_lat: f64,
     pub min_lon: f64,

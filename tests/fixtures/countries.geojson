@@ -1,0 +1,37 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "ISO_A2_EH": "AA" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [8.6, 47.1],
+            [9.1, 47.1],
+            [9.1, 47.5],
+            [8.6, 47.5],
+            [8.6, 47.1]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "ISO_A2_EH": "BB" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [9.1, 47.1],
+            [9.6, 47.1],
+            [9.6, 47.5],
+            [9.1, 47.5],
+            [9.1, 47.1]
+          ]
+        ]
+      }
+    }
+  ]
+}

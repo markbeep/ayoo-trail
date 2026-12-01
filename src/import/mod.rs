@@ -3,11 +3,14 @@
 
 pub mod alti3d;
 pub mod ch1903;
+pub mod countries;
 pub mod dem;
 pub mod glo30;
 pub mod landcover;
 pub mod official;
 pub mod osm;
+
+use std::path::Path;
 
 use rstar::{PointDistance, RTreeObject, AABB};
 
@@ -35,20 +38,56 @@ pub struct Region {
     pub crs: Crs,
     /// Swiss inputs (swisstopo trails and TLM) apply; otherwise OSM hiking relations (ADR 0022).
     pub swiss: bool,
+    /// ISO 3166-1 alpha-2 country codes (`ISO_A2_EH`) covered by this region.
+    pub labels: &'static [&'static str],
+    /// Default raw OSM extract filename under `$DATA_DIR/raw/`.
+    pub osm: &'static str,
 }
 
 /// "demo" → Wattwil–Ziegelbrücke (D34); "ch" → all of Switzerland; "de" → Germany.
 pub fn region(name: &str) -> Option<Region> {
-    let (name, min_lat, max_lat, min_lon, max_lon, crs, swiss) = match name {
-        "demo" => ("demo", 47.10, 47.34, 8.95, 9.22, Crs::Lv95, true),
-        "ch" => ("ch", 45.8, 47.9, 5.9, 10.6, Crs::Lv95, true),
-        "de" => ("de", 47.2, 55.1, 5.8, 15.1, Crs::Utm32, false),
+    let (name, min_lat, max_lat, min_lon, max_lon, crs, swiss, labels, osm) = match name {
+        "demo" => (
+            "demo",
+            47.10,
+            47.34,
+            8.95,
+            9.22,
+            Crs::Lv95,
+            true,
+            &["CH"][..],
+            "switzerland-latest.osm.pbf",
+        ),
+        "ch" => (
+            "ch",
+            45.8,
+            47.9,
+            5.9,
+            10.6,
+            Crs::Lv95,
+            true,
+            &["CH", "LI"][..],
+            "switzerland-latest.osm.pbf",
+        ),
+        "de" => (
+            "de",
+            47.2,
+            55.1,
+            5.8,
+            15.1,
+            Crs::Utm32,
+            false,
+            &["DE"][..],
+            "germany-latest.osm.pbf",
+        ),
         _ => return None,
     };
     Some(Region {
         name,
         crs,
         swiss,
+        labels,
+        osm,
         bbox: Bbox {
             min_lat,
             min_lon,
@@ -56,6 +95,82 @@ pub fn region(name: &str) -> Option<Region> {
             max_lon,
         },
     })
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CountryMeta {
+    pub code: String,
+    pub bbox: Bbox,
+    pub osm_date: i64,
+    pub labels: Vec<String>,
+    /// Rings as `[lon, lat]`, outer ring first then holes.
+    pub polygons: Vec<Vec<Vec<[f64; 2]>>>,
+}
+
+impl CountryMeta {
+    pub fn to_multi_polygon(&self) -> geo::MultiPolygon<f64> {
+        let ring = |r: &Vec<[f64; 2]>| {
+            geo::LineString::from(r.iter().map(|&[x, y]| (x, y)).collect::<Vec<_>>())
+        };
+        geo::MultiPolygon(
+            self.polygons
+                .iter()
+                .filter_map(|rings| {
+                    let (outer, holes) = rings.split_first()?;
+                    Some(geo::Polygon::new(
+                        ring(outer),
+                        holes.iter().map(ring).collect(),
+                    ))
+                })
+                .collect(),
+        )
+    }
+
+    /// Rings of `mp` as `[lon, lat]`, outer ring first then holes.
+    pub fn rings_of(mp: &geo::MultiPolygon<f64>) -> Vec<Vec<Vec<[f64; 2]>>> {
+        let ring = |r: &geo::LineString<f64>| r.coords().map(|c| [c.x, c.y]).collect();
+        mp.0.iter()
+            .map(|p| {
+                std::iter::once(ring(p.exterior()))
+                    .chain(p.interiors().iter().map(ring))
+                    .collect()
+            })
+            .collect()
+    }
+}
+
+/// Every `$DATA_DIR/*/meta.json`, sorted by `code`. A missing `data` dir gives an empty list.
+pub fn read_meta(data: &Path) -> std::io::Result<Vec<CountryMeta>> {
+    let dir = match std::fs::read_dir(data) {
+        Ok(d) => d,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut out = Vec::new();
+    for entry in dir {
+        let path = entry?.path().join("meta.json");
+        let bytes = match std::fs::read(&path) {
+            Ok(b) => b,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) =>
+            {
+                continue
+            }
+            Err(e) => return Err(e),
+        };
+        let meta: CountryMeta = serde_json::from_slice(&bytes).map_err(|e| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("{}: {e}", path.display()),
+            )
+        })?;
+        out.push(meta);
+    }
+    out.sort_by(|a, b| a.code.cmp(&b.code));
+    Ok(out)
 }
 
 /// An LV95 line segment tagged with the index of the line or polygon it belongs to.
@@ -126,5 +241,47 @@ mod tests {
             assert_eq!(r.crs, Crs::Lv95);
             assert!(r.swiss);
         }
+    }
+
+    #[test]
+    fn ch_region_covers_li() {
+        let r = region("ch").unwrap();
+        assert_eq!(r.labels, &["CH", "LI"]);
+        assert_eq!(region("de").unwrap().labels, &["DE"]);
+        assert_eq!(region("demo").unwrap().labels, &["CH"]);
+    }
+
+    #[test]
+    fn country_meta_round_trips_polygons() {
+        use geo::Contains;
+
+        let dir = tempfile::tempdir().unwrap();
+        let cc_dir = dir.path().join("aa");
+        std::fs::create_dir_all(&cc_dir).unwrap();
+        let meta = CountryMeta {
+            code: "aa".to_string(),
+            bbox: Bbox {
+                min_lat: 47.1,
+                min_lon: 8.6,
+                max_lat: 47.5,
+                max_lon: 9.1,
+            },
+            osm_date: 1_700_000_000,
+            labels: vec!["AA".to_string()],
+            polygons: vec![vec![vec![
+                [8.6, 47.1],
+                [9.1, 47.1],
+                [9.1, 47.5],
+                [8.6, 47.5],
+                [8.6, 47.1],
+            ]]],
+        };
+        std::fs::write(cc_dir.join("meta.json"), serde_json::to_vec(&meta).unwrap()).unwrap();
+
+        let metas = read_meta(dir.path()).unwrap();
+        assert_eq!(metas, vec![meta.clone()]);
+        let mp = metas[0].to_multi_polygon();
+        assert!(mp.contains(&geo::Point::new(8.8, 47.3)));
+        assert!(!mp.contains(&geo::Point::new(9.3, 47.3)));
     }
 }
