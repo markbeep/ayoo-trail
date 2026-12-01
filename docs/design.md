@@ -349,7 +349,8 @@ legitimately produce an out-and-back. It requires 2–20 waypoints and snaps
 within 150 m, else `422`. `keep` (ADR 0030) holds one entry per leg, the leg's
 `[lon, lat]` polyline to reproduce or `null` to route it (else `422` "keep must have one
 entry per leg"; over 50 000 points `422` "keep too large"). A kept leg is routed only over
-edges whose every vertex is on its polyline, and normally when those don't connect it.
+edges whose every segment is a segment of its polyline, and is routed normally when those
+edges don't connect its ends.
 
 No response cache (D39). Generation is deterministic for one graph, so a share
 link (D91) reproduces the loop until the graph is rebuilt.

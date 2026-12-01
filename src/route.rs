@@ -137,16 +137,20 @@ pub fn route_within_cancellable(
     astar(g, p, start, end, &none, Some(allowed), cancel)
 }
 
-/// Per leg, the edges whose every vertex is on that leg's [lon, lat] polyline, compared at the
-/// 1e-6 rounding `route_json` emits. One pass over all edges.
+/// Per leg, the edges whose every segment (consecutive vertex pair, either order) is a segment
+/// of that leg's [lon, lat] polyline, compared at the 1e-6 rounding `route_json` emits. One pass
+/// over all edges.
 pub fn leg_corridors(g: &Graph, legs: &[Option<&[[f64; 2]]>]) -> Vec<Option<Visited>> {
+    type Key = (i64, i64);
     let k = |lon: f64, lat: f64| ((lon * 1e6).round() as i64, (lat * 1e6).round() as i64);
-    // Vertex key -> bitmask of the legs through it.
-    let mut on: HashMap<(i64, i64), u128> = HashMap::new();
+    let seg = |a: Key, b: Key| if a <= b { (a, b) } else { (b, a) };
+    // Segment -> bitmask of the legs through it.
+    let mut on: HashMap<(Key, Key), u128> = HashMap::new();
     for (i, line) in legs.iter().enumerate() {
         assert!(i < 128, "at most 128 legs");
-        for &[lon, lat] in line.iter().flat_map(|l| l.iter()) {
-            *on.entry(k(lon, lat)).or_default() |= 1 << i;
+        for w in line.iter().flat_map(|l| l.windows(2)) {
+            *on.entry(seg(k(w[0][0], w[0][1]), k(w[1][0], w[1][1])))
+                .or_default() |= 1 << i;
         }
     }
     let mut out: Vec<Option<Visited>> = legs
@@ -154,9 +158,13 @@ pub fn leg_corridors(g: &Graph, legs: &[Option<&[[f64; 2]]>]) -> Vec<Option<Visi
         .map(|l| l.map(|_| Visited::new(g.edge_count())))
         .collect();
     for e in 0..g.edge_count() as u32 {
-        let mut mask = u128::MAX;
-        for (lat, lon, _) in g.edge_geometry(e) {
-            mask &= on.get(&k(lon, lat)).copied().unwrap_or(0);
+        let pts: Vec<Key> = g
+            .edge_geometry(e)
+            .map(|(lat, lon, _)| k(lon, lat))
+            .collect();
+        let mut mask = if pts.len() < 2 { 0 } else { u128::MAX };
+        for w in pts.windows(2) {
+            mask &= on.get(&seg(w[0], w[1])).copied().unwrap_or(0);
             if mask == 0 {
                 break;
             }
@@ -837,15 +845,17 @@ mod tests {
         );
     }
 
-    /// Ring A–P–X (long) and A–Q–X (short); returns the graph, snaps at A on A–P and at X on
-    /// P–X, and edges [ap, px, aq, qx].
-    fn ring() -> (Graph, Snap, Snap, [u32; 4]) {
+    /// Ring A–P–M–X (long) and A–Q–X (short), plus with `chord` a direct A–X edge; returns the
+    /// graph, snaps at A on A–P and at X on M–X, and edges [ap, pm, mx, aq, qx]. P–M is no snap
+    /// edge, so an empty corridor can't reach X over P.
+    fn ring(chord: bool) -> (Graph, Snap, Snap, [u32; 5]) {
         let mut w = GraphWriter::new(0);
         let pts = [
             (46.9, 7.4),
             (46.9, 7.402),
-            (46.902, 7.401),
+            (46.902, 7.4005),
             (46.8995, 7.401),
+            (46.902, 7.4015),
         ];
         let n: Vec<u32> = pts
             .iter()
@@ -875,7 +885,10 @@ mod tests {
                 &[(pa.0, pa.1, 500.0), (pb.0, pb.1, 500.0)],
             )
         };
-        let es = [edge(0, 2), edge(2, 1), edge(0, 3), edge(3, 1)];
+        let es = [edge(0, 2), edge(2, 4), edge(4, 1), edge(0, 3), edge(3, 1)];
+        if chord {
+            edge(0, 1);
+        }
         let g = Graph::from_bytes(w.finish()).unwrap();
         let snap = |edge, t, (lat, lon): (f64, f64)| Snap {
             edge,
@@ -883,7 +896,7 @@ mod tests {
             pos: LatLon { lat, lon },
             dist_m: 0.0,
         };
-        let (a, x) = (snap(es[0], 0.0, pts[0]), snap(es[1], 1.0, pts[1]));
+        let (a, x) = (snap(es[0], 0.0, pts[0]), snap(es[2], 1.0, pts[1]));
         (g, a, x, es)
     }
 
@@ -900,62 +913,85 @@ mod tests {
             .collect()
     }
 
+    fn within(g: &Graph, a: Snap, x: Snap, allowed: &Visited) -> Option<Route> {
+        route_within_cancellable(
+            g,
+            &Profile::default(),
+            a,
+            x,
+            allowed,
+            &AtomicBool::new(false),
+        )
+        .unwrap()
+    }
+
+    fn set(g: &Graph, es: &[u32]) -> Visited {
+        let mut v = Visited::new(g.edge_count());
+        for &e in es {
+            v.insert(e);
+        }
+        v
+    }
+
+    fn members(g: &Graph, v: &Visited) -> Vec<u32> {
+        (0..g.edge_count() as u32)
+            .filter(|&e| v.contains(e))
+            .collect()
+    }
+
     #[test]
     fn route_within_follows_corridor() {
-        let (g, a, x, [ap, px, aq, qx]) = ring();
-        let p = Profile::default();
+        let (g, a, x, [ap, pm, mx, aq, qx]) = ring(false);
         let none = Visited::new(g.edge_count());
-        let plain = route(&g, &p, a, x, &none).unwrap();
+        let plain = route(&g, &Profile::default(), a, x, &none).unwrap();
         assert_eq!(edges(&plain), [aq, qx], "the short side is cheapest");
-        let mut allowed = Visited::new(g.edge_count());
-        allowed.insert(ap);
-        allowed.insert(px);
-        let r = route_within_cancellable(&g, &p, a, x, &allowed, &AtomicBool::new(false))
-            .unwrap()
-            .unwrap();
-        assert_eq!(edges(&r), [ap, px]);
+        assert!(
+            within(&g, a, x, &none).is_none(),
+            "snap edges alone don't connect"
+        );
+        let r = within(&g, a, x, &set(&g, &[ap, pm, mx])).unwrap();
+        assert_eq!(edges(&r), [ap, pm, mx]);
     }
 
     #[test]
     fn kept_leg_ignores_other_legs_edges() {
-        let (g, a, x, [ap, px, aq, qx]) = ring();
-        let p = Profile::default();
+        let (g, a, x, [ap, pm, mx, aq, qx]) = ring(false);
         let none = Visited::new(g.edge_count());
         // A loop A→X over P, back X→A over Q: the legs share A and X.
-        let mut over_p = Visited::new(g.edge_count());
-        over_p.insert(ap);
-        let there = route_within_cancellable(&g, &p, a, x, &over_p, &AtomicBool::new(false))
-            .unwrap()
-            .unwrap();
-        let back = route(&g, &p, x, a, &none).unwrap();
-        let (l0, l1) = (polyline(&g, &there), polyline(&g, &back));
+        let there = within(&g, a, x, &set(&g, &[pm])).unwrap();
+        let back = route(&g, &Profile::default(), x, a, &none).unwrap();
         assert_eq!(edges(&back), [qx, aq]);
+        let (l0, l1) = (polyline(&g, &there), polyline(&g, &back));
         let c = leg_corridors(&g, &[Some(&l0), Some(&l1)]);
-        let r = route_within_cancellable(
-            &g,
-            &p,
-            a,
-            x,
-            c[0].as_ref().unwrap(),
-            &AtomicBool::new(false),
-        )
-        .unwrap()
-        .unwrap();
-        assert_eq!(edges(&r), [ap, px]);
+        let c0 = c[0].as_ref().unwrap();
+        assert_eq!(members(&g, c0), [ap, pm, mx]);
+        assert_eq!(edges(&within(&g, a, x, c0).unwrap()), [ap, pm, mx]);
     }
 
     #[test]
     fn leg_corridors_matches_route_geometry() {
-        let (g, a, x, [_, _, aq, qx]) = ring();
+        let (g, a, x, [_, _, _, aq, qx]) = ring(false);
         let r = route(&g, &Profile::default(), a, x, &Visited::new(g.edge_count())).unwrap();
         assert_eq!(edges(&r), [aq, qx]);
         let line = polyline(&g, &r);
         let c = leg_corridors(&g, &[None, Some(&line)]);
         assert!(c[0].is_none());
-        let c1 = c[1].as_ref().unwrap();
-        let got: Vec<u32> = (0..g.edge_count() as u32)
-            .filter(|&e| c1.contains(e))
-            .collect();
-        assert_eq!(got, [aq, qx]);
+        assert_eq!(members(&g, c[1].as_ref().unwrap()), [aq, qx]);
+    }
+
+    #[test]
+    fn corridor_excludes_chord_between_its_vertices() {
+        let (g, a, x, [ap, pm, mx, _, _]) = ring(true);
+        let none = Visited::new(g.edge_count());
+        let ax = g.edge_count() as u32 - 1;
+        let plain = route(&g, &Profile::default(), a, x, &none).unwrap();
+        assert_eq!(edges(&plain), [ax], "the chord is cheapest");
+        // The kept leg A–P–M–X passes both ends of the chord A–X.
+        let kept = within(&g, a, x, &set(&g, &[pm])).unwrap();
+        let line = polyline(&g, &kept);
+        let c = leg_corridors(&g, &[Some(&line)]);
+        let c0 = c[0].as_ref().unwrap();
+        assert_eq!(members(&g, c0), [ap, pm, mx]);
+        assert_eq!(edges(&within(&g, a, x, c0).unwrap()), [ap, pm, mx]);
     }
 }

@@ -274,12 +274,14 @@ async fn route_without_graph_is_503() {
     assert_eq!(err(&v), "no graph loaded");
 }
 
-/// A–B–(bent shortcut | detour over D)–C–E along `LAT`: the shortcut is cheaper.
+/// A–B–F–(bent shortcut | detour over D)–C–E along `LAT`: the shortcut is cheaper. Only the
+/// A–B and B–F edges touch B, so a waypoint at B is a vertex of any route through it.
 fn detour_graph() -> GraphWriter {
     let mut w = GraphWriter::new(1_700_000_000);
     let pts = [
         (LAT, 7.4),
         (LAT, 7.401),
+        (LAT, 7.4012),
         (46.901, 7.4015),
         (LAT, 7.402),
         (LAT, 7.403),
@@ -297,10 +299,11 @@ fn detour_graph() -> GraphWriter {
         w.add_edge(n[a], n[b], attrs(len, 1), &line);
     };
     edge(0, 1, &[], 76.0);
-    edge(1, 3, &[(46.8999, 7.4015)], 78.0);
-    edge(1, 2, &[], 117.0);
-    edge(2, 3, &[], 117.0);
-    edge(3, 4, &[], 76.0);
+    edge(1, 2, &[], 15.0);
+    edge(2, 4, &[(46.8999, 7.4016)], 63.0);
+    edge(2, 3, &[], 113.0);
+    edge(3, 4, &[], 117.0);
+    edge(4, 5, &[], 76.0);
     w
 }
 
@@ -317,35 +320,40 @@ fn coords(v: &Value) -> Vec<Value> {
 
 #[tokio::test]
 async fn keep_reuses_given_leg() {
-    let (w1, d, w2) = ((LAT, 7.4008), (46.901, 7.4015), (LAT, 7.4025));
+    let (w0, w1, b, w3) = ((LAT, 7.4002), (LAT, 7.4005), (LAT, 7.401), (LAT, 7.4025));
+    // The "old" route: its last leg B→W3 takes the detour over D.
     let (s, old) = post(
         Some(detour_graph()),
-        json!({"waypoints": pts(&[w1, d, w2])}),
+        json!({"waypoints": pts(&[w0, w1, b, (46.901, 7.4015), w3])}),
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{old}");
+    let at_b = |c: &[Value]| c.iter().position(|c| c[0] == json!(7.401)).unwrap();
     let old = coords(&old);
-    let kept: Vec<_> = old.iter().map(|c| json!([c[0], c[1]])).collect();
-    let moved = pts(&[(LAT, 7.4003), w1, w2]);
-    // Past W1: legs 0 and 1 merge on the A–B edge, so W1 itself is not a vertex.
-    let old = old[1..].to_vec();
-    let tail = |v: &Value| coords(v).split_off(coords(v).len() - old.len());
+    let leg2 = old[at_b(&old)..].to_vec();
+    let kept: Vec<_> = leg2.iter().map(|c| json!([c[0], c[1]])).collect();
+    // Only the middle via W1 moves; leg 2 (B→W3) is untouched.
+    let moved = pts(&[w0, (LAT, 7.4007), b, w3]);
+    let tail = |v: &Value| {
+        let c = coords(v);
+        c[at_b(&c)..].to_vec()
+    };
 
     let (s, plain) = post(
         Some(detour_graph()),
-        json!({"waypoints": moved, "keep": [null, null]}),
+        json!({"waypoints": moved, "keep": [null, null, null]}),
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{plain}");
-    assert_ne!(tail(&plain), old, "without keep the shortcut wins");
+    assert_ne!(tail(&plain), leg2, "without keep the shortcut wins");
 
     let (s, v) = post(
         Some(detour_graph()),
-        json!({"waypoints": moved, "keep": [null, kept]}),
+        json!({"waypoints": moved, "keep": [null, null, kept]}),
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(tail(&v), old);
+    assert_eq!(tail(&v), leg2);
 }
 
 #[tokio::test]

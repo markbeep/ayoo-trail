@@ -13,8 +13,7 @@ Date: 2026-12-01. Source: owner. Refines D101/ADR 0011.
 - `keep` is one entry per leg: the leg's `[lon, lat]` polyline as the server last returned it,
   or `null` to route it. Omitted or empty routes every leg. At most 50 000 points in all.
 - The server reproduces a kept leg by A* restricted to its corridor: the edges whose every
-  vertex is on that polyline at the 1e-6 rounding of the response, plus the start and end snap
-  edges. When the corridor does not connect the snaps (the graph changed, or the polyline is
-  off the graph), that leg is routed normally.
-- An edge whose vertices all lie on the polyline but that the leg did not traverse (a chord
-  between two of its vertices) is in the corridor too, so it can shortcut the kept leg.
+  segment (consecutive vertex pair, either order) is a consecutive pair on that polyline at the
+  1e-6 rounding of the response, plus the start and end snap edges. An edge joining two of the
+  leg's vertices that the leg did not traverse is not in it. When the corridor does not connect
+  the snaps (the graph changed, or the polyline is off the graph), that leg is routed normally.
