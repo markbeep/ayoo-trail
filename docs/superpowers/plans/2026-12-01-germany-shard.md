@@ -20,17 +20,35 @@
 - Elevation outside CH: Copernicus GLO-30, `DEM_GLO30 = 3` in the graph's dem_source.
 - Toggle copy: "Mapped ways" / "All OSM". Keep the stored `TlmMode` values `"swisstopo" | "osm"` and the `v=0` URL param so old share links and localStorage still work.
 - Search: Photon `https://photon.komoot.io/api/` from the browser, replacing swisstopo SearchServer.
-- An existing `$DATA_DIR/graph.bin` with no shard subdirectories still loads (as shard `"default"`).
+- No support for a `graph.bin` directly in `$DATA_DIR`: shards live only in `$DATA_DIR/<name>/`. The owner updates the deploy files.
+- Swiss output stays the same: a CH import gives a byte-identical `graph.bin`, and the Task 0 baseline requests give identical responses. If a change can't keep that without real extra complexity, stop and report the difference instead of accepting it silently.
 
 ## Review Focus
 
 1. **A start in the CH/DE border band (e.g. Basel, Konstanz)**: both extracts contain ways there, and the user expects the shard with the nearer way. Pinned by `pick_prefers_nearest_snap` (Task 6).
 2. **A loop whose stops straddle the border**: expected a clear 422, not a panic or a route over a missing graph. Pinned by `cross_shard_stop_is_422` (Task 6).
 3. **GLO-30 tiles above 50°N are 2400 px wide, not 3600 px** (half of Germany): expected correct heights there. Pinned by `glo30_reads_narrow_northern_tile` (Task 3).
-4. **Old `AYVIEW01` view/heat files from the current CH deploy**: expected to load as LV95 without a rebuild. Pinned by `reads_v1_grid_as_lv95` (Task 2).
+4. **Swiss routes drifting through the refactor** (LV95 → `Crs`, the `ElevationSource` change, shard picking): expected identical CH graphs and loops. Pinned by the Task 0 baseline, compared in Tasks 2, 5, 6 and 8.
 5. **A heat or view tile that straddles the border**: expected both countries' cells in one PNG, not whichever shard came first. Pinned by `tile_merges_shards` (Task 6).
 
 ---
+
+### Task 0: Swiss baseline
+
+**Files:**
+- Create: `scripts/ch-baseline.sh` (records and compares), `data/baseline/` (git-ignored output, not committed)
+
+**Interfaces:**
+- Produces: `scripts/ch-baseline.sh record|compare`. `record` writes the server's responses for fixed requests to `data/baseline/*.json`, plus a copy of a freshly built demo `graph.bin`. `compare` reruns them and diffs; it exits 0 only if everything is identical. It takes the graph dir as `$1` after the verb (default `data`, later `data/ch`).
+
+- [ ] **Step 1: Write the script.** It starts `trail-calc-server` on a spare port with `DATA_DIR` pointing at the graph dir, waits for `/api/health`, and sends these requests:
+  - `POST /api/generate`: 15 km loops at Wattwil (47.2995, 9.0868), Bichelsee (47.4549, 8.9188), Geneva (46.2044, 6.1432) and Zürich HB (47.3779, 8.5403). Each is sent with the default profile and again with `tlm_only: false`.
+  - One A→B request from Wattwil to Ebnat-Kappel (47.2620, 9.1240).
+  - `GET /api/tiles/view/10/536/359` and `/api/tiles/town/10/536/359`, saved as bytes.
+
+  It also builds the demo graph with `trail-calc-import --region demo --out data/baseline/demo-graph.bin --force`.
+- [ ] **Step 2:** Run `scripts/ch-baseline.sh record data` on the current code (before Task 1), then `scripts/ch-baseline.sh compare data`. Expected: exit 0, so generation is deterministic. If it isn't, make `compare` ignore only the fields that legitimately vary (e.g. timings) and note which ones in the script.
+- [ ] **Step 3:** `jj commit -m "test: Swiss baseline for the Germany work"` (script and the `.gitignore` line only).
 
 ### Task 1: `Crs` with LV95 and UTM 32N
 
@@ -74,19 +92,19 @@
 **Interfaces:**
 - Consumes: `Crs` (Task 1).
 - Produces:
-  - `ViewGrid { pub crs: Crs, pub e0, pub n0, … }`, written as `AYVIEW02` with one `crs` byte after the magic (pad to keep the existing alignment). `open` still reads `AYVIEW01` as `Crs::Lv95`.
+  - `ViewGrid { pub crs: Crs, pub e0, pub n0, … }`, written as `AYVIEW02` with one `crs` byte after the magic (pad to keep the existing alignment).
   - `heat::town_grid(towns, bbox: [f64; 4], crs: Crs) -> ViewGrid` and `heat::road_grid(roads, bbox, crs)`.
   - `ElevationSource::sample(&self, lat: f64, lon: f64) -> Option<f32>` becomes the required method. Alti3D and ASC keep `sample_lv95` as inherent methods and implement `sample` through `wgs84_to_lv95`.
   - `view::sample_dem(src: &dyn ElevationSource, crs: Crs, e0, n0, w, h) -> Vec<f32>` samples `src.sample(crs.inv(e, n))`.
   - `import::sample_xy(geom, spacing, crs: Crs) -> Vec<[f64; 2]>`, and `landcover::apply_landcover(w, extras, crs: Crs)` (also `collect_anchors` if it projects).
 
 - [ ] **Step 1: Write failing tests** in `src/view.rs`:
-  - `reads_v1_grid_as_lv95`: write the bytes of an `AYVIEW01` grid by hand, then `open` it and assert `crs == Crs::Lv95` and that `at` gives the same value as before.
   - `utm_grid_round_trips`: write a `Crs::Utm32` grid, reopen it, and assert `crs` plus `at_wgs84(48.0, 9.0)` hits the cell holding e=500000, n=5316300.
   - In `src/heat.rs`: `town_grid_in_utm32` is a square town polygon near 48°N 9°E with a `Crs::Utm32` bbox; the cell at its center is > 0.
 - [ ] **Step 2:** `cargo test view:: heat::` → FAIL.
 - [ ] **Step 3: Implement** the interfaces above. Callers in `src/bin/import.rs` and `src/bin/view.rs` pass `Crs::Lv95` for now (Task 5 makes it per region). Rename `sample_lv95` → `sample_xy` and update its callers.
-- [ ] **Step 4:** `just check` → all tests pass. `cargo test --test import_dem --test bichelsee` passes unchanged, so CH behavior is the same.
+- [ ] **Step 4:** `just check` → all tests pass. `scripts/ch-baseline.sh compare data` → exit 0. Grid files now start with `AYVIEW02`, so rebuild `data/view.bin`, `town.bin` and `roads.bin` with the new code first; the tile bytes must still match.
+  Old `AYVIEW01` files don't need to load: the owner rebuilds the data. Drop the v1 read path if it costs anything.
 - [ ] **Step 5:** `jj commit -m "refactor: grids and land cover carry their Crs (ADR 0021)"`
 
 ### Task 3: Copernicus GLO-30 elevation source
@@ -152,7 +170,7 @@
   - Pass `region.crs` to land cover and heat. Replace the LV95 clip and bbox code (`wgs84_to_lv95` at `src/bin/import.rs:137,164`) with `region.crs.fwd`. Rename the summary line "on swisstopo's map" → "mapped ways".
   - `bin/view.rs`: open `Glo30Tiles` for non-Swiss regions and use `region.crs` for the km-snapped grid.
   - `justfile`: add `de` to `data` (Geofabrik `europe/germany-latest.osm.pbf`; GLO-30 tiles N47–N54 × E005–E015 from the public `copernicus-dem-30m` S3 bucket via `curl https://copernicus-dem-30m.s3.amazonaws.com/<name>/<name>.tif`; DELFI GTFS into `raw/gtfs-de`). Point `import`, `view` and `transit` at the region.
-- [ ] **Step 4:** `just check` → PASS. `just import demo --force` writes `data/demo/graph.bin`, and its printed summary matches the previous demo summary apart from the renamed line.
+- [ ] **Step 4:** `just check` → PASS. `just import demo --force` writes `data/demo/graph.bin`, and `cmp data/demo/graph.bin data/baseline/demo-graph.bin` reports no difference (pass `--osm` with the same PBF so the mtime-based date matches).
 - [ ] **Step 5:** `jj commit -m "feat: de region and per-shard data dirs (ADR 0021, 0022)"`
 
 ### Task 6: Server shards
@@ -166,7 +184,7 @@
 - Consumes: `ViewGrid` with `crs` (Task 2), `Graph::snap` → `Snap { dist_m, .. }`.
 - Produces:
   - `pub struct Shard { pub name: String, pub graph: Arc<Graph>, pub view: Option<Arc<ViewGrid>>, pub town: Option<Arc<ViewGrid>>, pub roads: Option<Arc<ViewGrid>>, pub transit: Option<Arc<Transit>> }`
-  - `pub fn load_shards(data: &Path) -> io::Result<Vec<Shard>>`: one shard per subdirectory holding `graph.bin`, sorted by name; otherwise `data/graph.bin` as `"default"`. This takes over the per-shard prep now in `bin/server.rs` (`main_component`, `set_view`, `hot_edge`).
+  - `pub fn load_shards(data: &Path) -> io::Result<Vec<Shard>>`: one shard per subdirectory holding `graph.bin`, sorted by name. A `graph.bin` directly in `data` is ignored. This takes over the per-shard prep now in `bin/server.rs` (`main_component`, `set_view`, `hot_edge`).
   - `pub fn pick(shards: &[Shard], p: LatLon) -> Option<&Shard>`: the shard with the smallest `snap(p).dist_m`.
   - `ServerConfig { static_dir, shards: Arc<[Shard]>, windy_key }`
   - `/api/health` adds `"shards": [{ "name", "bbox", "view" }]`; `bbox` becomes the union of the shard bboxes, `null` when there are none.
@@ -185,7 +203,7 @@
   - Travel picks per origin; an origin whose shard has no transit gives an empty list. It answers 503 only when no shard has transit.
   - Tiles: render each shard's `tile_rgba` and take the first non-transparent pixel per position. 204 if every shard is empty, 404 if no shard has the layer.
   - Share preview picks by the loop's start.
-- [ ] **Step 4:** `just check` → PASS. Then `just dev` with `data/ch/` and `data/demo/`: a generate request at Wattwil still works.
+- [ ] **Step 4:** `just check` → PASS. Move the CH files into `data/ch/`, then `scripts/ch-baseline.sh compare data` → exit 0 (one shard). Add `data/demo/` as a second shard and compare again → exit 0, so shard picking doesn't change Swiss answers.
 - [ ] **Step 5:** `jj commit -m "feat(server): country shards, request goes to the start's shard (ADR 0021)"`
 
 ### Task 7: Client: coverage bounds, Photon search, copy, trail overlay
@@ -215,9 +233,9 @@
 ### Task 8: Build and smoke-test Germany
 
 **Files:**
-- Modify: `docs/milestones.md` or `docs/brief.md` (record measured sizes and timings), `AGENTS.md` Phase line if needed
+- Modify: `docs/milestones.md` or `docs/brief.md` (record measured sizes and timings), `AGENTS.md` Phase line if needed, `Dockerfile` comment (`/data/<shard>/`)
 
 - [ ] **Step 1:** `just data de && just import de && just view de && just transit --region de --gtfs data/raw/gtfs-de`. Record the peak RSS (`/usr/bin/time -v`) and output sizes for each. If the importer's peak RAM is above the build machine's, stop and report the numbers; don't work around it.
-- [ ] **Step 2:** `just dev` with `data/ch` and `data/de`. A 15 km loop generates at Freiburg, at Garmisch, at Berlin Grunewald and at Wattwil (CH unchanged). Basel SBB → Lörrach as A→B returns 422.
+- [ ] **Step 2:** `just dev` with `data/ch` and `data/de`. A 15 km loop generates at Freiburg, at Garmisch and at Berlin Grunewald. Basel SBB → Lörrach as A→B returns 422. `scripts/ch-baseline.sh compare data` → exit 0 with both shards loaded.
 - [ ] **Step 3:** `just smoke` → PASS.
 - [ ] **Step 4:** `jj commit -m "docs: Germany shard build numbers"`

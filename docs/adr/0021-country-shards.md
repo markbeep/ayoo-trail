@@ -18,8 +18,10 @@ Date: 2026-12-01. Source: owner. Lifts the design.md non-goal "Coverage outside 
 ## Builder's calls (inferences, to confirm)
 
 - Shard files live in `$DATA_DIR/<shard>/` (`data/ch/graph.bin`, `data/de/graph.bin`, …).
-  A `graph.bin` directly in `$DATA_DIR` still loads as one shard when there are no shard
-  directories, so existing deploys keep working.
+  A `graph.bin` directly in `$DATA_DIR` is no longer loaded; the deploy files move to the
+  new layout (owner, 2026-12-01).
+- Swiss routes stay the same through the change, unless keeping them would make it much
+  more complex (owner, 2026-12-01).
 - A request goes to the shard whose graph snaps the start closest (within the snap limit).
   Border areas covered by two extracts therefore go to whichever has the nearer way.
 - Grids are stored in each country's own metric grid: LV95 for CH, ETRS89 / UTM 32N
