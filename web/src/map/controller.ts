@@ -22,7 +22,7 @@ import { circle, edgePoint, radiusTo, type Zone } from "../routes/zones";
 import type { Checkpoint } from "../routes/types";
 import type { ReachImage, TravelOrigin } from "../routes/travel";
 import { maskOf, type Area } from "./coverage";
-import { fetchWebcams, webcamPopup, WEBCAM_MIN_ZOOM, WINDY_CREDIT, type WebcamProps } from "./info";
+import { fetchTrailRoutes, fetchWebcams, trailsPopup, webcamPopup, WEBCAM_MIN_ZOOM, WINDY_CREDIT, type WebcamProps } from "./info";
 
 export interface RouteColors {
   selected: string;
@@ -590,10 +590,13 @@ export class MapController {
   }
 
   private popup: maplibregl.Popup | null = null;
-  /** A plain map click (no route, no drag, not picking the start; D104): webcam info. */
+  private infoSeq = 0;
+  /** A plain map click (no route, no drag, not picking the start; D104): webcam info, else the
+   * marked routes there while "Marked trails" is on. */
   async showInfo(p: LatLon) {
     await this.ready;
     this.popup?.remove();
+    const mine = ++this.infoSeq;
     const at = this.map.project([p.lon, p.lat]);
     const open = (node: HTMLElement, where: LatLon) => {
       this.popup = new maplibregl.Popup({ maxWidth: "320px" }).setLngLat([where.lon, where.lat]).setDOMContent(node).addTo(this.map);
@@ -604,6 +607,10 @@ export class MapController {
         const [lon, lat] = (f.geometry as unknown as { coordinates: [number, number] }).coordinates;
         return open(webcamPopup(f.properties as WebcamProps), { lat, lon });
       }
+    }
+    if (this.visible("overlay-trails")) {
+      const rs = await fetchTrailRoutes(p, this.map.getZoom()).catch(() => []);
+      if (rs.length && mine === this.infoSeq) open(trailsPopup(rs), p);
     }
   }
 

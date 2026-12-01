@@ -311,7 +311,9 @@ When the cells carry scores,
 routes carry a `view` score bar ("km with a wide view") and a `view` entry in `terms`.
 Editing a loop in the client makes an `A*` copy that keeps its own waypoints across setting
 changes; generated loops are re-picked (D101). The SchweizMobil overlay and its route popups
-(D103) were removed: "Marked trails" already draws those routes (ADR 0028).
+(D103) were removed: "Marked trails" already draws those routes (ADR 0028). With "Marked trails" on, a map
+click lists the marked routes there from the Waymarked Trails API, each linking to its official
+page when OSM has one, else to Waymarked Trails (ADR 0029, `map/info.ts`).
 
 `route` = `{geometry: GeoJSON LineString with [lon, lat, z], waypoints:
 [{lat, lon}], distance_m, climb_m, descent_m, score, breakdown,

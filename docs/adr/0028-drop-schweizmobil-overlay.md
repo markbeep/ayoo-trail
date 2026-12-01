@@ -10,8 +10,6 @@ on Marked trails. Remove the SchweizMobil hiking overlay").
   Waymarked Trails) already draws those routes.
 - Stored or shared overlay lists that still name `schweizmobil` are ignored.
 
-## Open
+## Follow-up
 
-- A click popup with a route's official page for every country (Waymarked Trails API: routes
-  by area, then the OSM `url`/`website` tag per route) replaces the old SchweizMobil links only
-  once the owner decides on it.
+- ADR 0029 adds a marked-route popup with official links for every country.
