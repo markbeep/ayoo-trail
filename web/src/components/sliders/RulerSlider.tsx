@@ -32,7 +32,11 @@ export function RulerSlider(props: SliderProps) {
     }
     return Array.from({ length: 21 }, (_, i) => ({ p: i / 20, label: i % 10 === 0 ? props.format(s.fromPos(i / 20)) : undefined }));
   };
-  const commit = (p: number) => { setLive(null); const n = props.scale.fromPos(p); if (n !== props.value) props.onCommit(n); };
+  const commit = (p: number) => {
+    setLive(null);
+    const n = props.scale.fromPos(p);
+    if (Math.abs(n - props.value) > 1e-9) props.onCommit(n);
+  };
 
   let drag: { x: number; p: number; t: number; vel: number; moved: boolean } | null = null;
   let glide = 0;
@@ -42,7 +46,7 @@ export function RulerSlider(props: SliderProps) {
   function coast(p: number, vel: number) {
     let t = performance.now();
     const step = (now: number) => {
-      const dt = now - t;
+      const dt = Math.max(0, now - t);
       t = now;
       p = Math.min(1, Math.max(0, p + vel * dt));
       vel *= Math.exp(-dt / TAU);

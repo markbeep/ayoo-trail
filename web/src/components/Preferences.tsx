@@ -38,7 +38,7 @@ const HINT: Record<TermKey, string> = {
 /** One preference row's signed slider, read with `nOf` and written with `withN`. */
 function RowSlider(props: { row: Row; label: string }) {
   return (
-    <Slider label={props.label} value={nOf(weights(), props.row)} scale={SIGNED} format={fmtN} tone="signed"
+    <Slider label={props.label} value={tidyN(nOf(weights(), props.row))} scale={SIGNED} format={fmtN} tone="signed"
       onCommit={(n) => setWeightsFrom(withN(weights(), props.row, n))} />
   );
 }
@@ -160,7 +160,7 @@ export function Preferences(props: {
         <summary>Advanced<ChevronDown size={14} class="pref-chev" aria-hidden="true" /></summary>
         <For each={PENALTY_ROWS}>{(p) => (
           <Ctl label={p.label}>
-            <Slider label={p.label} value={p.toN(penalties()[p.k])} scale={p.scale} format={p.fmt} tone={p.tone}
+            <Slider label={p.label} value={p.tone === "signed" ? tidyN(p.toN(penalties()[p.k])) : p.toN(penalties()[p.k])} scale={p.scale} format={p.fmt} tone={p.tone}
               onCommit={(v) => setPenalty(p.k, p.ofN(v))} />
           </Ctl>
         )}</For>

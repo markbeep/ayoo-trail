@@ -6,21 +6,24 @@ import { DEFAULT_BASE_MAP, DEFAULT_OVERLAYS } from "./map/basemaps";
 import { SLOPE_DEFAULT_DEG, SLOPE_MAX_DEG, SLOPE_MIN_DEG } from "./map/slope";
 import type { Bbox } from "./search";
 import type { BreakdownKey, Checkpoint, LatLon, Penalties, Route, Weights } from "./routes/types";
-import { ApiError, generate, routeVia, travel, type ClimbGoal } from "./api";
+import { ApiError, generate, isAbortError, routeVia, travel, type ClimbGoal } from "./api";
 import { clampMinutes, loadOrigins, withOrigin, type Stop, type TravelOrigin } from "./routes/travel";
 import { clampRadius, MAX_ZONES, ZONE_DEFAULT_M, type Zone } from "./routes/zones";
 import { decodeShare, sharedWeights, DEFAULT_PENALTIES, encodeShare, MAX_CHECKPOINTS } from "./url";
 import { DEFAULT_TLM, tlmOnly, type TlmMode } from "./routes/tlm";
 import type { ColorBy } from "./map/segments";
 import { nearestOnRoute } from "./routes/gpx";
-import { copyId, mergeCopies } from "./routes/copies";
-import { abPresets, directMessage, loadStops, MAX_STOPS, minKm, moveItem } from "./routes/ab";
+import { copyId } from "./routes/copies";
+import { abPresets, loadStops, MAX_STOPS, minKm, moveItem } from "./routes/ab";
+import {
+  createRequestController, HILLINESS_M_PER_KM, RequestSlot, sameClimb, samePenalties, sameWeights,
+} from "./requests";
 
 export type Hilliness = "gentle" | "hilly" | "mountain";
 export const HILLINESS: Record<Hilliness, { label: string; mPerKm: number }> = {
-  gentle: { label: "Gentle", mPerKm: 30 },
-  hilly: { label: "Hilly", mPerKm: 60 },
-  mountain: { label: "Mountain", mPerKm: 90 },
+  gentle: { label: "Gentle", mPerKm: HILLINESS_M_PER_KM.gentle },
+  hilly: { label: "Hilly", mPerKm: HILLINESS_M_PER_KM.hilly },
+  mountain: { label: "Mountain", mPerKm: HILLINESS_M_PER_KM.mountain },
 };
 export const DISTANCE_PRESETS_KM = [10, 15, 21] as const;
 
@@ -148,7 +151,7 @@ export function setMode(m: RouteMode) {
   setModeRaw(m);
   save({ mode: m });
   clearDirect();
-  snapToDirect = m === "ab"; // ADR 0017: switching into A→B starts at Direct
+  reqCtl.setSnapToDirect(m === "ab"); // ADR 0017: switching into A→B starts at Direct
   if (m === "loop") setPickingStop(false);
   if (routes().length) editQuery();
   if (m === "loop" && distanceKm() < minKm(null)) setDistanceKm(minKm(null)); // A→B allows shorter
@@ -173,8 +176,63 @@ export const reorderStop = (from: number, to: number) => { setPickingStop(false)
 /** Shortest A→B distance through the stops, in meters; null in loop mode, without stops, or on error. */
 export const [directM, setDirectM] = createSignal<number | null>(null);
 export const [directError, setDirectError] = createSignal<string | null>(null);
+/** Edited copies (D101): earlier versions per copy id for Undo. */
+export const [history, setHistory] = createSignal<Record<string, Route[]>>({});
+export const [editError, setEditError] = createSignal<string | null>(null);
+
+const withinDistance = (m: number) => Math.abs(m - distanceKm() * 1000) / (distanceKm() * 1000) <= 0.1;
+/** Re-route a loop through its waypoints under the current weights and its own climb pressure. */
+async function reroute(r: Route, wps: LatLon[], id: string, signal?: AbortSignal): Promise<Route> {
+  const next = await routeVia(wps, { ...weights(), climb_pressure: r.climb_pressure }, maxSac(), climbTargetM(), zones(), penalties(), tlmOnly(tlmMode()), signal);
+  return { ...next, id, copyOf: r.copyOf, climb_pressure: r.climb_pressure, distance_met: withinDistance(next.distance_m) };
+}
+
+const reqCtl = createRequestController({
+  getStart: start,
+  getStops: stops,
+  getMode: mode,
+  getDistanceKm: distanceKm,
+  setDistanceKm,
+  getClimb: climb,
+  setClimbRaw,
+  getStrictness: strictness,
+  setStrictnessRaw,
+  getWeights: weights,
+  setWeightsRaw: setWeights,
+  getMaxSac: maxSac,
+  setMaxSacRaw,
+  getTlmMode: tlmMode,
+  setTlmModeRaw,
+  getPenalties: penalties,
+  setPenaltiesRaw,
+  getZones: zones,
+  setZonesRaw,
+  saveZones: (z) => save({ zones: [...z] }),
+  getRoutes: routes,
+  setRoutes,
+  getSelectedId: selectedId,
+  setSelectedId,
+  getQueryOpen: queryOpen,
+  setQueryOpen,
+  setStatus,
+  setRefreshing,
+  setErrorMsg,
+  setStale,
+  setEditMode,
+  setHistory,
+  setEditError,
+  setPickingStart,
+  setPickingStop,
+  getDirectM: directM,
+  setDirectM,
+  setDirectError,
+  generate,
+  routeVia,
+  reroute,
+});
+
 /** Over 80 km direct there are no presets and nothing to find (ADR 0015). */
-export const directTooFar = () => { const d = directM(); return d !== null && abPresets(d / 1000).length === 0; };
+export const directTooFar = () => reqCtl.directTooFar();
 export const distancePresets = (): readonly number[] => {
   if (mode() === "loop") return DISTANCE_PRESETS_KM;
   const d = directM();
@@ -182,50 +240,11 @@ export const distancePresets = (): readonly number[] => {
 };
 /** The old ends' distance must not gate Find or a share link while the new one loads. */
 function clearDirect() {
-  setDirectM(null);
-  setDirectError(null);
-}
-let directTimer: ReturnType<typeof setTimeout> | undefined;
-let directSeq = 0;
-/** Set by switching into A→B: the next direct distance becomes the distance (ADR 0017). */
-let snapToDirect = false;
-function refreshDirect() {
-  clearTimeout(directTimer);
-  const mine = ++directSeq;
-  // Read the state when the timer fires (see refreshTravel).
-  directTimer = setTimeout(() => {
-    const from = start(), via = stops();
-    if (mode() !== "ab" || !from || via.length === 0) { setDirectM(null); setDirectError(null); return; }
-    const wps = [from, ...via.map(({ lat, lon }) => ({ lat, lon }))];
-    routeVia(wps, weights(), maxSac(), null, zones(), penalties(), tlmOnly(tlmMode())).then(
-      (r) => {
-        if (mine !== directSeq) return;
-        setDirectM(r.distance_m);
-        setDirectError(null);
-        const km = r.distance_m / 1000, first = abPresets(km)[0];
-        // Too far: leave the distance alone, findRoutes won't run.
-        if (first !== undefined && (snapToDirect || distanceKm() < minKm(km))) setDistanceKm(first);
-        if (first !== undefined) snapToDirect = false;
-      },
-      (e: unknown) => {
-        if (mine !== directSeq) return;
-        // The finish next to the start: direct ≈ 0, any distance from 0.5 km will do.
-        if (e instanceof ApiError && e.message === "waypoints are too close together") {
-          setDirectM(0);
-          setDirectError(null);
-          if (snapToDirect || distanceKm() < minKm(0)) setDistanceKm(minKm(0));
-          snapToDirect = false;
-          return;
-        }
-        setDirectM(null);
-        setDirectError(e instanceof ApiError ? directMessage(e.message, wps.length) : "Couldn't reach the route server.");
-      },
-    );
-  }, 300);
+  reqCtl.clearDirect();
 }
 createRoot(() => createEffect(
-  () => [mode(), start(), stops(), weights(), maxSac(), zones(), penalties(), tlmOnly(tlmMode())],
-  () => refreshDirect(),
+  () => [queryOpen(), mode(), start(), stops(), weights(), maxSac(), zones(), penalties(), tlmOnly(tlmMode())],
+  () => reqCtl.syncDirect(),
 ));
 
 /** Travel time layer (ADR 0002, 0005): the origins, and the stations each reaches. */
@@ -250,42 +269,43 @@ export const setOriginMinutes = (i: number, m: number) =>
   setOrigins(origins().map((o, j) => (j === i ? { ...o, minutes: clampMinutes(m) } : o)));
 export const removeOrigin = (i: number) => setOrigins(origins().filter((_, j) => j !== i));
 
-let travelTimer: ReturnType<typeof setTimeout> | undefined;
-let travelSeq = 0;
+const travelSlot = new RequestSlot();
 /** Fetch the reach image shortly after the last change (a scrubbed budget sends many). */
 export function refreshTravel() {
-  clearTimeout(travelTimer);
-  const mine = ++travelSeq;
   // Read the state when the timer fires: Solid 2.0 applies a set only at the next flush,
   // so reading here, right after setOrigins or toggleOverlay, sees the previous value.
-  travelTimer = setTimeout(() => {
+  travelSlot.schedule(250, () => {
     const list = origins();
     if (!overlays().includes("travel") || list.length === 0) {
+      travelSlot.abort();
       setTravelReach(null);
       setTravelError(null);
       return;
     }
-    travel(list).then(
-      (r) => { if (mine === travelSeq) { setTravelReach({ origins: list, stops: r.origins }); setTravelError(null); } },
+    const { signal, isCurrent, done } = travelSlot.start();
+    travel(list, signal).then(
+      (r) => {
+        done();
+        if (isCurrent()) { setTravelReach({ origins: list, stops: r.origins }); setTravelError(null); }
+      },
       (e: unknown) => {
-        if (mine !== travelSeq) return;
+        done();
+        if (!isCurrent() || isAbortError(e)) return;
         setTravelReach(null);
         setTravelError(e instanceof ApiError && e.message === "no transit data loaded"
           ? "Travel times aren't available on this server."
           : "Couldn't load travel times.");
       },
     );
-  }, 250);
+  });
 }
 /** The climb goal for `/api/generate`, or null without one ("off"). */
 export function climbGoal(): ClimbGoal | null {
-  return climb() === "off" ? null : { target_m: climbTargetM(), strictness: strictness() };
+  return reqCtl.climbGoal();
 }
 /** Target meters of climb, or null for "as much as possible" and "off". */
 export function climbTargetM(): number | null {
-  const c = climb();
-  if (c === "max" || c === "off") return null;
-  return "preset" in c ? HILLINESS[c.preset].mPerKm * distanceKm() : c.m;
+  return reqCtl.climbTargetM();
 }
 export function climbLabel() {
   const c = climb();
@@ -295,38 +315,22 @@ export function climbLabel() {
 }
 
 // Setting changes regenerate shortly after the user lets go, while routes are shown (D55).
-let liveTimer: ReturnType<typeof setTimeout> | undefined;
-function settingsChanged() {
-  if (!routes().length) return;
-  clearTimeout(liveTimer);
-  setRefreshing(true); // fade the old numbers right away, not only once the request starts
-  liveTimer = setTimeout(() => void findRoutes({ keepOpen: true }), 250);
-}
-export function setMaxSac(v: number) {
-  setMaxSacRaw(v);
-  settingsChanged();
-}
+export const setMaxSac = (v: number) => reqCtl.setMaxSac(v);
 /** A slider's whole new weights (ADR 0012's `withN`), one refresh. */
-export function setWeightsFrom(next: Weights) {
-  setWeights(next);
-  settingsChanged();
-}
-export function setClimb(c: Climb) {
-  setClimbRaw(c);
-  settingsChanged();
-}
-export function setTlmMode(m: TlmMode) {
-  const was = tlmOnly(tlmMode()); // read before the set: Solid applies it at the next flush
-  setTlmModeRaw(m);
-  if (was !== tlmOnly(m)) settingsChanged();
-}
-export function setPenalty(k: keyof Penalties, v: number) {
-  setPenaltiesRaw((p) => ({ ...p, [k]: v }));
-  settingsChanged();
-}
+export const setWeightsFrom = (next: Weights) => reqCtl.setWeightsFrom(next);
+export const setClimb = (c: Climb) => reqCtl.setClimb(c);
+export const setTlmMode = (m: TlmMode) => reqCtl.setTlmMode(m);
+export const setPenalty = (k: keyof Penalties, v: number) => reqCtl.setPenalty(k, v);
+const CLEAR_WEIGHTS: Weights = { slope: 0, slope_down: 0, uphill: 0, downhill: 0, surface: 0, tech: 0, technical: 0, official: 0, forest: 0, urban: 0, traffic: 0, view: 0 };
 /** Clear all (D108, ADR 0010): only the distance drives the route; checkpoints and travel origins go too. */
 export function clearAll() {
-  setWeights({ slope: 0, slope_down: 0, uphill: 0, downhill: 0, surface: 0, tech: 0, technical: 0, official: 0, forest: 0, urban: 0, traffic: 0, view: 0 });
+  const routingChanged = !sameWeights(weights(), CLEAR_WEIGHTS)
+    || !sameClimb(climb(), "off")
+    || maxSac() !== 3
+    || tlmOnly(tlmMode()) !== tlmOnly(DEFAULT_TLM)
+    || !samePenalties(penalties(), DEFAULT_PENALTIES)
+    || zones().length > 0;
+  setWeights({ ...CLEAR_WEIGHTS });
   setClimbRaw("off");
   setMaxSacRaw(3);
   setTlmModeRaw(DEFAULT_TLM); // a way limit like the hardest grade: back to its default (ADR 0007)
@@ -336,10 +340,16 @@ export function clearAll() {
   save({ zones: [] });
   setCheckpoints([]);
   setOrigins([]);
-  settingsChanged();
+  if (routingChanged) reqCtl.settingsChanged();
 }
 /** Reset to defaults: every setting back to how a first visit starts; map areas stay. */
 export function resetDefaults() {
+  const routingChanged = !sameWeights(weights(), DEFAULT_WEIGHTS)
+    || !sameClimb(climb(), { preset: "hilly" })
+    || strictness() !== 0.8
+    || maxSac() !== 3
+    || tlmOnly(tlmMode()) !== tlmOnly(DEFAULT_TLM)
+    || !samePenalties(penalties(), DEFAULT_PENALTIES);
   setWeights({ ...DEFAULT_WEIGHTS });
   setClimbRaw({ preset: "hilly" });
   setStrictnessRaw(0.8);
@@ -347,17 +357,10 @@ export function resetDefaults() {
   setTlmModeRaw(DEFAULT_TLM);
   setColorBy(DEFAULT_COLOR_BY);
   setPenaltiesRaw({ ...DEFAULT_PENALTIES });
-  settingsChanged();
+  if (routingChanged) reqCtl.settingsChanged();
 }
-export function setStrictness(v: number) {
-  setStrictnessRaw(v);
-  settingsChanged();
-}
-export function setZones(z: readonly Zone[]) {
-  setZonesRaw(z);
-  save({ zones: [...z] });
-  settingsChanged();
-}
+export const setStrictness = (v: number) => reqCtl.setStrictness(v);
+export const setZones = (z: readonly Zone[]) => reqCtl.setZones(z);
 export function addZone(p: LatLon, kind: "avoid" | "prefer" = "avoid") {
   if (zones().length < MAX_ZONES) setZones([...zones(), { ...p, radius_m: ZONE_DEFAULT_M, kind }]);
 }
@@ -382,40 +385,32 @@ export const renameCheckpoint = (i: number, name: string) =>
   setCheckpoints(checkpoints().map((c, j) => (j === i ? { ...c, name: name.slice(0, 40) } : c)));
 export const removeCheckpoint = (i: number) => setCheckpoints(checkpoints().filter((_, j) => j !== i));
 
-/** Edited copies (D101): earlier versions per copy id for Undo. */
-export const [history, setHistory] = createSignal<Record<string, Route[]>>({});
-export const [editError, setEditError] = createSignal<string | null>(null);
 /** How the selected route's line and elevation chart are colored (ADR 0018). */
 export const DEFAULT_COLOR_BY: ColorBy = "tlm";
 export const [colorBy, setColorBy] = createSignal<ColorBy>(DEFAULT_COLOR_BY);
 /** `/api/route` takes at most 20 waypoints. */
 export const MAX_WAYPOINTS = 20;
 
-const withinDistance = (m: number) => Math.abs(m - distanceKm() * 1000) / (distanceKm() * 1000) <= 0.1;
-/** Re-route a loop through its waypoints under the current weights and its own climb pressure. */
-async function reroute(r: Route, wps: LatLon[], id: string): Promise<Route> {
-  const next = await routeVia(wps, { ...weights(), climb_pressure: r.climb_pressure }, maxSac(), climbTargetM(), zones(), penalties(), tlmOnly(tlmMode()));
-  return { ...next, id, copyOf: r.copyOf, climb_pressure: r.climb_pressure, distance_met: withinDistance(next.distance_m) };
-}
 const replaceRoute = (id: string, r: Route) => setRoutes((rs) => rs.map((x) => (x.id === id ? r : x)));
 
-let editSeq = 0;
 /** Edit a loop's waypoints (D101): a generated loop gets a new copy, a copy changes in place with Undo. */
 export async function editWaypoints(id: string, wps: LatLon[]) {
   const r = routes().find((x) => x.id === id);
   if (!r || wps.length > MAX_WAYPOINTS) return;
-  const mine = ++editSeq;
+  const { signal, isCurrent, done } = reqCtl.editSlot.start();
   setRefreshing(true);
   try {
     if (r.copyOf) {
-      const next = await reroute(r, wps, id);
-      if (mine !== editSeq) return;
+      const next = await reroute(r, wps, id, signal);
+      if (!isCurrent()) return;
+      done();
       setHistory((h) => ({ ...h, [id]: [...(h[id] ?? []), r] }));
       replaceRoute(id, next);
     } else {
       const cid = copyId(id);
-      const next = { ...(await reroute(r, wps, cid)), copyOf: id };
-      if (mine !== editSeq) return;
+      const next = { ...(await reroute(r, wps, cid, signal)), copyOf: id };
+      if (!isCurrent()) return;
+      done();
       setRoutes((rs) => {
         // after the original and its earlier copies
         const i = rs.length - [...rs].reverse().findIndex((x) => x.id === id || x.copyOf === id);
@@ -425,10 +420,14 @@ export async function editWaypoints(id: string, wps: LatLon[]) {
     }
     setEditError(null);
   } catch (e) {
-    if (mine !== editSeq) return;
+    done();
+    if (!isCurrent() || isAbortError(e)) {
+      if (isCurrent() && !reqCtl.findSlot.active && !reqCtl.editSlot.active) setRefreshing(false);
+      return;
+    }
     setEditError(e instanceof ApiError ? `Couldn't route there: ${e.message}` : "Couldn't reach the route server.");
   }
-  setRefreshing(false);
+  if (isCurrent() && !reqCtl.findSlot.active && !reqCtl.editSlot.active) setRefreshing(false);
 }
 /** Undo the copy's last edit; undoing its first edit deletes the copy. */
 export function undoEdit(id: string) {
@@ -448,56 +447,13 @@ export function deleteCopy(id: string) {
   setEditError(null);
 }
 
-let seq = 0;
 /** "Change" (or a query chip): drop the loops and any pending refresh, so nothing regenerates until "Find loops". */
 export function editQuery() {
-  seq++; // a request already in flight is ignored when it returns
-  clearTimeout(liveTimer);
-  setRoutes([]);
-  setSelectedId(null);
-  setEditMode(false);
-  setHistory({});
-  setEditError(null);
-  setStale(false);
-  setRefreshing(false);
-  setStatus("idle");
-  setQueryOpen(true);
+  reqCtl.editQuery();
 }
 /** Generate loops with `POST /api/generate`. A live refresh keeps the query card as it is and the same loop slot selected. */
-export async function findRoutes(opts: { keepOpen?: boolean } = {}) {
-  const from = start();
-  if (!from) return;
-  const via = mode() === "ab" ? stops().map(({ lat, lon }) => ({ lat, lon })) : [];
-  if (mode() === "ab" && (via.length === 0 || directTooFar())) return;
-  const mine = ++seq;
-  const slot = Math.max(0, routes().findIndex((r) => r.id === selectedId()));
-  if (opts.keepOpen) setRefreshing(true);
-  else setStatus("loading");
-  setErrorMsg(null);
-  setPickingStart(false);
-  setPickingStop(false);
-  try {
-    const rs = await generate(from, distanceKm() * 1000, climbGoal(), weights(), maxSac(), zones(), penalties(), tlmOnly(tlmMode()), via);
-    if (mine !== seq) return; // a newer request superseded this one
-    let all = rs;
-    if (opts.keepOpen) {
-      // Generated loops are re-picked; edited copies keep their points and re-route under the new settings (D101).
-      const copies = await Promise.all(routes().filter((x) => x.copyOf).map((c) => reroute(c, c.waypoints, c.id).catch(() => c)));
-      if (mine !== seq) return;
-      all = mergeCopies(rs, copies);
-    } else setHistory({});
-    setRoutes(all);
-    const keep = opts.keepOpen && all.some((r) => r.id === selectedId());
-    setSelectedId(keep ? selectedId() : (all[opts.keepOpen ? Math.min(slot, all.length - 1) : 0]?.id ?? null));
-    setStale(false);
-    setStatus("idle");
-    if (!opts.keepOpen) setQueryOpen(false);
-  } catch (e) {
-    if (mine !== seq) return;
-    setErrorMsg(e instanceof ApiError ? e.message : "Couldn't reach the route server.");
-    setStatus("error");
-  }
-  setRefreshing(false);
+export function findRoutes(opts: { keepOpen?: boolean } = {}) {
+  return reqCtl.findRoutes(opts);
 }
 
 /** A link that reopens this query, the selected loop and its edits (D91). */

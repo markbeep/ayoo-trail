@@ -16,7 +16,7 @@ export function ScrubField(props: {
   const v = () => live() ?? props.value;
   // Keep links and requests short: 3 significant digits on a log scale, whole steps linear.
   const tidy = (x: number) => props.scale === "log" ? Number(x.toPrecision(3)) : Number((Math.round(x / props.step) * props.step).toFixed(6));
-  const commit = (x: number) => { setLive(null); const t = tidy(Math.min(props.max, Math.max(props.min, x))); if (t !== props.value) props.onCommit(t); };
+  const commit = (x: number) => { setLive(null); const t = tidy(Math.min(props.max, Math.max(props.min, x))); if (Math.abs(t - props.value) > 1e-9) props.onCommit(t); };
   let down: { x: number; v: number; moved: boolean } | null = null;
   let input: HTMLInputElement | undefined;
   // Focus inside the tap itself: iOS only opens the keyboard for a focus() made during a user gesture.
@@ -66,12 +66,13 @@ export function ScrubField(props: {
           else if (e.key === "Escape") { e.currentTarget.dataset.cancel = "1"; e.currentTarget.blur(); }
         }}
         onBlur={(e) => {
+          if (!editing()) return;
+          setEditing(false);
           const el = e.currentTarget;
           if (!el.dataset.cancel) {
             const x = (props.parse ?? parseNumber)(el.value);
             if (x !== null) commit(x); // invalid input reverts
           }
-          setEditing(false);
         }}
       />
     </Show>
