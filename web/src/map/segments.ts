@@ -6,7 +6,7 @@ import type { Route } from "../routes/types.ts";
 
 export type ColorBy = "off" | "cost" | "elevation" | "gradient" | "surface" | "tlm";
 export const COLOR_BY: readonly [ColorBy, string][] = [
-  ["off", "Off"], ["cost", "Preference"], ["elevation", "Elevation"], ["gradient", "Gradient"], ["surface", "Surface"], ["tlm", "swisstopo"],
+  ["off", "Off"], ["cost", "Preference"], ["elevation", "Elevation"], ["gradient", "Gradient"], ["surface", "Surface"], ["tlm", "Mapped ways"],
 ];
 
 /** Upper cost/m bound of each cost color but the last; 0.63 is a flat official forest trail (D32). */
@@ -66,7 +66,7 @@ export function segmentLabel(r: Route, by: ColorBy, i: number): string | null {
   switch (by) {
     case "gradient": { const g = grades(r.geometry.coordinates)[i]; return g === undefined ? null : `${Math.round(g)} % grade`; }
     case "surface": { const s = r.surface?.[i]; return s === undefined ? null : SURFACES[Math.min(s, 7)]!; }
-    case "tlm": { const t = r.in_tlm?.[i]; return t === undefined ? null : t ? "on swisstopo's map" : "OSM only"; }
+    case "tlm": { const t = r.in_tlm?.[i]; return t === undefined ? null : t ? "mapped way" : "other OSM way"; }
     default: return null;
   }
 }

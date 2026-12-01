@@ -52,7 +52,7 @@ test("off, swisstopo and cost", () => {
 test("labels", () => {
   assert.equal(segmentLabel(route([0, 0, 0], { surface: [3, 0, 0] }), "surface", 0), "Gravel");
   assert.equal(segmentLabel(route([0, 10, 20, 30]), "gradient", 0), "10 % grade");
-  assert.equal(segmentLabel(route([0, 0], { in_tlm: [false, false] }), "tlm", 0), "OSM only");
+  assert.equal(segmentLabel(route([0, 0], { in_tlm: [false, false] }), "tlm", 0), "other OSM way");
   assert.equal(segmentLabel(route([0, 0]), "cost", 0), null);
 });
 

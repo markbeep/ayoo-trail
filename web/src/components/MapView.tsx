@@ -107,8 +107,12 @@ export function MapView(props: { padding: () => { left: number; right: number; t
     const s0 = untrack(start);
     // No default start (D111): show the whole graph until one is picked.
     if (s0) c.flyTo(s0, 12);
-    else void getHealth().then((h) => h.bbox && c.fitBounds(h.bbox, props.padding())).catch(() => {});
-    void getHealth().then((h) => { setCoverage(h.bbox); if (h.bbox) c.setCoverage(h.bbox); }).catch(() => {});
+    void getHealth().then((h) => {
+      setCoverage(h.bbox);
+      if (!h.bbox) return;
+      c.setCoverage(h.bbox);
+      if (!s0) c.fitBounds(h.bbox, props.padding());
+    }).catch(() => {});
     if (DEV_ROUTE) {
       void devHealth().then((b) => b && c.fitBounds(b, props.padding()));
       void c.setWaypoints(untrack(devWaypoints));

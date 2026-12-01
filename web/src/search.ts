@@ -13,7 +13,7 @@ interface PhotonFeature { geometry: { coordinates: number[] }; properties: Recor
 
 export function toPlace(f: PhotonFeature): Place {
   const p = f.properties;
-  const k = p.osm_value ?? "place";
+  const k = typeof p.osm_value === "string" ? p.osm_value : "place";
   return {
     name: p.name ?? "",
     kind: k.charAt(0).toUpperCase() + k.slice(1).replaceAll("_", " "),
