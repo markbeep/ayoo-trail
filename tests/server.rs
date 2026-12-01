@@ -90,7 +90,7 @@ async fn unknown_client_path_falls_back_to_index() {
 async fn view_tiles_are_png_inside_the_grid_204_outside_and_404_without_view() {
     use std::sync::Arc;
     use trail_calc::import::ch1903::wgs84_to_lv95;
-    use trail_calc::view::ViewGrid;
+    use trail_calc::view::{GridBytes, ViewGrid};
     let (e, n) = wgs84_to_lv95(47.3, 9.09);
     let grid = ViewGrid {
         crs: trail_calc::crs::Crs::Lv95,
@@ -99,7 +99,7 @@ async fn view_tiles_are_png_inside_the_grid_204_outside_and_404_without_view() {
         cell: 100.0,
         w: 100,
         h: 100,
-        v: vec![200; 10_000],
+        v: GridBytes::Owned(vec![200; 10_000]),
     };
     let with = || app(with_shard(|s| s.view = Some(Arc::new(grid.clone()))));
     let res = with()
@@ -132,7 +132,7 @@ async fn view_tiles_are_png_inside_the_grid_204_outside_and_404_without_view() {
 async fn heat_tiles_serve_per_layer_and_404_when_missing() {
     use std::sync::Arc;
     use trail_calc::import::ch1903::wgs84_to_lv95;
-    use trail_calc::view::ViewGrid;
+    use trail_calc::view::{GridBytes, ViewGrid};
     let (e, n) = wgs84_to_lv95(47.3, 9.09);
     let grid = ViewGrid {
         crs: trail_calc::crs::Crs::Lv95,
@@ -141,7 +141,7 @@ async fn heat_tiles_serve_per_layer_and_404_when_missing() {
         cell: 100.0,
         w: 100,
         h: 100,
-        v: vec![200; 10_000],
+        v: GridBytes::Owned(vec![200; 10_000]),
     };
     let with = || app(with_shard(|s| s.town = Some(Arc::new(grid.clone()))));
     let res = with()

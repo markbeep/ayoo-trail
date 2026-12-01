@@ -5,7 +5,8 @@
 
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use bytemuck::{Pod, Zeroable};
 use rstar::primitives::GeomWithData;
@@ -601,6 +602,63 @@ impl Transit {
     }
 }
 
+/// A timetable loaded on first use, so startup touches no `transit.bin` bytes (ADR 0023).
+#[derive(Debug)]
+pub struct LazyTransit {
+    path: Option<PathBuf>,
+    loaded: OnceLock<Option<Arc<Transit>>>,
+}
+
+impl LazyTransit {
+    pub fn from_path(path: PathBuf) -> Self {
+        Self {
+            path: Some(path),
+            loaded: OnceLock::new(),
+        }
+    }
+
+    pub fn from_loaded(t: Arc<Transit>) -> Self {
+        Self {
+            path: None,
+            loaded: OnceLock::from(Some(t)),
+        }
+    }
+
+    /// Whether a timetable is available, without opening or reading `path`.
+    pub fn is_present(&self) -> bool {
+        if let Some(t) = self.loaded.get() {
+            return t.is_some();
+        }
+        self.path.as_deref().is_some_and(Path::is_file)
+    }
+
+    pub fn get(&self) -> Option<Arc<Transit>> {
+        self.loaded
+            .get_or_init(|| {
+                let path = self.path.as_deref()?;
+                match Transit::open(path) {
+                    Ok(t) => {
+                        tracing::info!(
+                            path = %path.display(),
+                            stations = t.stations.len(),
+                            connections = t.conns.len(),
+                            date = t.date,
+                            "transit loaded"
+                        );
+                        Some(Arc::new(t))
+                    }
+                    Err(e) => {
+                        if e.kind() != io::ErrorKind::NotFound {
+                            tracing::warn!(path = %path.display(), error = %e, "no transit.bin, running without travel times");
+                        }
+                        None
+                    }
+                }
+            })
+            .clone()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -724,5 +782,36 @@ mod tests {
         assert_eq!(u.ref_lat, 46.8);
         assert_eq!((&u.conns, &u.foot), (&t.conns, &t.foot));
         assert_eq!(u.stations, t.stations);
+    }
+
+    #[test]
+    fn lazy_transit_loads_once_and_is_present_does_not_load() {
+        let t = fixture();
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("transit.bin");
+        t.write(&p).unwrap();
+
+        let missing = LazyTransit::from_path(dir.path().join("missing.bin"));
+        assert!(!missing.is_present());
+        assert!(missing.get().is_none());
+
+        // Dummy/corrupt file: is_present() returns true without parsing it.
+        let dummy = dir.path().join("dummy.bin");
+        std::fs::write(&dummy, b"not a transit").unwrap();
+        let lazy_dummy = LazyTransit::from_path(dummy);
+        assert!(lazy_dummy.is_present());
+        assert!(lazy_dummy.get().is_none());
+        assert!(!lazy_dummy.is_present());
+
+        let lazy = LazyTransit::from_path(p.clone());
+        assert!(lazy.is_present());
+        let first = lazy.get().unwrap();
+        std::fs::remove_file(&p).unwrap();
+        let second = lazy.get().unwrap();
+        assert!(Arc::ptr_eq(&first, &second));
+
+        let pre = LazyTransit::from_loaded(first.clone());
+        assert!(pre.is_present());
+        assert!(Arc::ptr_eq(&pre.get().unwrap(), &first));
     }
 }

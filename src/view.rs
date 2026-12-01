@@ -4,8 +4,10 @@
 //! the overlay from it.
 
 use std::f64::consts::TAU;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
+use std::ops::Deref;
 use std::path::Path;
+use std::sync::Arc;
 
 use rayon::prelude::*;
 
@@ -27,6 +29,44 @@ const K_REFRACT: f64 = 0.13;
 const MAGIC: &[u8; 8] = b"AYVIEW02";
 const MAGIC_V1: &[u8; 8] = b"AYVIEW01";
 
+/// Backing storage for [`ViewGrid`]: either an owned buffer (at import/tests) or a
+/// read-only slice inside a memory-mapped file (at serving time).
+#[derive(Clone)]
+pub enum GridBytes {
+    Owned(Vec<u8>),
+    Mapped(Arc<memmap2::Mmap>, usize),
+}
+
+impl Deref for GridBytes {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        match self {
+            GridBytes::Owned(v) => v,
+            GridBytes::Mapped(m, off) => &m[*off..],
+        }
+    }
+}
+
+impl PartialEq for GridBytes {
+    fn eq(&self, other: &Self) -> bool {
+        **self == **other
+    }
+}
+
+impl std::fmt::Debug for GridBytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            GridBytes::Owned(v) => f.debug_tuple("Owned").field(&v.len()).finish(),
+            GridBytes::Mapped(_, off) => f
+                .debug_tuple("Mapped")
+                .field(&self.len())
+                .field(off)
+                .finish(),
+        }
+    }
+}
+
 /// View scores on a metric grid in `crs`, north row first. 0 = no data, 1..=255 low to high view.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ViewGrid {
@@ -37,7 +77,7 @@ pub struct ViewGrid {
     pub cell: f64,
     pub w: usize,
     pub h: usize,
-    pub v: Vec<u8>,
+    pub v: GridBytes,
 }
 
 impl ViewGrid {
@@ -94,8 +134,10 @@ impl ViewGrid {
     }
 
     pub fn open(path: &Path) -> io::Result<ViewGrid> {
-        let mut b = Vec::new();
-        std::fs::File::open(path)?.read_to_end(&mut b)?;
+        let file = std::fs::File::open(path)?;
+        // SAFETY: read-only mmap; writers replace grid files atomically via rename.
+        let mmap = unsafe { memmap2::Mmap::map(&file)? };
+        let b: &[u8] = &mmap;
         let bad = || io::Error::new(io::ErrorKind::InvalidData, "not a view.bin");
         let (crs, o) = match b.get(..8) {
             Some(m) if m == MAGIC_V1 => (Crs::Lv95, 8),
@@ -108,7 +150,7 @@ impl ViewGrid {
         let f = |i: usize| f64::from_le_bytes(b[o + i..o + i + 8].try_into().unwrap());
         let u = |i: usize| u32::from_le_bytes(b[o + i..o + i + 4].try_into().unwrap()) as usize;
         let (w, h) = (u(24), u(28));
-        if b.len() != o + 32 + w * h {
+        if w.checked_mul(h).and_then(|n| (o + 32).checked_add(n)) != Some(b.len()) {
             return Err(bad());
         }
         Ok(ViewGrid {
@@ -118,7 +160,7 @@ impl ViewGrid {
             cell: f(16),
             w,
             h,
-            v: b[o + 32..].to_vec(),
+            v: GridBytes::Mapped(Arc::new(mmap), o + 32),
         })
     }
 }
@@ -295,7 +337,7 @@ mod tests {
             cell: CELL_M,
             w: 200,
             h: 200,
-            v: vec![255; 40_000],
+            v: GridBytes::Owned(vec![255; 40_000]),
         };
         // z12 tile holding Wattwil: x = 2151, y = 1435.
         let rgba = g
@@ -340,7 +382,7 @@ mod tests {
             cell: CELL_M,
             w: 3,
             h: 3,
-            v: (1..=9).collect(),
+            v: GridBytes::Owned((1..=9).collect()),
         };
         let p = std::env::temp_dir().join(format!("view-utm-{}.bin", std::process::id()));
         g.write(&p).unwrap();
@@ -360,7 +402,7 @@ mod tests {
             cell: CELL_M,
             w: 3,
             h: 2,
-            v: vec![1, 2, 3, 4, 0, 6],
+            v: GridBytes::Owned(vec![1, 2, 3, 4, 0, 6]),
         };
         let p = std::env::temp_dir().join(format!("view-{}.bin", std::process::id()));
         g.write(&p).unwrap();
@@ -370,5 +412,31 @@ mod tests {
         assert_eq!(r.at(2_700_250.0, 1_249_950.0), Some(3));
         assert_eq!(r.at(2_700_150.0, 1_249_850.0), None); // 0 = no data
         assert_eq!(r.at(2_699_999.0, 1_249_950.0), None);
+    }
+
+    #[test]
+    fn mapped_grid_reads_like_owned() {
+        use crate::import::ch1903::wgs84_to_lv95;
+        let (e, n) = wgs84_to_lv95(47.3, 9.09);
+        let g = ViewGrid {
+            crs: Crs::Lv95,
+            e0: e - 500.0,
+            n0: n + 500.0,
+            cell: CELL_M,
+            w: 10,
+            h: 10,
+            v: GridBytes::Owned((0..100).map(|i| (i % 255) as u8).collect()),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("view.bin");
+        g.write(&p).unwrap();
+        let mapped = ViewGrid::open(&p).unwrap();
+        assert!(matches!(mapped.v, GridBytes::Mapped(_, _)));
+        assert_eq!(mapped, g);
+        assert_eq!(mapped.at(e, n), g.at(e, n));
+        assert_eq!(
+            mapped.tile_rgba(12, 2151, 1435, ramp),
+            g.tile_rgba(12, 2151, 1435, ramp)
+        );
     }
 }

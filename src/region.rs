@@ -662,7 +662,7 @@ mod tests {
     #[test]
     fn with_the_view_weight_up_the_via_goes_to_the_viewpoint() {
         use crate::import::ch1903::{lv95_to_wgs84, wgs84_to_lv95};
-        use crate::view::ViewGrid;
+        use crate::view::{GridBytes, ViewGrid};
         let ll = |x: f64, y: f64| LatLon {
             lat: 46.0 + y / 111_195.0,
             lon: 7.0 + x / (111_195.0 * 46f64.to_radians().cos()),
@@ -688,15 +688,15 @@ mod tests {
             .collect();
         let pick = |view: f32| {
             let g = graph();
-            g.set_view(&ViewGrid {
+            g.set_view(&[&ViewGrid {
                 crs: crate::crs::Crs::Lv95,
                 e0,
                 n0,
                 cell,
                 w,
                 h,
-                v: v.clone(),
-            });
+                v: GridBytes::Owned(v.clone()),
+            }]);
             let mut p = Profile::default();
             p.weights.view = view;
             let start = g.snap(ll(0.0, 0.0)).unwrap();

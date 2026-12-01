@@ -160,3 +160,59 @@ fn far_outside_the_grid_is_none() {
     assert!(g.snap_within(ll(40.0, 1.0), 500.0).is_none());
     assert!(g.snap_within(ll(50.0, 12.0), 500.0).is_none());
 }
+
+#[test]
+fn start_snaps_to_nearest_even_on_island() {
+    use trail_calc::graph::Access;
+    let dlat = |m: f64| m / M_LAT;
+    // Big component 40 m south (connected chain of 4 edges), 2-edge island 10 m north.
+    let mut w = GraphWriter::new(0);
+    let mut add_chain = |pts: &[(f64, f64)]| -> Vec<u32> {
+        let nodes: Vec<_> = pts
+            .iter()
+            .map(|&(la, lo)| w.add_node(ll(la, lo), 0.0))
+            .collect();
+        nodes
+            .windows(2)
+            .enumerate()
+            .map(|(i, ab)| {
+                let (p, q) = (pts[i], pts[i + 1]);
+                w.add_edge(
+                    ab[0],
+                    ab[1],
+                    EdgeAttrs::default(),
+                    &[(p.0, p.1, 0.0), (q.0, q.1, 0.0)],
+                )
+            })
+            .collect()
+    };
+    let main_edges = add_chain(&[
+        (46.0 - dlat(40.0), 7.0),
+        (46.0 - dlat(40.0), 7.002),
+        (46.0 - dlat(40.0), 7.004),
+        (46.0 - dlat(40.0), 7.006),
+        (46.0 - dlat(40.0), 7.008),
+    ]);
+    let island_edges = add_chain(&[
+        (46.0 + dlat(10.0), 7.003),
+        (46.0 + dlat(10.0), 7.004),
+        (46.0 + dlat(10.0), 7.005),
+    ]);
+    let g = Graph::from_bytes(w.finish()).unwrap();
+    let s = g
+        .snap_start(
+            ll(46.0, 7.0035),
+            150.0,
+            Access {
+                max_sac: 6,
+                tlm_only: false,
+            },
+            |_| true,
+        )
+        .unwrap();
+    assert!(
+        island_edges.contains(&s.edge) && !main_edges.contains(&s.edge),
+        "expected island edge, got {}",
+        s.edge
+    );
+}

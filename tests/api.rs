@@ -7,7 +7,7 @@ use tower::ServiceExt;
 use trail_calc::graph::{flags, EdgeAttrs, Graph, GraphWriter, LatLon, Surface};
 use trail_calc::server::{app, ServerConfig};
 use trail_calc::shard::Shard;
-use trail_calc::view::ViewGrid;
+use trail_calc::view::{GridBytes, ViewGrid};
 
 const LAT: f64 = 46.9;
 
@@ -634,7 +634,7 @@ async fn tile_merges_shards() {
             cell,
             w,
             h,
-            v: vec![200; w * h],
+            v: GridBytes::Owned(vec![200; w * h]),
         }))
     };
     let mut shards = two_shards();

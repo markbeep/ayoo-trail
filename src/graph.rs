@@ -1012,16 +1012,21 @@ impl Graph {
         })
     }
 
-    /// Attach view scores (D100): each edge gets the mean over its vertices, each node its cell.
-    /// Call before the first `hot_edge`; later calls are ignored.
-    pub fn set_view(&self, grid: &crate::view::ViewGrid) {
+    /// Attach view scores (D100): each edge gets the mean over its vertices, each node its cell,
+    /// using the first grid with data at each sample. Empty `grids` is a no-op so `has_view()`
+    /// stays `false`. Call before the first `hot_edge`; later calls are ignored.
+    pub fn set_view(&self, grids: &[&crate::view::ViewGrid]) {
+        if grids.is_empty() {
+            return;
+        }
         use rayon::prelude::*;
+        let at = |lat: f64, lon: f64| grids.iter().find_map(|g| g.at_wgs84(lat, lon));
         let edges = (0..self.edge_count() as u32)
             .into_par_iter()
             .map(|e| {
                 let (mut sum, mut n) = (0u32, 0u32);
                 for (lat, lon, _) in self.edge_geometry(e) {
-                    if let Some(v) = grid.at_wgs84(lat, lon) {
+                    if let Some(v) = at(lat, lon) {
                         (sum, n) = (sum + v as u32, n + 1);
                     }
                 }
@@ -1036,7 +1041,7 @@ impl Graph {
             .into_par_iter()
             .map(|v| {
                 let p = self.node(v);
-                grid.at_wgs84(p.lat, p.lon).unwrap_or(0)
+                at(p.lat, p.lon).unwrap_or(0)
             })
             .collect();
         let _ = self.edge_view.set(edges);

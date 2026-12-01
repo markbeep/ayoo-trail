@@ -6,7 +6,7 @@ use geo::Polygon;
 use crate::crs::Crs;
 use crate::graph::LatLon;
 use crate::import::landcover::PolyIndex;
-use crate::view::ViewGrid;
+use crate::view::{GridBytes, ViewGrid};
 
 pub const CELL_M: f64 = 100.0;
 /// Box-blur radius in cells, three passes (~Gaussian): reach ±3 cells (~300 m) for roads,
@@ -70,9 +70,11 @@ fn finish(
         cell: CELL_M,
         w,
         h,
-        v: v.iter()
-            .map(|x| (x / peak * 255.0).round().clamp(0.0, 255.0) as u8)
-            .collect(),
+        v: GridBytes::Owned(
+            v.iter()
+                .map(|x| (x / peak * 255.0).round().clamp(0.0, 255.0) as u8)
+                .collect(),
+        ),
     }
 }
 

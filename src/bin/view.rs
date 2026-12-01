@@ -11,7 +11,7 @@ use tracing_subscriber::EnvFilter;
 use trail_calc::import::alti3d::Alti3dTiles;
 use trail_calc::import::glo30::Glo30Tiles;
 use trail_calc::import::region;
-use trail_calc::view::{sample_dem, view_scores, ViewGrid, CELL_M};
+use trail_calc::view::{sample_dem, view_scores, GridBytes, ViewGrid, CELL_M};
 
 /// Paths default to `$DATA_DIR` (default `./data`).
 #[derive(Parser)]
@@ -118,7 +118,7 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
         cell: CELL_M,
         w,
         h,
-        v,
+        v: GridBytes::Owned(v),
     }
     .write(&out)?;
     println!("wrote {}", out.display());

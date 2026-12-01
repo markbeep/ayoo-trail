@@ -72,7 +72,7 @@ fn load(dir: &Path) -> io::Result<Shard> {
         .access(),
     );
     if let Some(v) = &view {
-        g.set_view(v); // before the routing records are packed
+        g.set_view(&[v.as_ref()]); // before the routing records are packed
     }
     if g.edge_count() > 0 {
         g.hot_edge(0); // pack the routing records now too

@@ -223,3 +223,56 @@ fn empty_graph_round_trips() {
         (0.0, 0.0, 0.0, 0.0)
     );
 }
+
+#[test]
+fn set_view_empty_leaves_has_view_false() {
+    let mut w = GraphWriter::new(0);
+    let a = w.add_node(ll(46.0, 7.0), 0.0);
+    let b = w.add_node(ll(46.0, 7.001), 0.0);
+    w.add_edge(
+        a,
+        b,
+        EdgeAttrs::default(),
+        &[(46.0, 7.0, 0.0), (46.0, 7.001, 0.0)],
+    );
+    let g = Graph::from_bytes(w.finish()).unwrap();
+    g.set_view(&[]);
+    assert!(!g.has_view());
+}
+
+#[test]
+fn set_view_uses_first_grid_with_data() {
+    use trail_calc::crs::Crs;
+    use trail_calc::import::ch1903::wgs84_to_lv95;
+    use trail_calc::view::{GridBytes, ViewGrid};
+
+    let p = ll(46.5, 7.5);
+    let mut w = GraphWriter::new(0);
+    let a = w.add_node(p, 0.0);
+    let b = w.add_node(ll(46.501, 7.501), 0.0);
+    w.add_edge(
+        a,
+        b,
+        EdgeAttrs::default(),
+        &[(p.lat, p.lon, 0.0), (46.501, 7.501, 0.0)],
+    );
+    let g = Graph::from_bytes(w.finish()).unwrap();
+
+    let (e, n) = wgs84_to_lv95(p.lat, p.lon);
+    let make = |score| ViewGrid {
+        crs: Crs::Lv95,
+        e0: e - 5000.0,
+        n0: n + 5000.0,
+        cell: 10_000.0,
+        w: 1,
+        h: 1,
+        v: GridBytes::Owned(vec![score]),
+    };
+    let g_zero = make(0);
+    let g_first = make(111);
+    let g_second = make(222);
+    g.set_view(&[&g_zero, &g_first, &g_second]);
+    assert!(g.has_view());
+    assert_eq!(g.node_view(a), 111);
+    assert_eq!(g.hot_edge(0).view, 111);
+}

@@ -160,24 +160,6 @@ fn off_network_start_is_an_error() {
 }
 
 #[test]
-fn start_next_to_an_island_snaps_to_the_main_network() {
-    // A 10 m stairs island 10 m from the start, the grid row 30 m away (Zürich HB in the CH graph).
-    let mut w = grid_writer(15, 200.0);
-    let (p, q) = (at(1050.0, 1230.0), at(1060.0, 1230.0));
-    let (a, b) = (w.add_node(p, 500.0), w.add_node(q, 500.0));
-    let attrs = EdgeAttrs {
-        length_m: 10.0,
-        surface: Surface::Gravel,
-        ..Default::default()
-    };
-    w.add_edge(a, b, attrs, &[(p.lat, p.lon, 500.0), (q.lat, q.lon, 500.0)]);
-    let g = Graph::from_bytes(w.finish()).unwrap();
-
-    let loops = generate(&g, &req(at(1055.0, 1220.0), 6_000.0)).unwrap();
-    assert!(!loops.is_empty(), "start stayed on the island");
-}
-
-#[test]
 fn components_follow_the_sac_limit() {
     // Grid node 0 –(T5 edge)– x –(easy edge)– y: x–y is an island unless T5 is allowed.
     let mut w = grid_writer(3, 200.0);

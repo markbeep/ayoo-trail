@@ -568,20 +568,20 @@ fn at_most_ten_must_areas() {
 #[test]
 fn view_is_neutral_at_weight_zero_and_cheaper_with_a_better_view() {
     use trail_calc::import::ch1903::wgs84_to_lv95;
-    use trail_calc::view::ViewGrid;
+    use trail_calc::view::{GridBytes, ViewGrid};
     let (e, n) = wgs84_to_lv95(46.0, 7.0);
     let factor = |score: u8, weight: f32| {
         let g = one_edge(100.0, gravel());
         // one 10 km cell around the edge
-        g.set_view(&ViewGrid {
+        g.set_view(&[&ViewGrid {
             crs: trail_calc::crs::Crs::Lv95,
             e0: e - 5000.0,
             n0: n + 5000.0,
             cell: 10_000.0,
             w: 1,
             h: 1,
-            v: vec![score],
-        });
+            v: GridBytes::Owned(vec![score]),
+        }]);
         let w = Weights {
             view: weight,
             ..Weights::default()
