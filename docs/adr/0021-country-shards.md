@@ -1,6 +1,6 @@
 # 0021: Coverage grows by country shards
 
-Date: 2026-12-01. Source: owner. Lifts the design.md non-goal "Coverage outside Switzerland".
+Date: 2026-12-01. Source: owner. Lifts the design.md non-goal "Coverage outside Switzerland". Serving model superseded by ADR 0023.
 
 ## Decision
 
