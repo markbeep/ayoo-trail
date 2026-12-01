@@ -38,11 +38,11 @@ smoke:
 
 # Build cells and $DATA_DIR/<region>/{town,roads}.bin,meta.json from data/raw (`just import ch --force` to rebuild; default demo).
 import REGION="demo" *ARGS:
-    cargo run --release --bin trail-calc-import -- --region {{REGION}} {{ARGS}}
+    cargo run --release --bin trail-calc-import -- --region {{ REGION }} {{ ARGS }}
 
 # Build data/<region>/view.bin, the 360° view scores, from data/raw/alti3d or glo30 (D100; ~80 s for ch).
 view REGION="demo" *ARGS:
-    cargo run --release --bin trail-calc-view -- --region {{REGION}} {{ARGS}}
+    cargo run --release --bin trail-calc-view -- --region {{ REGION }} {{ ARGS }}
 
 # Fetches next year's timetable if published, else this year's. After the December
 # timetable change: delete data/raw/gtfs, then `just transit ch --force`.
@@ -52,7 +52,7 @@ transit REGION="ch" *ARGS:
     #!/usr/bin/env bash
     set -euo pipefail
     raw=data/raw
-    if [ "{{REGION}}" = ch ] && [ ! -f "$raw/gtfs/stop_times.txt" ]; then
+    if [ "{{ REGION }}" = ch ] && [ ! -f "$raw/gtfs/stop_times.txt" ]; then
       mkdir -p "$raw/gtfs"
       y=$(date +%Y)
       for year in $((y + 1)) "$y"; do
@@ -65,14 +65,14 @@ transit REGION="ch" *ARGS:
       unzip -o -q -d "$raw/gtfs" "$raw/gtfs.zip"
       rm -f "$raw/gtfs.zip"
     fi
-    cargo run --release --bin trail-calc-transit -- --region {{REGION}} {{ARGS}}
+    cargo run --release --bin trail-calc-transit -- --region {{ REGION }} {{ ARGS }}
 
 # Fetch inputs into data/raw (`just data REGION=demo|ch|de`): OSM, swissALTI3D 2 m tiles and
 # Wanderwege for demo|ch; OSM, Copernicus GLO-30 tiles and DELFI GTFS (gtfs.de) for de.
 data REGION="demo":
     #!/usr/bin/env bash
     set -euo pipefail
-    region="{{REGION}}"; region="${region#REGION=}"
+    region="{{ REGION }}"; region="${region#REGION=}"
     case "$region" in
       demo) bbox=8.95,47.10,9.22,47.34 ;;
       ch) bbox=5.9,45.8,10.6,47.9 ;;

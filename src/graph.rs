@@ -571,19 +571,7 @@ impl GraphWriter {
         counts.snap = snap_seg.len();
         let l = layout(counts);
 
-        let mut header = [0u8; HEADER_LEN];
-        header[0..4].copy_from_slice(&MAGIC);
-        header[4..8].copy_from_slice(&VERSION.to_le_bytes());
-        header[8..16].copy_from_slice(&self.osm_date.to_le_bytes());
-        header[16..20].copy_from_slice(&(n as u32).to_le_bytes());
-        header[20..24].copy_from_slice(&(m as u32).to_le_bytes());
-        header[24..28].copy_from_slice(&(counts.geom as u32).to_le_bytes());
-        header[28..32].copy_from_slice(&(counts.anchors as u32).to_le_bytes());
-        for (i, v) in bbox.iter().enumerate() {
-            header[32 + 4 * i..36 + 4 * i].copy_from_slice(&v.to_le_bytes());
-        }
-        header[48] = self.dem_source;
-        header[52..56].copy_from_slice(&(counts.snap as u32).to_le_bytes());
+        let header = header(self.osm_date, counts, bbox, self.dem_source);
 
         let mut out = SectionWriter { w, pos: 0 };
         out.put(0, &header)?;
@@ -595,31 +583,15 @@ impl GraphWriter {
         let elev: Vec<i16> = self.nodes.iter().map(|x| round_i16(x.1)).collect();
         out.put(l.node_elev, bytemuck::cast_slice(&elev))?;
 
-        // CSR: each edge appears at `from` (forward) and `to` (backward).
-        let mut first = vec![0u32; n + 1];
-        for e in &self.edges {
-            first[e.from as usize + 1] += 1;
-            first[e.to as usize + 1] += 1;
-        }
-        for i in 0..n {
-            first[i + 1] += first[i];
-        }
-        let mut cursor = first.clone();
-        let mut adj = vec![0u32; 2 * m];
-        for (i, e) in self.edges.iter().enumerate() {
-            let c = &mut cursor[e.from as usize];
-            adj[*c as usize] = (i as u32) << 1;
-            *c += 1;
-            let c = &mut cursor[e.to as usize];
-            adj[*c as usize] = ((i as u32) << 1) | 1;
-            *c += 1;
-        }
+        let from: Vec<u32> = self.edges.iter().map(|e| e.from).collect();
+        let to: Vec<u32> = self.edges.iter().map(|e| e.to).collect();
+        let (first, adj) = csr(n, &from, &to);
         out.put(l.node_first, bytemuck::cast_slice(&first))?;
         out.put(l.adj, bytemuck::cast_slice(&adj))?;
 
         let col = |f: fn(&StagedEdge) -> u32| -> Vec<u32> { self.edges.iter().map(f).collect() };
-        out.put(l.edge_from, bytemuck::cast_slice(&col(|e| e.from)))?;
-        out.put(l.edge_to, bytemuck::cast_slice(&col(|e| e.to)))?;
+        out.put(l.edge_from, bytemuck::cast_slice(&from))?;
+        out.put(l.edge_to, bytemuck::cast_slice(&to))?;
         out.put(
             l.edge_len_cm,
             bytemuck::cast_slice(&col(|e| (e.attrs.length_m * 100.0).round() as u32)),
@@ -676,6 +648,44 @@ impl GraphWriter {
     }
 }
 
+fn header(osm_date: i64, c: Counts, bbox: [f32; 4], dem_source: u8) -> [u8; HEADER_LEN] {
+    let mut h = [0u8; HEADER_LEN];
+    h[0..4].copy_from_slice(&MAGIC);
+    h[4..8].copy_from_slice(&VERSION.to_le_bytes());
+    h[8..16].copy_from_slice(&osm_date.to_le_bytes());
+    h[16..20].copy_from_slice(&(c.nodes as u32).to_le_bytes());
+    h[20..24].copy_from_slice(&(c.edges as u32).to_le_bytes());
+    h[24..28].copy_from_slice(&(c.geom as u32).to_le_bytes());
+    h[28..32].copy_from_slice(&(c.anchors as u32).to_le_bytes());
+    for (i, v) in bbox.iter().enumerate() {
+        h[32 + 4 * i..36 + 4 * i].copy_from_slice(&v.to_le_bytes());
+    }
+    h[48] = dem_source;
+    h[52..56].copy_from_slice(&(c.snap as u32).to_le_bytes());
+    h
+}
+
+/// CSR over `n` nodes: each edge appears at `from` (forward) and `to` (backward).
+fn csr(n: usize, from: &[u32], to: &[u32]) -> (Vec<u32>, Vec<u32>) {
+    let mut first = vec![0u32; n + 1];
+    for (&f, &t) in from.iter().zip(to) {
+        first[f as usize + 1] += 1;
+        first[t as usize + 1] += 1;
+    }
+    for i in 0..n {
+        first[i + 1] += first[i];
+    }
+    let mut cursor = first.clone();
+    let mut adj = vec![0u32; 2 * from.len()];
+    for (i, (&f, &t)) in from.iter().zip(to).enumerate() {
+        adj[cursor[f as usize] as usize] = (i as u32) << 1;
+        cursor[f as usize] += 1;
+        adj[cursor[t as usize] as usize] = ((i as u32) << 1) | 1;
+        cursor[t as usize] += 1;
+    }
+    (first, adj)
+}
+
 /// Writes byte runs at increasing offsets, zero-filling the gaps.
 struct SectionWriter<'a, W: Write> {
     w: &'a mut W,
@@ -730,6 +740,48 @@ pub struct Graph {
     edge_view: OnceLock<Vec<u8>>,
     node_view: OnceLock<Vec<u8>>,
     snap_grid: SnapGrid,
+    /// Set by `concat`: each cell with its first global geometry index. Snapping reads their
+    /// indexes, so an assembled graph carries no snap index of its own (ADR 0023).
+    snap_parts: Vec<(Graph, u32)>,
+}
+
+fn section<T: Pod>(buf: &mut [u8], offset: usize, count: usize) -> &mut [T] {
+    bytemuck::cast_slice_mut(&mut buf[offset..offset + count * size_of::<T>()])
+}
+
+/// Node column of every cell, written to its global ids. Last cell first, so the first
+/// cell's copy of a shared node is written last and wins.
+fn scatter<T: Pod>(
+    buf: &mut [u8],
+    offset: usize,
+    nodes: usize,
+    cells: &[Graph],
+    maps: &[Vec<u32>],
+    src: fn(&Layout) -> usize,
+) {
+    let dst = section::<T>(buf, offset, nodes);
+    for (g, map) in cells.iter().zip(maps).rev() {
+        for (&v, &to) in g.col::<T>(src(&g.layout), g.counts.nodes).iter().zip(map) {
+            dst[to as usize] = v;
+        }
+    }
+}
+
+/// Column of every cell, back to back.
+fn concat_col<T: Pod>(
+    buf: &mut [u8],
+    offset: usize,
+    cells: &[Graph],
+    src: fn(&Layout) -> usize,
+    len: fn(&Counts) -> usize,
+) {
+    let dst = section::<T>(buf, offset, cells.iter().map(|g| len(&g.counts)).sum());
+    let mut at = 0;
+    for g in cells {
+        let s = g.col::<T>(src(&g.layout), len(&g.counts));
+        dst[at..at + s.len()].copy_from_slice(s);
+        at += s.len();
+    }
 }
 
 fn le_u32(b: &[u8], at: usize) -> u32 {
@@ -774,6 +826,147 @@ impl Graph {
             return Err(GraphError::Truncated);
         }
         Graph::from_backing(Backing::Mapped(mmap, offset, len))
+    }
+
+    /// Packs cell graphs into one without staging (ADR 0023). `maps[i][local]` is the global
+    /// id of cell `i`'s node, `nodes` the global count; a node shared by several cells keeps
+    /// the first one's position, as the staged writer did. `None` means cancelled.
+    pub(crate) fn concat(
+        cells: Vec<Graph>,
+        maps: &[Vec<u32>],
+        nodes: usize,
+        cancel: &AtomicBool,
+    ) -> Option<Graph> {
+        let sum = |f: fn(&Counts) -> usize| cells.iter().map(|g| f(&g.counts)).sum::<usize>();
+        let (m, geom, anchors) = (sum(|c| c.edges), sum(|c| c.geom), sum(|c| c.anchors));
+        let osm_date = cells.iter().map(|g| g.osm_date).max().unwrap_or(0);
+        let dem = cells
+            .iter()
+            .map(|g| g.dem_source)
+            .find(|&d| d != 0)
+            .unwrap_or(0);
+        // The writer's bbox covers geometry, or nodes when there is none; cell bboxes are
+        // the same f32 extremes, so their union matches it exactly.
+        let mut bb = [
+            f32::INFINITY,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NEG_INFINITY,
+        ];
+        for b in cells
+            .iter()
+            .filter(|g| geom == 0 || g.counts.geom > 0)
+            .map(|g| g.bbox)
+        {
+            bb[0] = bb[0].min(b.min_lat as f32);
+            bb[1] = bb[1].min(b.min_lon as f32);
+            bb[2] = bb[2].max(b.max_lat as f32);
+            bb[3] = bb[3].max(b.max_lon as f32);
+        }
+        if bb[0] > bb[2] {
+            bb = [0.0; 4];
+        }
+        let grid = SnapGrid::new(Bbox {
+            min_lat: bb[0] as f64,
+            min_lon: bb[1] as f64,
+            max_lat: bb[2] as f64,
+            max_lon: bb[3] as f64,
+        });
+        let counts = Counts {
+            nodes,
+            edges: m,
+            geom,
+            anchors,
+            cells: grid.cells(),
+            snap: 0,
+        };
+        let l = layout(counts);
+
+        let (mut from, mut to, mut gstart) = (
+            Vec::with_capacity(m),
+            Vec::with_capacity(m),
+            Vec::with_capacity(m),
+        );
+        let mut offsets = Vec::with_capacity(cells.len());
+        let mut goff = 0u32;
+        for (g, map) in cells.iter().zip(maps) {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            let (gl, em) = (&g.layout, g.counts.edges);
+            from.extend(
+                g.col::<u32>(gl.edge_from, em)
+                    .iter()
+                    .map(|&v| map[v as usize]),
+            );
+            to.extend(
+                g.col::<u32>(gl.edge_to, em)
+                    .iter()
+                    .map(|&v| map[v as usize]),
+            );
+            gstart.extend(
+                g.col::<u32>(gl.edge_geom_start, em)
+                    .iter()
+                    .map(|&s| s + goff),
+            );
+            offsets.push(goff);
+            goff += g.counts.geom as u32;
+        }
+        let (first, adj) = csr(nodes, &from, &to);
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+
+        let mut words = vec![0u64; l.total.div_ceil(8)];
+        {
+            let buf = &mut bytemuck::cast_slice_mut::<u64, u8>(&mut words)[..l.total];
+            buf[..HEADER_LEN].copy_from_slice(&header(osm_date, counts, bb, dem));
+            scatter::<f32>(buf, l.node_lat, nodes, &cells, maps, |l| l.node_lat);
+            scatter::<f32>(buf, l.node_lon, nodes, &cells, maps, |l| l.node_lon);
+            scatter::<i16>(buf, l.node_elev, nodes, &cells, maps, |l| l.node_elev);
+            section::<u32>(buf, l.node_first, nodes + 1).copy_from_slice(&first);
+            section::<u32>(buf, l.adj, 2 * m).copy_from_slice(&adj);
+            section::<u32>(buf, l.edge_from, m).copy_from_slice(&from);
+            section::<u32>(buf, l.edge_to, m).copy_from_slice(&to);
+            section::<u32>(buf, l.edge_geom_start, m).copy_from_slice(&gstart);
+            let edges = |c: &Counts| c.edges;
+            concat_col::<u32>(buf, l.edge_len_cm, &cells, |l| l.edge_len_cm, edges);
+            concat_col::<i16>(buf, l.edge_gain, &cells, |l| l.edge_gain, edges);
+            concat_col::<i16>(buf, l.edge_loss, &cells, |l| l.edge_loss, edges);
+            concat_col::<u8>(
+                buf,
+                l.edge_grade,
+                &cells,
+                |l| l.edge_grade,
+                |c| GRADE_BANDS * c.edges,
+            );
+            concat_col::<u8>(buf, l.edge_surface, &cells, |l| l.edge_surface, edges);
+            concat_col::<u8>(buf, l.edge_sac, &cells, |l| l.edge_sac, edges);
+            concat_col::<u8>(buf, l.edge_highway, &cells, |l| l.edge_highway, edges);
+            concat_col::<u8>(buf, l.edge_forest, &cells, |l| l.edge_forest, edges);
+            concat_col::<u8>(buf, l.edge_urban, &cells, |l| l.edge_urban, edges);
+            concat_col::<u8>(buf, l.edge_official, &cells, |l| l.edge_official, edges);
+            concat_col::<u8>(buf, l.edge_flags, &cells, |l| l.edge_flags, edges);
+            concat_col::<u32>(buf, l.edge_geom_len, &cells, |l| l.edge_geom_len, edges);
+            let geom = |c: &Counts| c.geom;
+            concat_col::<f32>(buf, l.geom_lat, &cells, |l| l.geom_lat, geom);
+            concat_col::<f32>(buf, l.geom_lon, &cells, |l| l.geom_lon, geom);
+            concat_col::<i16>(buf, l.geom_z, &cells, |l| l.geom_z, geom);
+            let anchors = |c: &Counts| c.anchors;
+            concat_col::<f32>(buf, l.anchor_lat, &cells, |l| l.anchor_lat, anchors);
+            concat_col::<f32>(buf, l.anchor_lon, &cells, |l| l.anchor_lon, anchors);
+            concat_col::<u8>(buf, l.anchor_kind, &cells, |l| l.anchor_kind, anchors);
+            concat_col::<f32>(buf, l.anchor_weight, &cells, |l| l.anchor_weight, anchors);
+        }
+        let mut g = Graph::from_backing(Backing::Owned(words, l.total))
+            .expect("concatenated graph is valid");
+        g.snap_parts = cells.into_iter().zip(offsets).collect();
+        Some(g)
+    }
+
+    /// Cells this graph was concatenated from, with their geometry offsets; empty otherwise.
+    pub(crate) fn snap_parts(&self) -> &[(Graph, u32)] {
+        &self.snap_parts
     }
 
     fn from_backing(backing: Backing) -> Result<Graph, GraphError> {
@@ -826,6 +1019,7 @@ impl Graph {
             edge_view: OnceLock::new(),
             node_view: OnceLock::new(),
             snap_grid,
+            snap_parts: Vec::new(),
         };
         g.validate()?;
         Ok(g)

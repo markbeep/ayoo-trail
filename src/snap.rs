@@ -112,6 +112,27 @@ pub(crate) fn build_snap_index<'a>(
 }
 
 impl Graph {
+    /// Global geometry index of every indexed segment near `p` (within the box of half-side `r`
+    /// meters), from this graph's index or from its cells' indexes when concatenated.
+    fn snap_candidates(&self, p: LatLon, r: f64, mut f: impl FnMut(u32)) {
+        let mut visit = |g: &Graph, off: u32| {
+            let grid = g.snap_grid();
+            let (first, segs) = g.snap_cells();
+            let q = grid.proj.project(p);
+            for c in grid.cells_in([q[0] - r, q[1] - r], [q[0] + r, q[1] + r]) {
+                for &gi in &segs[first[c] as usize..first[c + 1] as usize] {
+                    f(gi + off);
+                }
+            }
+        };
+        if self.snap_parts().is_empty() {
+            visit(self, 0);
+        }
+        for (g, off) in self.snap_parts() {
+            visit(g, *off);
+        }
+    }
+
     pub fn snap(&self, p: LatLon) -> Option<Snap> {
         self.snap_within(p, SNAP_LIMIT_M)
     }
@@ -145,24 +166,21 @@ impl Graph {
         accept: impl Fn(u32) -> bool,
     ) -> Option<Snap> {
         let grid = self.snap_grid();
-        let (first, segs) = self.snap_cells();
         let q = grid.proj.project(p);
         // The projection drifts from true meters away from its reference latitude.
         let r = max_m as f64 * 1.05;
         let mut best: Option<(f64, u32, u32)> = None; // (dist², geometry index, edge)
-        for c in grid.cells_in([q[0] - r, q[1] - r], [q[0] + r, q[1] + r]) {
-            for &gi in &segs[first[c] as usize..first[c + 1] as usize] {
-                let (c, _) = closest_on_segment(q, self.geom_xy(gi), self.geom_xy(gi + 1));
-                let d2 = (c[0] - q[0]).powi(2) + (c[1] - q[1]).powi(2);
-                if d2 > r * r || best.is_some_and(|(b, _, _)| d2 >= b) {
-                    continue;
-                }
-                let (e, _) = self.geom_edge(gi);
-                if accept(e) {
-                    best = Some((d2, gi, e));
-                }
+        self.snap_candidates(p, r, |gi| {
+            let (c, _) = closest_on_segment(q, self.geom_xy(gi), self.geom_xy(gi + 1));
+            let d2 = (c[0] - q[0]).powi(2) + (c[1] - q[1]).powi(2);
+            if d2 > r * r || best.is_some_and(|(b, _, _)| d2 >= b) {
+                return;
             }
-        }
+            let (e, _) = self.geom_edge(gi);
+            if accept(e) {
+                best = Some((d2, gi, e));
+            }
+        });
         let (_, gi, edge) = best?;
         let (_, idx) = self.geom_edge(gi);
 

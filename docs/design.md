@@ -124,7 +124,11 @@ Cells are stored as `$DATA_DIR/cells/<res2 parent hex>/<cell hex>.bin` in the
 `AYCELL01` format: 8-byte magic, 8-byte `u64` graph byte length, an 8-byte-aligned
 packed `Graph` padded to 8 bytes, `u32` boundary-node count, and `(u32 local_node,
 u64 stitch_key)` pairs sorted by local node id. Requests assemble the needed
-cells into a single packed `Graph` in memory.
+cells into a single packed `Graph` in memory by concatenating the cells' columns
+(`Graph::concat`; stitched nodes renumbered, CSR rebuilt). The assembled graph
+has an empty snap index and keeps the mmapped cells instead: snapping takes
+candidate segments from each cell's index, offset by the cell's first geometry
+index, and measures them in the assembled projection.
 
 The `Graph` format itself (both inside a cell file and assembled in memory) is
 little-endian, struct-of-arrays, each section 8-byte aligned and read zero-copy.
