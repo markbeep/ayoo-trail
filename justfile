@@ -92,7 +92,8 @@ data REGION="demo":
           n=$(printf 'Copernicus_DSM_COG_10_N%02d_00_E%03d_00_DEM' "$lat" "$lon")
           f="$raw/glo30/$n.tif"
           [ -f "$f" ] && continue
-          code=$(curl -sSL --retry 3 -o "$f.part" -w '%{http_code}' "https://copernicus-dem-30m.s3.amazonaws.com/$n/$n.tif")
+          code=$(curl -sSL --retry 3 -o "$f.part" -w '%{http_code}' "https://copernicus-dem-30m.s3.amazonaws.com/$n/$n.tif") \
+            || { rc=$?; rm -f "$f.part"; exit "$rc"; }
           case "$code" in
             200) mv "$f.part" "$f" ;;
             403 | 404) rm -f "$f.part"; echo "GLO-30: no tile $n (HTTP $code), skipped" >&2 ;;
