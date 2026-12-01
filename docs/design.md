@@ -56,30 +56,32 @@ drag one point to adjust it, export the GPX.
 
 ```mermaid
 flowchart LR
-  OSM[OSM PBF] --> IMP[trail-calc-import]
-  DEM[swisstopo DEM] --> IMP
+  OSM[OSM PBFs + Natural Earth] --> IMP[trail-calc-import]
+  DEM[swisstopo DEM / GLO-30] --> IMP
   OFF[swissTLM3D Wanderwege] --> IMP
   LC[land cover] --> IMP
-  IMP --> GRAPH[("data/#lt;shard#gt;/graph.bin")]
-  GRAPH --> SRV[trail-calc-server]
+  IMP --> CELLS[("data/cells/&lt;parent&gt;/&lt;cell&gt;.bin")]
+  IMP --> META[("data/&lt;cc&gt;/meta.json, grids")]
+  CELLS --> SRV[trail-calc-server]
+  META --> SRV
   SRV --> WEB[Solid + MapLibre]
 ```
 
-Overlay PMTiles are produced by the same importer when the layer milestone
-lands; v1 has no tile endpoint.
-
 ### 6.1 Components
 
-- `trail-calc-import` (binary): builds `graph.bin` from raw sources. Offline,
-  idempotent, versioned by OSM date.
-- `trail-calc-server` (binary, axum): mmaps each `data/<shard>/graph.bin`,
-  serves the API and the static client.
+- `trail-calc-import` (binary): builds H3 resolution-5 cell files under
+  `data/cells/` and per-country grids + `meta.json` under `data/<cc>/` from raw
+  sources. Offline, idempotent, versioned by OSM date.
+- `trail-calc-server` (binary, axum): reads `data/<cc>/meta.json`, mmaps
+  optional `{view,town,roads}.bin` grids, loads `transit.bin` lazily per country,
+  and assembles only the needed cell files per request (`src/world.rs`,
+  `src/assemble.rs`).
 - `web/`: Solid + MapLibre client, built to static assets and served by the
   server in production; Vite dev server proxies the API in development.
 
 ### 6.2 Repo layout
 
-One Cargo crate with two binaries; `web/` next to it. Splitting into a
+One Cargo crate with the binaries; `web/` next to it. Splitting into a
 workspace is deferred until there is a reason.
 
 ```
@@ -87,10 +89,14 @@ Cargo.toml
 src/
   lib.rs
   graph.rs        graph format, load, snap
+  cells.rs        H3 resolution-5 cell math and edge cutting
+  cellfile.rs     cell partition and AYCELL01 file format
+  assemble.rs     per-request graph assembly from cell files
+  world.rs        World, country metadata/grids, cell footprints
   cost.rs         profile -> per-edge cost
   route.rs        A* and route assembly
   generate.rs     seeds, via placement, radius and climb tuning, dedup
-  region.rs       region packs and data providers
+  region.rs       per-request search region
   server.rs       axum app
   bin/import.rs
   bin/server.rs
@@ -102,26 +108,28 @@ justfile
 mise.toml
 ```
 
-### 6.3 Region packs (extensibility)
+### 6.3 Region config and per-edge labelling
 
-The engine, graph format, cost model, generator and API are region-agnostic.
-Only the import adapters know about a country. An import is driven by a
-`RegionPack`:
+The engine, cell format, cost model, generator and API are region-agnostic.
+Each edge is labelled at import by the Natural Earth country polygon containing
+its midpoint (`src/import/countries.rs`), which selects its DEM (`alti3d` or
+`glo30`) and trail rules (`official`/`tlm` for CH/LI, OSM hiking relations
+elsewhere). Border cells hold ways from all covered neighbours, cut
+deterministically at cell boundaries so requests route seamlessly across
+borders (ADR 0023).
 
-- boundary (bbox or polygon), OSM extract, DEM source;
-- optional providers: official trails, land cover, settlements, POIs.
+## 7. Graph and cell format
 
-Providers are traits (`OfficialTrails`, `LandCover`, ...). A missing provider
-leaves its factor neutral and the UI hides the corresponding claim (outside
-Switzerland: "official share unavailable"). Adding a country means writing its
-providers and tag rules; nothing else changes. Packs may carry a buffer and are
-merged at import, which is also the later path to cross-border loops.
+Cells are stored as `$DATA_DIR/cells/<res2 parent hex>/<cell hex>.bin` in the
+`AYCELL01` format: 8-byte magic, 8-byte `u64` graph byte length, an 8-byte-aligned
+packed `Graph` padded to 8 bytes, `u32` boundary-node count, and `(u32 local_node,
+u64 stitch_key)` pairs sorted by local node id. Requests assemble the needed
+cells into a single packed `Graph` in memory.
 
-## 7. Graph format
-
-Single file, mmap'd, little-endian. The header carries magic, version, OSM
-date and counts; section offsets are derived from one layout function shared by
-the writer and the reader.
+The `Graph` format itself (both inside a cell file and assembled in memory) is
+little-endian, struct-of-arrays, each section 8-byte aligned and read zero-copy.
+The header carries magic, version, OSM date and counts; section offsets are
+derived from one layout function shared by the writer and the reader.
 
 Sections are struct-of-arrays, each 8-byte aligned, read zero-copy.
 
@@ -430,27 +438,32 @@ link (D91) reproduces the loop until the graph is rebuilt.
 ## 12. Local setup and deployment
 
 - `mise` pins Rust, Node, just.
-- `just dev` runs the server and Vite with a proxy; requires at least one
-  `data/<shard>/graph.bin`. The server loads every such shard and runs each
-  request on the one that snaps its start closest (ADR 0021).
-- Each region's outputs go to `$DATA_DIR/<region>/` (ADR 0021): `graph.bin`,
-  `town.bin`, `roads.bin`, `view.bin`, `transit.bin`. Regions: `demo`, `ch`,
-  `de`. Raw inputs stay shared in `data/raw`.
-- `just data` fetches the sources: the Geofabrik CH PBF, swissALTI3D 2 m
-  tiles for the region bbox (STAC API) or DHM25, and the swissTLM3D Wanderwege
-  GPKG. Only curl, jq and unzip; no GDAL (D37). `just data de` fetches the
-  Geofabrik Germany PBF, GLO-30 tiles N47–N55 × E005–E015 into `raw/glo30`, and
-  the gtfs.de free Germany feed into `raw/gtfs-de` (ADR 0022).
+- `just dev` runs the server and Vite with a proxy; requires `data/cells/` and
+  at least one `data/<region>/meta.json` (else the server runs without routing).
+  The server reads `meta.json`, mmaps `{view,town,roads}.bin`, lazily loads
+  `transit.bin` via `geo::Contains` on country polygons, and assembles only the
+  H3 cells a request needs (ADR 0023).
+- Cell files live in `$DATA_DIR/cells/<res2 parent>/<cell>.bin`; per-region
+  outputs go to `$DATA_DIR/<region>/`: `meta.json`, `town.bin`, `roads.bin`,
+  `view.bin`, `transit.bin`. Regions: `demo`, `ch`, `de`. Raw inputs stay
+  shared in `data/raw`.
+- `just data` fetches the sources: Natural Earth admin-0 GeoJSON, the Geofabrik
+  CH PBF, swissALTI3D 2 m tiles for the region bbox (STAC API) or DHM25, and
+  the swissTLM3D Wanderwege GPKG. Only curl, jq and unzip; no GDAL (D37).
+  `just data de` fetches Natural Earth admin-0 GeoJSON, the Geofabrik Germany
+  PBF, GLO-30 tiles N47–N55 × E005–E015 into `raw/glo30`, and the gtfs.de free
+  Germany feed into `raw/gtfs-de` (ADR 0022).
 - `just transit [REGION]` (default `ch`) fetches the Swiss GTFS feed and builds
   `data/<region>/transit.bin` for the Travel time overlay (optional; without it
   `/api/travel` answers 503). `de` reads `raw/gtfs-de`.
-- `just import REGION=ch` builds the full graph; `REGION=demo` builds the
-  Wattwil–Ziegelbrücke bbox (D34); `de` builds Germany from OSM, GLO-30 and
-  hiking relations, skipping the swisstopo inputs. The DEM source is
-  configurable (D33); it defaults to alti3d for Swiss regions, glo30 otherwise.
+- `just import demo` builds cells for the Wattwil–Ziegelbrücke bbox (D34);
+  `just import ch` rebuilds all cells touching CH/LI; `just import de` rebuilds
+  all cells touching DE (reading CH's extract for shared border cells when CH is
+  covered). The DEM source is configurable (D33); it defaults to alti3d for
+  CH/LI edges, glo30 otherwise.
 - `docker compose up` is the full-stack path: an `import` service that exits
-  immediately if `data/<REGION>/graph.bin` exists (otherwise builds `REGION`, default
-  `demo`) and a `server` service that depends on its successful completion.
+  immediately if `data/<REGION>/meta.json` exists (otherwise builds `REGION`,
+  default `demo`), a `view` service, and a `server` service that serves `/data`.
 - `Dockerfile` (D64): multi-stage. `node:26.13.1-slim` builds the client
   (glibc, because the Solid compiler ships per-libc native binaries),
   `rust:1.100.0-alpine` builds static musl binaries, and the final stage is

@@ -35,8 +35,8 @@ fn unmerc_lat(y: f64) -> f64 {
     (PI * (1.0 - 2.0 * y)).sinh().atan().to_degrees()
 }
 
-/// Render `coords` (`[lon, lat]`) as W×H RGB.
-pub fn render(coords: &[[f64; 2]], view: Option<&ViewGrid>, terrain: &Terrain) -> Option<Vec<u8>> {
+/// Render `coords` (`[lon, lat]`) as W×H RGB, drawing the first view grid with data per pixel.
+pub fn render(coords: &[[f64; 2]], views: &[&ViewGrid], terrain: &Terrain) -> Option<Vec<u8>> {
     let pts: Vec<(f64, f64)> = coords.iter().map(|c| merc(c[1], c[0])).collect();
     let (x0, x1) = pts
         .iter()
@@ -118,9 +118,9 @@ pub fn render(coords: &[[f64; 2]], view: Option<&ViewGrid>, terrain: &Terrain) -
                     blend(&mut c, [255.0; 3], ((i - flat) / (1.0 - flat) * 0.5) as f32);
                 }
             }
-            if let Some(v) = view {
+            if !views.is_empty() {
                 let lon = unit(px as f64 + 0.5, 0.0).0 * 360.0 - 180.0;
-                if let Some(score) = v.at_wgs84(lat, lon) {
+                if let Some(score) = views.iter().find_map(|v| v.at_wgs84(lat, lon)) {
                     let r = ramp(score);
                     blend(
                         &mut c,
@@ -141,12 +141,8 @@ pub fn render(coords: &[[f64; 2]], view: Option<&ViewGrid>, terrain: &Terrain) -
 }
 
 /// `render` as a JPEG: ~140 kB where a PNG is ~1 MB, over what chat apps fetch for a preview.
-pub fn render_jpeg(
-    coords: &[[f64; 2]],
-    view: Option<&ViewGrid>,
-    terrain: &Terrain,
-) -> Option<Vec<u8>> {
-    let rgb = render(coords, view, terrain)?;
+pub fn render_jpeg(coords: &[[f64; 2]], views: &[&ViewGrid], terrain: &Terrain) -> Option<Vec<u8>> {
+    let rgb = render(coords, views, terrain)?;
     let mut buf = Vec::new();
     jpeg_encoder::Encoder::new(&mut buf, 85)
         .encode(&rgb, W as u16, H as u16, jpeg_encoder::ColorType::Rgb)
@@ -261,8 +257,8 @@ mod tests {
             [7.38, 46.91],
             [7.38, 46.89],
         ];
-        let buf = render(&lp, None, &terrain).unwrap();
-        assert!(render_jpeg(&lp, None, &terrain)
+        let buf = render(&lp, &[], &terrain).unwrap();
+        assert!(render_jpeg(&lp, &[], &terrain)
             .unwrap()
             .starts_with(&[0xFF, 0xD8]));
         let px = |x: usize, y: usize| &buf[(y * W + x) * 3..(y * W + x) * 3 + 3];
@@ -276,5 +272,24 @@ mod tests {
         // NW slopes are lit and SE slopes shaded, both away from plain land.
         let (nw, se) = (px(W / 2 - 40, H / 2 - 40), px(W / 2 + 40, H / 2 + 40));
         assert!(nw[0] > se[0] + 20, "{nw:?} {se:?}");
+
+        // Multiple view grids: falls through zero/outside to the first grid with data.
+        let crs = crate::crs::Crs::Lv95;
+        let (e, n) = crs.fwd(46.9, 7.4);
+        let empty = ViewGrid {
+            crs,
+            e0: e - 5000.0,
+            n0: n + 5000.0,
+            cell: 10_000.0,
+            w: 1,
+            h: 1,
+            v: crate::view::GridBytes::Owned(vec![0]),
+        };
+        let hot = ViewGrid {
+            v: crate::view::GridBytes::Owned(vec![255]),
+            ..empty.clone()
+        };
+        let with_views = render(&lp, &[&empty, &hot], &terrain).unwrap();
+        assert_ne!(with_views, buf);
     }
 }

@@ -24,9 +24,9 @@ async fn main() -> std::io::Result<()> {
     let data = std::env::var_os("DATA_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("data"));
-    let shards = trail_calc::shard::load_shards(&data)?;
-    if shards.is_empty() {
-        tracing::warn!(data = %data.display(), "no <shard>/graph.bin found, running without routing");
+    let world = std::sync::Arc::new(trail_calc::world::World::open(&data)?);
+    if world.countries.is_empty() {
+        tracing::warn!(data = %data.display(), "no cells/ and countries found, running without routing");
     }
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
@@ -35,7 +35,7 @@ async fn main() -> std::io::Result<()> {
         listener,
         app(ServerConfig {
             static_dir,
-            shards: shards.into(),
+            world,
             windy_key: std::env::var("WINDY_API_KEY").ok(),
         }),
     )

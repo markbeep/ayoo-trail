@@ -1,29 +1,25 @@
 #!/usr/bin/env bash
-# End-to-end smoke: health, generate and route against a real graph (`just smoke`).
+# End-to-end smoke: builds demo cells in an isolated DATA_DIR, then checks health, generate and route (`just smoke`).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if [ ! -f data/demo/graph.bin ]; then
-  just import demo
-fi
-
-cargo build --release --bin trail-calc-server
-
 LOG="$(mktemp)"
-# A data dir with data/demo as its only shard, so other shards in data/ don't slow the start.
-SHARDS="$(mktemp -d)"
-ln -s "$PWD/data/demo" "$SHARDS/demo"
+DATA="$(mktemp -d)"
+ln -s "$PWD/data/raw" "$DATA/raw"
 SERVER_PID=""
 cleanup() {
   if [ -n "$SERVER_PID" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
     kill "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
   fi
-  rm -rf "$LOG" "$SHARDS"
+  rm -rf "$LOG" "$DATA"
 }
 trap cleanup EXIT
 
-BIND=127.0.0.1:18080 DATA_DIR="$SHARDS" ./target/release/trail-calc-server >"$LOG" 2>&1 &
+DATA_DIR="$DATA" just import demo --force
+cargo build --release --bin trail-calc-server
+
+BIND=127.0.0.1:18080 DATA_DIR="$DATA" ./target/release/trail-calc-server >"$LOG" 2>&1 &
 SERVER_PID=$!
 
 up=0

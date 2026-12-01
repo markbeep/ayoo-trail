@@ -2,40 +2,60 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use std::path::PathBuf;
+use std::sync::Arc;
 use tower::ServiceExt;
+use trail_calc::graph::Bbox;
 use trail_calc::server::{app, ServerConfig};
-use trail_calc::shard::Shard;
+use trail_calc::transit::LazyTransit;
+use trail_calc::world::{Country, World};
 
 fn config(static_dir: PathBuf) -> ServerConfig {
+    let cells = static_dir.join("cells");
     ServerConfig {
         static_dir,
-        shards: Vec::new().into(),
+        world: Arc::new(World {
+            cells,
+            countries: Vec::new(),
+        }),
         windy_key: None,
     }
 }
 
-/// `config` with one shard on a one-node graph, set up by `f`.
-fn with_shard(f: impl FnOnce(&mut Shard)) -> ServerConfig {
-    let mut w = trail_calc::graph::GraphWriter::new(0);
-    w.add_node(
-        trail_calc::graph::LatLon {
-            lat: 47.0,
-            lon: 8.0,
-        },
-        0.0,
+/// `config` with one country covering (46.9..47.1, 7.9..8.4), set up by `f`.
+fn with_country(f: impl FnOnce(&mut Country)) -> ServerConfig {
+    let static_dir = fixture_dist();
+    let poly = geo::Polygon::new(
+        geo::LineString::from(vec![
+            (7.9, 46.9),
+            (8.4, 46.9),
+            (8.4, 47.1),
+            (7.9, 47.1),
+            (7.9, 46.9),
+        ]),
+        vec![],
     );
-    let mut s = Shard {
-        name: "ch".into(),
-        graph: std::sync::Arc::new(trail_calc::graph::Graph::from_bytes(w.finish()).unwrap()),
+    let mut c = Country {
+        code: "ch".into(),
+        bbox: Bbox {
+            min_lat: 46.9,
+            min_lon: 7.9,
+            max_lat: 47.1,
+            max_lon: 8.4,
+        },
+        osm_date: 0,
+        polygons: geo::MultiPolygon(vec![poly]),
         view: None,
         town: None,
         roads: None,
-        transit: None,
+        transit: LazyTransit::from_path(static_dir.join("missing-transit.bin")),
     };
-    f(&mut s);
+    f(&mut c);
     ServerConfig {
-        shards: vec![s].into(),
-        ..config(fixture_dist())
+        world: Arc::new(World {
+            cells: static_dir.join("cells"),
+            countries: vec![c],
+        }),
+        ..config(static_dir)
     }
 }
 
@@ -101,7 +121,7 @@ async fn view_tiles_are_png_inside_the_grid_204_outside_and_404_without_view() {
         h: 100,
         v: GridBytes::Owned(vec![200; 10_000]),
     };
-    let with = || app(with_shard(|s| s.view = Some(Arc::new(grid.clone()))));
+    let with = || app(with_country(|c| c.view = Some(Arc::new(grid.clone()))));
     let res = with()
         .oneshot(
             Request::get("/api/tiles/view/12/2151/1435")
@@ -143,7 +163,7 @@ async fn heat_tiles_serve_per_layer_and_404_when_missing() {
         h: 100,
         v: GridBytes::Owned(vec![200; 10_000]),
     };
-    let with = || app(with_shard(|s| s.town = Some(Arc::new(grid.clone()))));
+    let with = || app(with_country(|c| c.town = Some(Arc::new(grid.clone()))));
     let res = with()
         .oneshot(
             Request::get("/api/tiles/town/12/2151/1435")
@@ -213,7 +233,7 @@ async fn post_travel(
 fn with_transit() -> ServerConfig {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/gtfs");
     let t = trail_calc::transit::Transit::build(&dir, None).unwrap();
-    with_shard(|s| s.transit = Some(std::sync::Arc::new(t)))
+    with_country(|c| c.transit = LazyTransit::from_loaded(Arc::new(t)))
 }
 
 #[tokio::test]

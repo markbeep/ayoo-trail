@@ -4,10 +4,14 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tower::ServiceExt;
-use trail_calc::graph::{flags, EdgeAttrs, Graph, GraphWriter, LatLon, Surface};
+use trail_calc::cellfile::{partition, write_cell};
+use trail_calc::cells::cut_at_cells;
+use trail_calc::graph::{flags, Bbox, EdgeAttrs, Graph, GraphWriter, LatLon, Surface};
+use trail_calc::import::CountryMeta;
 use trail_calc::server::{app, ServerConfig};
-use trail_calc::shard::Shard;
+use trail_calc::transit::LazyTransit;
 use trail_calc::view::{GridBytes, ViewGrid};
+use trail_calc::world::{Country, World};
 
 const LAT: f64 = 46.9;
 
@@ -25,13 +29,7 @@ fn attrs(len: f32, sac: u8) -> EdgeAttrs {
 }
 
 /// Path (46.9, 7.4)-(46.9, 7.402) in two ~76 m edges, a sac-5 spur, and a disconnected island.
-fn graph() -> Arc<Graph> {
-    graph_at(0.0)
-}
-
-/// `graph()` moved `dlat` degrees north.
-fn graph_at(dlat: f64) -> Arc<Graph> {
-    let ll = |lat: f64, lon: f64| ll(lat + dlat, lon);
+fn graph() -> GraphWriter {
     let mut w = GraphWriter::new(1_700_000_000);
     let n: Vec<u32> = [7.4, 7.401, 7.402]
         .iter()
@@ -61,7 +59,7 @@ fn graph_at(dlat: f64) -> Arc<Graph> {
         n[1],
         spur,
         attrs(111.0, 5),
-        &[(LAT + dlat, 7.401, 500.0), (46.901 + dlat, 7.401, 500.0)],
+        &[(LAT, 7.401, 500.0), (46.901, 7.401, 500.0)],
     );
     let (i0, i1) = (
         w.add_node(ll(46.95, 7.4), 500.0),
@@ -71,41 +69,46 @@ fn graph_at(dlat: f64) -> Arc<Graph> {
         i0,
         i1,
         attrs(76.0, 1),
-        &[(46.95 + dlat, 7.4, 500.0), (46.95 + dlat, 7.401, 500.0)],
+        &[(46.95, 7.4, 500.0), (46.95, 7.401, 500.0)],
     );
-    Arc::new(Graph::from_bytes(w.finish()).unwrap())
+    w
 }
 
-fn shard(name: &str, graph: Arc<Graph>) -> Shard {
-    Shard {
-        name: name.into(),
-        graph,
-        view: None,
-        town: None,
-        roads: None,
-        transit: None,
+struct TestApp {
+    _tmp: tempfile::TempDir,
+    router: axum::Router,
+}
+
+fn router(g: Option<GraphWriter>) -> TestApp {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path();
+    if let Some(mut w) = g {
+        let bbox = Graph::from_bytes(w.finish()).unwrap().bbox();
+        cut_at_cells(&mut w);
+        let cells_dir = data.join("cells");
+        for (id, (cw, boundary)) in partition(&w, |_| true) {
+            write_cell(&cells_dir, id, &cw, &boundary).unwrap();
+        }
+        std::fs::create_dir_all(data.join("a")).unwrap();
+        let meta = CountryMeta {
+            code: "a".into(),
+            bbox,
+            osm_date: w.osm_date(),
+            labels: vec!["AA".into()],
+            polygons: vec![],
+        };
+        std::fs::write(data.join("a/meta.json"), serde_json::to_vec(&meta).unwrap()).unwrap();
     }
-}
-
-fn config(static_dir: std::path::PathBuf, shards: Vec<Shard>) -> ServerConfig {
-    ServerConfig {
-        static_dir,
-        shards: shards.into(),
-        windy_key: None,
+    let world = Arc::new(World::open(data).unwrap());
+    let static_dir = data.to_path_buf();
+    TestApp {
+        _tmp: tmp,
+        router: app(ServerConfig {
+            static_dir,
+            world,
+            windy_key: None,
+        }),
     }
-}
-
-fn router(g: Option<Arc<Graph>>) -> axum::Router {
-    router_with(g.map(|g| shard("a", g)).into_iter().collect())
-}
-
-fn router_with(shards: Vec<Shard>) -> axum::Router {
-    app(config(std::env::temp_dir(), shards))
-}
-
-/// `graph()` as shard "a" and the same graph 1° north as shard "b".
-fn two_shards() -> Vec<Shard> {
-    vec![shard("a", graph()), shard("b", graph_at(1.0))]
 }
 
 async fn send(app: axum::Router, req: Request<Body>) -> (StatusCode, Value) {
@@ -116,24 +119,25 @@ async fn send(app: axum::Router, req: Request<Body>) -> (StatusCode, Value) {
     (status, json)
 }
 
-async fn post(g: Option<Arc<Graph>>, body: Value) -> (StatusCode, Value) {
+async fn post(g: Option<GraphWriter>, body: Value) -> (StatusCode, Value) {
     post_raw(g, body.to_string()).await
 }
 
-async fn post_raw(g: Option<Arc<Graph>>, body: String) -> (StatusCode, Value) {
+async fn post_raw(g: Option<GraphWriter>, body: String) -> (StatusCode, Value) {
     post_to(g, "/api/route", body).await
 }
 
-async fn generate(g: Option<Arc<Graph>>, body: Value) -> (StatusCode, Value) {
+async fn generate(g: Option<GraphWriter>, body: Value) -> (StatusCode, Value) {
     post_to(g, "/api/generate", body.to_string()).await
 }
 
-async fn post_to(g: Option<Arc<Graph>>, path: &str, body: String) -> (StatusCode, Value) {
+async fn post_to(g: Option<GraphWriter>, path: &str, body: String) -> (StatusCode, Value) {
     let req = Request::post(path)
         .header("content-type", "application/json")
         .body(Body::from(body))
         .unwrap();
-    send(router(g), req).await
+    let t = router(g);
+    send(t.router, req).await
 }
 
 fn two(a: (f64, f64), b: (f64, f64)) -> Value {
@@ -147,7 +151,8 @@ fn err(v: &Value) -> &str {
 #[tokio::test]
 async fn health_reports_graph_date_and_bbox() {
     let req = Request::get("/api/health").body(Body::empty()).unwrap();
-    let (status, v) = send(router(Some(graph())), req).await;
+    let t = router(Some(graph()));
+    let (status, v) = send(t.router, req).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(v["status"], "ok");
     assert_eq!(v["graph_date"], "2023-11-14");
@@ -481,14 +486,15 @@ async fn score_is_how_close_the_loop_gets_to_the_best_the_weights_allow() {
 
 #[tokio::test]
 async fn share_link_page_carries_a_link_preview() {
-    let dir = tempfile::tempdir().unwrap();
+    let t = router(Some(graph()));
+    let dir = t._tmp.path();
     std::fs::write(
-        dir.path().join("index.html"),
+        dir.join("index.html"),
         "<html><head><title>ayoo</title></head></html>",
     )
     .unwrap();
     let page = |uri: &'static str| {
-        let app = app(config(dir.path().to_path_buf(), vec![shard("a", graph())]));
+        let app = t.router.clone();
         async move {
             let res = app
                 .oneshot(
@@ -555,61 +561,7 @@ async fn generate_ab_rejects_too_many_stops_and_names_off_network_stop() {
 }
 
 #[tokio::test]
-async fn generate_in_second_shard() {
-    let body = json!({"start":{"lat":LAT + 1.0,"lon":7.4005},"distance_m":500,"count":2});
-    let req = Request::post("/api/generate")
-        .header("content-type", "application/json")
-        .body(Body::from(body.to_string()))
-        .unwrap();
-    let (status, v) = send(router_with(two_shards()), req).await;
-    assert_eq!(status, StatusCode::OK, "{v}");
-    let c0 = &v["routes"][0]["geometry"]["coordinates"][0];
-    assert!((c0[1].as_f64().unwrap() - (LAT + 1.0)).abs() < 0.01, "{c0}");
-}
-
-#[tokio::test]
-async fn cross_shard_stop_is_422() {
-    let send_to = |path: &'static str, body: Value| {
-        let req = Request::post(path)
-            .header("content-type", "application/json")
-            .body(Body::from(body.to_string()))
-            .unwrap();
-        send(router_with(two_shards()), req)
-    };
-    let (status, v) = send_to("/api/route", two((LAT, 7.4), (LAT + 1.0, 7.402))).await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(err(&v), "no trail near waypoint 2");
-    let body = json!({"start":{"lat":LAT + 1.0,"lon":7.4},"stops":[{"lat":LAT,"lon":7.402}],"distance_m":5000});
-    let (status, v) = send_to("/api/generate", body).await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(err(&v), "no trail near the finish");
-}
-
-#[tokio::test]
-async fn health_lists_shards() {
-    let req = Request::get("/api/health").body(Body::empty()).unwrap();
-    let (status, v) = send(router_with(two_shards()), req).await;
-    assert_eq!(status, StatusCode::OK);
-    let names: Vec<_> = v["shards"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| s["name"].as_str().unwrap())
-        .collect();
-    assert_eq!(names, ["a", "b"]);
-    assert_eq!(v["shards"][1]["view"], false);
-    assert!((v["shards"][1]["bbox"]["min_lat"].as_f64().unwrap() - 47.9).abs() < 1e-4);
-    let b = &v["bbox"];
-    assert!((b["min_lat"].as_f64().unwrap() - LAT).abs() < 1e-4, "{b}");
-    assert!((b["max_lat"].as_f64().unwrap() - 47.95).abs() < 1e-4, "{b}");
-    assert!((b["min_lon"].as_f64().unwrap() - 7.4).abs() < 1e-4, "{b}");
-    let req = Request::get("/api/health").body(Body::empty()).unwrap();
-    let (_, v) = send(router(None), req).await;
-    assert!(v["bbox"].is_null() && v["shards"].as_array().unwrap().is_empty());
-}
-
-#[tokio::test]
-async fn tile_merges_shards() {
+async fn tile_merges_countries() {
     // z=10 tile 536/359 (eastern CH): one grid on each side of its middle meridian.
     let (z, x, y) = (10u8, 536u32, 359u32);
     let n = f64::from(1u32 << z);
@@ -637,17 +589,42 @@ async fn tile_merges_shards() {
             v: GridBytes::Owned(vec![200; w * h]),
         }))
     };
-    let mut shards = two_shards();
-    shards[0].view = grid(5.0, 110.0);
-    shards[1].view = grid(146.0, 251.0);
-    let res = router_with(shards)
-        .oneshot(
-            Request::get(format!("/api/tiles/view/{z}/{x}/{y}"))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    let country = |code: &str, view: Option<Arc<ViewGrid>>| Country {
+        code: code.into(),
+        bbox: Bbox {
+            min_lat: 46.9,
+            min_lon: 7.4,
+            max_lat: 47.0,
+            max_lon: 7.5,
+        },
+        osm_date: 0,
+        polygons: geo::MultiPolygon(vec![]),
+        view,
+        town: None,
+        roads: None,
+        transit: LazyTransit::from_path(std::path::PathBuf::from("/nonexistent")),
+    };
+    let world_with = |countries| {
+        app(ServerConfig {
+            static_dir: std::env::temp_dir(),
+            world: Arc::new(World {
+                cells: std::env::temp_dir().join("cells"),
+                countries,
+            }),
+            windy_key: None,
+        })
+    };
+    let res = world_with(vec![
+        country("a", grid(5.0, 110.0)),
+        country("b", grid(146.0, 251.0)),
+    ])
+    .oneshot(
+        Request::get(format!("/api/tiles/view/{z}/{x}/{y}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
     let png = res.into_body().collect().await.unwrap().to_bytes();
     let mut dec = png::Decoder::new(std::io::Cursor::new(png.to_vec()))
@@ -658,8 +635,8 @@ async fn tile_merges_shards() {
     let alpha = |px: usize, py: usize| rgba[(py * 256 + px) * 4 + 3];
     assert!(alpha(40, 128) > 0 && alpha(215, 128) > 0);
     assert_eq!(alpha(128, 128), 0, "the gap between the grids stays empty");
-    // Neither shard has town data: 404.
-    let res = router_with(two_shards())
+    // Neither country has town data: 404.
+    let res = world_with(vec![country("a", None), country("b", None)])
         .oneshot(
             Request::get(format!("/api/tiles/town/{z}/{x}/{y}"))
                 .body(Body::empty())
@@ -668,4 +645,335 @@ async fn tile_merges_shards() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
+}
+
+mod world_tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+    use trail_calc::crs::Crs;
+    use trail_calc::import::{import_region, CountryMeta, ImportConfig, RegionSpec};
+    use trail_calc::transit::Transit;
+    use trail_calc::world::World;
+
+    fn spec(code: &str, label: [u8; 2], osm: &str) -> RegionSpec {
+        RegionSpec {
+            code: code.to_string(),
+            labels: vec![label],
+            osm: PathBuf::from("tests/fixtures").join(osm),
+            clip_bbox: None,
+            crs: Crs::Lv95,
+        }
+    }
+
+    fn write_asc(dir: &Path) -> PathBuf {
+        let p = dir.join("flat.asc");
+        std::fs::write(
+            &p,
+            "ncols 2\nnrows 2\nxllcorner 2700000\nyllcorner 1200000\ncellsize 50000\n\
+             NODATA_value -9999\n700 700\n700 700\n",
+        )
+        .unwrap();
+        p
+    }
+
+    fn build_ab_world() -> (tempfile::TempDir, Arc<World>) {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        let asc = write_asc(tmp.path());
+        let aa = spec("aa", *b"AA", "two_countries_a.osm");
+        let bb = spec("bb", *b"BB", "two_countries_b.osm");
+        for r in [aa.clone(), bb.clone()] {
+            import_region(&ImportConfig {
+                data_dir: data.clone(),
+                region: r,
+                regions: vec![aa.clone(), bb.clone()],
+                countries_geojson: PathBuf::from("tests/fixtures/countries.geojson"),
+                alti3d: None,
+                glo30: None,
+                asc: Some(asc.clone()),
+                official: None,
+                tlm: None,
+                force: true,
+            })
+            .unwrap();
+        }
+        let world = Arc::new(World::open(&data).unwrap());
+        (tmp, world)
+    }
+
+    fn world_app(world: Arc<World>) -> axum::Router {
+        app(ServerConfig {
+            static_dir: std::env::temp_dir(),
+            world,
+            windy_key: None,
+        })
+    }
+
+    #[tokio::test]
+    async fn generate_returns_loops() {
+        let (_tmp, world) = build_ab_world();
+        let body = json!({
+            "start": {"lat": 47.301, "lon": 9.095},
+            "distance_m": 1500,
+            "profile": {},
+            "count": 3
+        });
+        let req = Request::post("/api/generate")
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let (status, v) = send(world_app(world), req).await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        assert!(!v["routes"].as_array().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn route_across_country_border() {
+        let (_tmp, world) = build_ab_world();
+        // A->B from AA (lon 9.085) across the border (lon 9.1) into BB (lon 9.117).
+        let body = json!({
+            "start": {"lat": 47.301, "lon": 9.085},
+            "stops": [{"lat": 47.301, "lon": 9.117}],
+            "distance_m": 3000,
+            "profile": {}
+        });
+        let req = Request::post("/api/generate")
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let (status, v) = send(world_app(world.clone()), req).await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        assert!(!v["routes"].as_array().unwrap().is_empty());
+
+        // Direct /api/route across the border also succeeds.
+        let req = Request::post("/api/route")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                two((47.301, 9.085), (47.301, 9.117)).to_string(),
+            ))
+            .unwrap();
+        let (status, v) = send(world_app(world.clone()), req).await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        assert!(v["distance_m"].as_f64().unwrap() > 1000.0);
+
+        // /api/route with waypoints > 100 km apart gives 422 "waypoints too far apart".
+        let req = Request::post("/api/route")
+            .header("content-type", "application/json")
+            .body(Body::from(two((47.301, 9.085), (48.5, 9.117)).to_string()))
+            .unwrap();
+        let (status, v) = send(world_app(world.clone()), req).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+        assert_eq!(err(&v), "waypoints too far apart");
+
+        // Multi-stop A->B with stops > 100 km apart gives 422, not NaN/500.
+        let far = json!({
+            "start": {"lat": 47.301, "lon": 9.085},
+            "stops": [
+                {"lat": 47.301, "lon": 9.117},
+                {"lat": 48.5, "lon": 9.117}
+            ],
+            "distance_m": 5000,
+            "profile": {}
+        });
+        let req = Request::post("/api/generate")
+            .header("content-type", "application/json")
+            .body(Body::from(far.to_string()))
+            .unwrap();
+        let (status, v) = send(world_app(world.clone()), req).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+
+        // Multi-stop A->B within 100 km but distance_m < |p_i - p_{i+1}| clamps ellipse without NaN.
+        let short_budget = json!({
+            "start": {"lat": 47.301, "lon": 9.085},
+            "stops": [
+                {"lat": 47.301, "lon": 9.117},
+                {"lat": 47.6, "lon": 9.117}
+            ],
+            "distance_m": 500,
+            "profile": {}
+        });
+        let req = Request::post("/api/generate")
+            .header("content-type", "application/json")
+            .body(Body::from(short_budget.to_string()))
+            .unwrap();
+        let (status, v) = send(world_app(world), req).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    }
+
+    #[tokio::test]
+    async fn start_in_uncovered_country_is_422() {
+        let (_tmp, world) = build_ab_world();
+        let body = json!({
+            "start": {"lat": 48.5, "lon": 7.7},
+            "distance_m": 5000,
+            "profile": {}
+        });
+        let req = Request::post("/api/generate")
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let (status, v) = send(world_app(world), req).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    }
+
+    #[tokio::test]
+    async fn no_cells_is_503() {
+        for with_meta in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            if with_meta {
+                let dir = tmp.path().join("aa");
+                std::fs::create_dir_all(&dir).unwrap();
+                let meta = CountryMeta {
+                    code: "aa".into(),
+                    bbox: trail_calc::graph::Bbox {
+                        min_lat: 47.1,
+                        min_lon: 8.6,
+                        max_lat: 47.5,
+                        max_lon: 9.1,
+                    },
+                    osm_date: 1_700_000_000,
+                    labels: vec!["AA".into()],
+                    polygons: vec![],
+                };
+                std::fs::write(dir.join("meta.json"), serde_json::to_vec(&meta).unwrap()).unwrap();
+            }
+            let world = Arc::new(World::open(tmp.path()).unwrap());
+            let app = world_app(world);
+            let (_, h) = send(
+                app.clone(),
+                Request::get("/api/health").body(Body::empty()).unwrap(),
+            )
+            .await;
+            assert!(h["countries"].as_array().unwrap().is_empty(), "{h}");
+            assert!(h["bbox"].is_null(), "{h}");
+
+            let req = Request::post("/api/generate")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({"start": {"lat": 47.3, "lon": 9.1}, "distance_m": 5000}).to_string(),
+                ))
+                .unwrap();
+            let (status, _) = send(app, req).await;
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        }
+    }
+
+    #[tokio::test]
+    async fn low_zoom_tile_is_204() {
+        let (_tmp, world) = build_ab_world();
+        // `town.bin` exists from import_region.
+        let app = world_app(world);
+        let res = app
+            .clone()
+            .oneshot(
+                Request::get("/api/tiles/town/8/134/89")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NO_CONTENT);
+
+        let res = app
+            .oneshot(
+                Request::get("/api/tiles/nope/1/0/0")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn health_lists_countries() {
+        let (_tmp, world) = build_ab_world();
+        let (status, v) = send(
+            world_app(world),
+            Request::get("/api/health").body(Body::empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let countries = v["countries"].as_array().unwrap();
+        let codes: Vec<_> = countries
+            .iter()
+            .map(|c| c["code"].as_str().unwrap())
+            .collect();
+        assert_eq!(codes, ["aa", "bb"]);
+        for c in countries {
+            assert!(c["bbox"]["min_lat"].is_number());
+            assert!(c["view"].is_boolean());
+            let d = c["osm_date"].as_str().unwrap();
+            assert_eq!(d.len(), 10, "ISO YYYY-MM-DD: {d}");
+            assert_eq!(&d[4..5], "-");
+            assert_eq!(&d[7..8], "-");
+        }
+    }
+
+    #[test]
+    fn transit_for_picks_by_polygon_not_bbox() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path();
+        std::fs::create_dir_all(data.join("cells")).unwrap();
+
+        // Country A has two disjoint squares at SW and NE -> bbox covers (47.3, 8.3).
+        // Country B sits inside that gap at (47.25..47.35, 8.25..8.35).
+        let square = |x0: f64, y0: f64, x1: f64, y1: f64| {
+            vec![vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]
+        };
+        let meta_a = CountryMeta {
+            code: "aa".into(),
+            bbox: trail_calc::graph::Bbox {
+                min_lat: 47.0,
+                min_lon: 8.0,
+                max_lat: 47.6,
+                max_lon: 8.6,
+            },
+            osm_date: 1_700_000_000,
+            labels: vec!["AA".into()],
+            polygons: vec![square(8.0, 47.0, 8.2, 47.2), square(8.4, 47.4, 8.6, 47.6)],
+        };
+        let meta_b = CountryMeta {
+            code: "bb".into(),
+            bbox: trail_calc::graph::Bbox {
+                min_lat: 47.25,
+                min_lon: 8.25,
+                max_lat: 47.35,
+                max_lon: 8.35,
+            },
+            osm_date: 1_700_000_000,
+            labels: vec!["BB".into()],
+            polygons: vec![square(8.25, 47.25, 8.35, 47.35)],
+        };
+        std::fs::create_dir_all(data.join("aa")).unwrap();
+        std::fs::create_dir_all(data.join("bb")).unwrap();
+        std::fs::write(
+            data.join("aa/meta.json"),
+            serde_json::to_vec(&meta_a).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            data.join("bb/meta.json"),
+            serde_json::to_vec(&meta_b).unwrap(),
+        )
+        .unwrap();
+
+        let gtfs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/gtfs");
+        let mut t_a = Transit::build(&gtfs, None).unwrap();
+        t_a.date = 20261212;
+        t_a.write(&data.join("aa/transit.bin")).unwrap();
+        let mut t_b = Transit::build(&gtfs, None).unwrap();
+        t_b.date = 20261219;
+        t_b.write(&data.join("bb/transit.bin")).unwrap();
+
+        let world = World::open(data).unwrap();
+        assert!(world.has_transit());
+        // Point inside B (and inside A's bbox, outside A's polygon): must pick B.
+        let picked = world.transit_for(ll(47.3, 8.3)).unwrap();
+        assert_eq!(picked.date, 20261219);
+        // Point inside A: picks A.
+        assert_eq!(world.transit_for(ll(47.1, 8.1)).unwrap().date, 20261212);
+        // Point outside both polygons (inside A's bbox): None.
+        assert!(world.transit_for(ll(47.5, 8.1)).is_none());
+    }
 }

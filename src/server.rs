@@ -25,33 +25,27 @@ use crate::route::{
     route_cost_per_m, route_geometry, route_in_tlm, route_stats, route_surface, route_term_steps,
     route_via, term_values, Route, RouteStats,
 };
-use crate::shard::{pick, Shard};
 use crate::snap::{Snap, SNAP_LIMIT_M};
 use crate::transit::{MAX_BUDGET_MIN, MAX_ORIGINS, MIN_BUDGET_MIN};
 use crate::view::ViewGrid;
 use crate::webcams::{WebcamError, Webcams};
+use crate::world::{Country, World, WorldError};
 
 /// Runtime configuration for [`app`].
 #[derive(Clone)]
 pub struct ServerConfig {
     /// Directory holding the built client (`web/dist`).
     pub static_dir: PathBuf,
-    /// Country shards, sorted by name (ADR 0021); none runs the server without routing.
-    pub shards: Arc<[Shard]>,
+    /// Continuous cell world (ADR 0023); an empty world runs the server without routing.
+    pub world: Arc<World>,
     /// Windy Webcams API key (D102); `None` answers `/api/webcams` with 503.
     pub windy_key: Option<String>,
 }
 
-type Shared = Arc<[Shard]>;
+type Shared = Arc<World>;
 
-/// The shard a request starting at `p` runs on: the closest snap, else the first, whose
-/// errors then name the off-network point. `p` must be valid; `shards` must not be empty.
-fn home(shards: &[Shard], p: LatLon) -> &Shard {
-    pick(shards, p).unwrap_or(&shards[0])
-}
-
-fn no_graph(shards: &[Shard]) -> Result<(), ApiError> {
-    match shards.is_empty() {
+fn no_graph(world: &World) -> Result<(), ApiError> {
+    match world.countries.is_empty() {
         true => Err(api_err(StatusCode::SERVICE_UNAVAILABLE, "no graph loaded")),
         false => Ok(()),
     }
@@ -79,9 +73,8 @@ fn utc_date(secs: i64) -> String {
     format!("{:04}-{m:02}-{d:02}", yoe + era * 400 + i64::from(m <= 2))
 }
 
-async fn health(State(shards): State<Shared>) -> Json<Value> {
-    let gs = || shards.iter().map(|s| &s.graph);
-    let bbox = gs().map(|g| g.bbox()).reduce(|a, b| Bbox {
+async fn health(State(world): State<Shared>) -> Json<Value> {
+    let bbox = world.countries.iter().map(|c| c.bbox).reduce(|a, b| Bbox {
         min_lat: a.min_lat.min(b.min_lat),
         min_lon: a.min_lon.min(b.min_lon),
         max_lat: a.max_lat.max(b.max_lat),
@@ -89,11 +82,14 @@ async fn health(State(shards): State<Shared>) -> Json<Value> {
     });
     Json(json!({
         "status": "ok",
-        "graph_date": gs().map(|g| g.osm_date()).max().map(utc_date),
+        "graph_date": world.countries.iter().map(|c| c.osm_date).max().map(utc_date),
         "bbox": bbox,
-        "view": gs().any(|g| g.has_view()),
-        "shards": shards.iter().map(|s| json!({
-            "name": s.name, "bbox": s.graph.bbox(), "view": s.graph.has_view(),
+        "view": world.countries.iter().any(|c| c.view.is_some()),
+        "countries": world.countries.iter().map(|c| json!({
+            "code": c.code,
+            "bbox": c.bbox,
+            "osm_date": utc_date(c.osm_date),
+            "view": c.view.is_some(),
         })).collect::<Vec<_>>(),
     }))
 }
@@ -144,7 +140,14 @@ fn check_profile(profile: &Profile) -> Result<(), ApiError> {
     })
 }
 
-fn compute_route(shards: &[Shard], req: RouteRequest) -> Result<Value, ApiError> {
+fn world_err(e: WorldError) -> ApiError {
+    match e {
+        WorldError::TooWide => unprocessable("waypoints too far apart"),
+        WorldError::Io(_) => api_err(StatusCode::INTERNAL_SERVER_ERROR, "routing failed"),
+    }
+}
+
+fn compute_route(world: &World, req: RouteRequest) -> Result<Value, ApiError> {
     let RouteRequest {
         waypoints,
         profile,
@@ -160,8 +163,10 @@ fn compute_route(shards: &[Shard], req: RouteRequest) -> Result<Value, ApiError>
         return Err(unprocessable("invalid coordinates"));
     }
     check_profile(&profile)?;
-    // A waypoint outside the first one's shard doesn't snap: 422 as if off-network.
-    let g = &*home(shards, waypoints[0]).graph;
+    let g = &world
+        .graph_for_route(&waypoints)
+        .map_err(world_err)?
+        .ok_or_else(|| unprocessable("no trail near waypoint 1"))?;
 
     let mut snaps: Vec<Snap> = Vec::with_capacity(waypoints.len());
     for (i, &p) in waypoints.iter().enumerate() {
@@ -292,7 +297,7 @@ async fn generate_loops(
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(v)))
 }
 
-fn compute_loops(shards: &[Shard], b: GenerateBody) -> Result<Value, ApiError> {
+fn compute_loops(world: &World, b: GenerateBody) -> Result<Value, ApiError> {
     if b.stops.len() > MAX_STOPS {
         return Err(unprocessable("too many stops"));
     }
@@ -314,7 +319,17 @@ fn compute_loops(shards: &[Shard], b: GenerateBody) -> Result<Value, ApiError> {
         }
     }
     check_profile(&b.profile)?;
-    let g = &*home(shards, b.start).graph;
+    let g = &if b.stops.is_empty() {
+        world
+            .graph_for_loop(b.start, b.distance_m)
+            .map_err(WorldError::Io)
+            .map_err(world_err)?
+    } else {
+        world
+            .graph_for_ab(b.start, &b.stops, b.distance_m)
+            .map_err(world_err)?
+    }
+    .ok_or_else(|| unprocessable("no trail near the start"))?;
     let req = GenerateRequest {
         start: b.start,
         stops: b.stops,
@@ -438,24 +453,31 @@ fn breakdown(s: &RouteStats, p: &Profile, climb_target_m: Option<f64>, has_view:
 }
 
 /// `GET /api/tiles/{layer}/{z}/{x}/{y}`: a grid overlay as a 256 px PNG, `view` (D100), `town` or
-/// `roads` (ADR 0019). 204 where the tile has no data, so MapLibre draws nothing without an error;
-/// 404 for an unknown layer or one no shard has the grid file for. Shards' tiles are merged, the
-/// first shard's pixel winning where they overlap.
+/// `roads` (ADR 0019). 404 for an unknown layer, missing grid, `z > 16`, or out-of-range `x`/`y`;
+/// 204 below zoom 9 or where the tile has no data. Countries' tiles are merged, the first
+/// country's pixel winning where they overlap.
 async fn grid_tile(
-    State(shards): State<Shared>,
+    State(world): State<Shared>,
     Path((layer, z, x, y)): Path<(String, u8, u32, u32)>,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
-    type Pick = fn(&Shard) -> &Option<Arc<ViewGrid>>;
+    type Pick = fn(&Country) -> &Option<Arc<ViewGrid>>;
     let (grid, ramp): (Pick, fn(u8) -> [u8; 4]) = match layer.as_str() {
-        "view" => (|s| &s.view, crate::view::ramp),
-        "town" => (|s| &s.town, crate::heat::town_ramp),
-        "roads" => (|s| &s.roads, crate::heat::road_ramp),
+        "view" => (|c| &c.view, crate::view::ramp),
+        "town" => (|c| &c.town, crate::heat::town_ramp),
+        "roads" => (|c| &c.roads, crate::heat::road_ramp),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
-    let grids: Vec<Arc<ViewGrid>> = shards.iter().filter_map(|s| grid(s).clone()).collect();
+    let grids: Vec<Arc<ViewGrid>> = world
+        .countries
+        .iter()
+        .filter_map(|c| grid(c).clone())
+        .collect();
     if grids.is_empty() || z > 16 || x >= 1 << z || y >= 1 << z {
         return StatusCode::NOT_FOUND.into_response();
+    }
+    if z < 9 {
+        return StatusCode::NO_CONTENT.into_response();
     }
     let render = move || {
         let mut tiles = grids.iter().filter_map(|g| g.tile_rgba(z, x, y, ramp));
@@ -530,10 +552,10 @@ struct TravelBody {
 /// `POST /api/travel`: per travel origin, `[lon, lat, secs]` for the origin (0 s) and each
 /// station it reaches within its budget (ADR 0002, 0005). The client draws the area.
 async fn travel(
-    State(shards): State<Shared>,
+    State(world): State<Shared>,
     body: Result<Json<TravelBody>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    if shards.iter().all(|s| s.transit.is_none()) {
+    if !world.has_transit() {
         return Err(api_err(
             StatusCode::SERVICE_UNAVAILABLE,
             "no transit data loaded",
@@ -570,8 +592,8 @@ async fn travel(
         origins
             .iter()
             .map(|&(p, m)| {
-                // An origin whose shard has no timetable reaches no stations.
-                let Some(t) = &home(&shards, p).transit else {
+                // An origin outside covered countries (or with no timetable) reaches no stations.
+                let Some(t) = world.transit_for(p) else {
                     return vec![];
                 };
                 t.stops(p, m)
@@ -598,7 +620,7 @@ pub fn app(config: ServerConfig) -> Router {
         .route("/generate", post(generate_loops))
         .route("/tiles/{layer}/{z}/{x}/{y}", get(grid_tile))
         .route("/travel", post(travel))
-        .with_state(config.shards.clone())
+        .with_state(config.world.clone())
         .merge(
             Router::new()
                 .route("/webcams", get(webcams))
@@ -608,7 +630,7 @@ pub fn app(config: ServerConfig) -> Router {
 
     let index = config.static_dir.join("index.html");
     let share = ShareState {
-        shards: config.shards,
+        world: config.world,
         index: index.clone(),
     };
     let api = api.merge(
@@ -630,7 +652,7 @@ pub fn app(config: ServerConfig) -> Router {
 /// What a shared loop's link preview needs (ADR 0006).
 #[derive(Clone)]
 struct ShareState {
-    shards: Shared,
+    world: Shared,
     index: PathBuf,
 }
 
@@ -640,8 +662,8 @@ struct Preview {
     kind: &'static str,
     /// The loop as `[lon, lat]`.
     coords: Vec<[f64; 2]>,
-    /// The loop's shard's 360° view, drawn under it.
-    view: Option<Arc<ViewGrid>>,
+    /// All countries' 360° view grids, drawn under the route.
+    views: Vec<Arc<ViewGrid>>,
     jpeg: OnceLock<Option<Vec<u8>>>,
 }
 
@@ -652,10 +674,10 @@ async fn preview(st: &ShareState, q: &HashMap<String, String>, raw: &str) -> Opt
     if let Some(p) = cache.lock().unwrap().get(raw) {
         return Some(p.clone());
     }
-    if st.shards.is_empty() {
+    if st.world.countries.is_empty() {
         return None;
     }
-    let shards = st.shards.clone();
+    let world = st.world.clone();
     let s = crate::share::decode(q)?;
     let _permit = permits().acquire().await.expect("semaphore never closed");
     let p = tokio::task::spawn_blocking(move || -> Option<Preview> {
@@ -663,8 +685,7 @@ async fn preview(st: &ShareState, q: &HashMap<String, String>, raw: &str) -> Opt
         let ab = s.generate["stops"]
             .as_array()
             .is_some_and(|v| !v.is_empty());
-        let start: LatLon = serde_json::from_value(s.generate["start"].clone()).ok()?;
-        let v = compute_loops(&shards, serde_json::from_value(s.generate).ok()?).ok()?;
+        let v = compute_loops(&world, serde_json::from_value(s.generate).ok()?).ok()?;
         let mut r = v["routes"].get(s.index)?.clone();
         let mut star = "";
         if let Some(wps) = s.wps {
@@ -672,7 +693,7 @@ async fn preview(st: &ShareState, q: &HashMap<String, String>, raw: &str) -> Opt
             profile["weights"]["climb_pressure"] = r["climb_pressure"].clone();
             let req =
                 json!({ "waypoints": wps, "profile": profile, "climb_target_m": s.climb_target_m });
-            r = compute_route(&shards, serde_json::from_value(req).ok()?).ok()?;
+            r = compute_route(&world, serde_json::from_value(req).ok()?).ok()?;
             star = "*";
         }
         let coords = r["geometry"]["coordinates"]
@@ -690,8 +711,11 @@ async fn preview(st: &ShareState, q: &HashMap<String, String>, raw: &str) -> Opt
             ),
             kind: if ab { "route" } else { "loop" },
             coords,
-            // compute_loops validated `start`, so home() may snap it.
-            view: home(&shards, start).view.clone(),
+            views: world
+                .countries
+                .iter()
+                .filter_map(|c| c.view.clone())
+                .collect(),
             jpeg: OnceLock::new(),
         })
     })
@@ -764,7 +788,8 @@ async fn og_image(
     let png = tokio::task::spawn_blocking(move || {
         p.jpeg
             .get_or_init(|| {
-                crate::og::render_jpeg(&p.coords, p.view.as_deref(), &crate::og::fetch_terrain)
+                let views: Vec<&ViewGrid> = p.views.iter().map(Arc::as_ref).collect();
+                crate::og::render_jpeg(&p.coords, &views, &crate::og::fetch_terrain)
             })
             .clone()
     })
