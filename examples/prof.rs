@@ -10,7 +10,7 @@ use trail_calc::graph::{Graph, LatLon};
 use trail_calc::route::route_stats;
 
 fn main() {
-    let g = Graph::open(Path::new("data/graph.bin")).unwrap();
+    let g = Graph::open(Path::new("data/ch/graph.bin")).unwrap();
     g.main_component(Profile::default().access());
     let km: f64 = std::env::var("KM")
         .ok()

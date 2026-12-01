@@ -41,7 +41,7 @@ test("surface: one color per surface byte, null without data", () => {
   assert.equal(segmentColors(route([0, 0, 0]), "surface", p), null);
 });
 
-test("off, swisstopo and cost", () => {
+test("off, mapped ways and cost", () => {
   assert.equal(segmentColors(route([0, 0, 0]), "off", p), null);
   assert.deepEqual(segmentColors(route([0, 0, 0], { in_tlm: [true, false, false] }), "tlm", p), ["on", "off", "off"]);
   assert.equal(segmentColors(route([0, 0, 0]), "tlm", p), null);

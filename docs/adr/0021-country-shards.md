@@ -24,5 +24,7 @@ Date: 2026-12-01. Source: owner. Lifts the design.md non-goal "Coverage outside 
   more complex (owner, 2026-12-01).
 - A request goes to the shard whose graph snaps the start closest (within the snap limit).
   Border areas covered by two extracts therefore go to whichever has the nearer way.
+- Ties go to `ch` by name, so German starts within about 0.5 km of the border can be served
+  from the CH extract's fringe, which has no hiking-relation marking: they get fewer loops.
 - Grids are stored in each country's own metric grid: LV95 for CH, ETRS89 / UTM 32N
   (EPSG:25832) for DE.

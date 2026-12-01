@@ -93,6 +93,9 @@ const TIE_M: f32 = 1.0;
 
 /// The shard whose graph snaps `p` closest; snaps within `TIE_M` of the best tie and go to the
 /// first shard. None if no shard snaps it.
+// shortcut: uses the unfiltered `Graph::snap`, not `snap_start` with the profile's access
+// filters, so a way the profile cannot use can win the pick; matters only at borders, where
+// two extracts overlap. Snap with the request's access filters if border picks go wrong.
 pub fn pick(shards: &[Shard], p: LatLon) -> Option<&Shard> {
     let d: Vec<_> = shards
         .iter()

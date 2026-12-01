@@ -1,7 +1,7 @@
 # `docker compose up --build`: builds the graph and the 360° view scores into ./data/<REGION>/ if missing, then serves
 # every ./data/<shard>/ on :8080.
 # WINDY_API_KEY (optional) turns on the webcam overlay (D102).
-# REGION=demo|ch picks what the import builds; it needs `just data REGION=...` to have filled data/raw.
+# REGION=demo|ch|de picks what the import builds; it needs `just data REGION=...` to have filled data/raw.
 services:
   import:
     build: .
