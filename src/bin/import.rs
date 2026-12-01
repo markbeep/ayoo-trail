@@ -107,7 +107,7 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
     let t = Instant::now();
-    let (mut w, osm_stats, extras) = import_osm(&osm, Some(region.bbox), osm_date)?;
+    let (mut w, osm_stats, extras) = import_osm(&osm, Some(region.bbox), osm_date, false)?;
     info!(?osm_stats, elapsed = ?t.elapsed(), "osm");
 
     let t = Instant::now();

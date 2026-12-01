@@ -66,13 +66,14 @@ pub fn import_osm(
     path: &Path,
     bbox: Option<Bbox>,
     osm_date: i64,
+    hiking_relations: bool,
 ) -> Result<(GraphWriter, ImportStats, OsmExtras), ImportError> {
     if path.extension().is_some_and(|e| e == "pbf") {
-        run(&mut |f| pbf_pass(path, f), bbox, osm_date)
+        run(&mut |f| pbf_pass(path, f), bbox, osm_date, hiking_relations)
     } else {
         let text = std::fs::read_to_string(path)?;
         let doc = roxmltree::Document::parse(&text).map_err(|e| ImportError::Xml(e.to_string()))?;
-        run(&mut |f| xml_pass(&doc, f), bbox, osm_date)
+        run(&mut |f| xml_pass(&doc, f), bbox, osm_date, hiking_relations)
     }
 }
 
@@ -296,6 +297,7 @@ fn run(
     pass: &mut Pass<'_>,
     bbox: Option<Bbox>,
     osm_date: i64,
+    hiking_relations: bool,
 ) -> Result<(GraphWriter, ImportStats, OsmExtras), ImportError> {
     let mut stats = ImportStats::default();
     let mut extras = OsmExtras::default();
@@ -307,8 +309,16 @@ fn run(
 
     // Pass 1: land-cover multipolygons, as (cover, [(way id, is_inner)]).
     let mut relations: Vec<(Cover, Vec<(i64, bool)>)> = Vec::new();
+    let mut hiking_ids: Vec<i64> = Vec::new();
     pass(&mut |e| {
         if let Elem::Relation { members, tags } = e {
+            if hiking_relations
+                && tag(&tags, "type") == Some("route")
+                && tag(&tags, "route") == Some("hiking")
+            {
+                hiking_ids.extend(members.iter().map(|m| m.0));
+                return;
+            }
             if let (Some("multipolygon"), Some(c)) = (tag(&tags, "type"), cover(&tags)) {
                 let m = members.into_iter().map(|(id, role)| (id, role == "inner"));
                 relations.push((c, m.collect()));
@@ -321,6 +331,7 @@ fn run(
         .collect();
     member_ids.sort_unstable();
     member_ids.dedup();
+    hiking_ids.sort_unstable();
 
     // Pass 2: walkable ways, closed land-cover ways, multipolygon member ways.
     let mut ways: Vec<(Vec<i64>, EdgeAttrs)> = Vec::new();
@@ -344,7 +355,27 @@ fn run(
                 loud_ways.push((refs.clone(), wt));
             }
             match walkable(hw, &tags) {
-                Some(h) => ways.push((refs, edge_attrs(h, &tags))),
+                Some(h) => {
+                    let mut a = edge_attrs(h, &tags);
+                    if hiking_relations {
+                        let hiking = hiking_ids.binary_search(&id).is_ok();
+                        let plain = matches!(
+                            h,
+                            Highway::Path | Highway::Footway | Highway::Bridleway | Highway::Steps
+                        );
+                        if hiking || !plain {
+                            a.flags |= flags::IN_TLM;
+                        }
+                        if hiking {
+                            a.official_category = match a.sac {
+                                0 | 1 => 1,
+                                2 | 3 => 2,
+                                _ => 3,
+                            };
+                        }
+                    }
+                    ways.push((refs, a))
+                }
                 None => stats.ways_skipped += 1,
             }
         }

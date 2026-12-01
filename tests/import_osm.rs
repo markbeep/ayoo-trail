@@ -14,7 +14,7 @@ fn edge_of(w: &GraphWriter, hw: Highway) -> Option<u32> {
 
 #[test]
 fn splits_at_junctions_and_skips_non_walkable() {
-    let (w, stats, _extras) = import_osm(&fixture("tiny.osm"), None, 0).unwrap();
+    let (w, stats, _extras) = import_osm(&fixture("tiny.osm"), None, 0, false).unwrap();
     assert_eq!(stats.edges, 2);
     let g = Graph::from_bytes(w.finish()).unwrap();
     assert_eq!(g.edge_count(), 2);
@@ -23,7 +23,7 @@ fn splits_at_junctions_and_skips_non_walkable() {
 
 #[test]
 fn closed_way_does_not_create_a_self_loop() {
-    let (w, _stats, _extras) = import_osm(&fixture("loop.osm"), None, 0).unwrap();
+    let (w, _stats, _extras) = import_osm(&fixture("loop.osm"), None, 0, false).unwrap();
     let g = Graph::from_bytes(w.finish()).unwrap();
     assert!(g.edge_count() >= 2);
     for e in 0..g.edge_count() as u32 {
@@ -36,7 +36,7 @@ fn closed_way_does_not_create_a_self_loop() {
 
 #[test]
 fn maps_osm_tags_and_penalizes_unknown() {
-    let (w, _stats, _extras) = import_osm(&fixture("tags.osm"), None, 0).unwrap();
+    let (w, _stats, _extras) = import_osm(&fixture("tags.osm"), None, 0, false).unwrap();
     let g = Graph::from_bytes(w.finish()).unwrap();
     assert_eq!(g.edge_attrs(0).surface, Surface::Unknown);
     assert_eq!(g.edge_attrs(0).sac, 0);
@@ -45,7 +45,7 @@ fn maps_osm_tags_and_penalizes_unknown() {
 
 #[test]
 fn infers_surface_from_highway() {
-    let (w, _stats, _extras) = import_osm(&fixture("infer.osm"), None, 0).unwrap();
+    let (w, _stats, _extras) = import_osm(&fixture("infer.osm"), None, 0, false).unwrap();
     let a = w.edge_attrs(edge_of(&w, Highway::Residential).unwrap());
     assert_eq!(a.surface, Surface::Asphalt);
     assert_ne!(a.flags & flags::SURFACE_INFERRED, 0);
@@ -66,7 +66,7 @@ fn infers_surface_from_highway() {
 
 #[test]
 fn access_and_area_rules() {
-    let (w, stats, _extras) = import_osm(&fixture("infer.osm"), None, 0).unwrap();
+    let (w, stats, _extras) = import_osm(&fixture("infer.osm"), None, 0, false).unwrap();
     assert!(edge_of(&w, Highway::Service).is_none(), "access=private");
     assert!(
         edge_of(&w, Highway::Bridleway).is_some(),
@@ -80,7 +80,7 @@ fn access_and_area_rules() {
 
 #[test]
 fn forest_multipolygon_with_hole() {
-    let (_w, stats, extras) = import_osm(&fixture("forest_mp.osm"), None, 0).unwrap();
+    let (_w, stats, extras) = import_osm(&fixture("forest_mp.osm"), None, 0, false).unwrap();
     assert_eq!(stats.rings_failed, 0);
     assert_eq!(extras.forest.len(), 1, "meadow is not forest");
     let p = &extras.forest[0];
@@ -102,7 +102,7 @@ fn forest_multipolygon_with_hole() {
 #[test]
 fn place_node_is_not_a_settlement() {
     // D77: a hamlet/village/town node used to become a 300 m–2 km circle; only mapped areas count now.
-    let (_w, _stats, extras) = import_osm(&fixture("forest_mp.osm"), None, 0).unwrap();
+    let (_w, _stats, extras) = import_osm(&fixture("forest_mp.osm"), None, 0, false).unwrap();
     assert!(extras.residential.is_empty());
 }
 
@@ -115,7 +115,7 @@ fn bbox_keeps_ways_touching_the_region() {
         max_lat: 46.91,
         max_lon: 7.4015,
     };
-    let (w, stats, _extras) = import_osm(&fixture("tiny.osm"), Some(bbox), 0).unwrap();
+    let (w, stats, _extras) = import_osm(&fixture("tiny.osm"), Some(bbox), 0, false).unwrap();
     assert_eq!(stats.ways_used, 1);
     assert_eq!(stats.ways_skipped, 1);
     assert_eq!(w.edge_count(), 1);
@@ -125,7 +125,7 @@ fn bbox_keeps_ways_touching_the_region() {
 
 #[test]
 fn keeps_loud_roads_as_noise_lines_without_edges() {
-    let (w, _stats, extras) = import_osm(&fixture("loud.osm"), None, 0).unwrap();
+    let (w, _stats, extras) = import_osm(&fixture("loud.osm"), None, 0, false).unwrap();
     let mut weights: Vec<f32> = extras
         .loud_roads
         .iter()
@@ -139,4 +139,28 @@ fn keeps_loud_roads_as_noise_lines_without_edges() {
     // The path and the tertiary road are walkable; the motorway is not an edge.
     assert_eq!(w.edge_count(), 2);
     assert!(edge_of(&w, Highway::Tertiary).is_some());
+}
+
+/// (IN_TLM, official category) per way, in fixture order (ways 10..14 are one edge each).
+fn hiking_marks(hiking: bool) -> Vec<(bool, u8)> {
+    let (w, _, _) = import_osm(&fixture("hiking.osm"), None, 0, hiking).unwrap();
+    (0..w.edge_count() as u32)
+        .map(|e| {
+            let a = w.edge_attrs(e);
+            (a.flags & flags::IN_TLM != 0, a.official_category)
+        })
+        .collect()
+}
+
+#[test]
+fn hiking_relations_mark_ways() {
+    assert_eq!(
+        hiking_marks(true),
+        [(true, 2), (false, 0), (true, 0), (true, 1), (true, 3)]
+    );
+}
+
+#[test]
+fn hiking_relations_off_changes_nothing() {
+    assert!(hiking_marks(false).iter().all(|&m| m == (false, 0)));
 }
