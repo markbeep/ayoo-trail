@@ -35,6 +35,22 @@ test("keepAfter move nulls both legs at the via", () => {
 test("keepAfter remove merges into one null leg", () => {
   assert.deepEqual(keepAfter(s, { remove: 1 }), [null, s[2]]);
 });
+test("keepAfter at the ends: one entry per leg of the new waypoint list", () => {
+  // `s` has 4 waypoints: insert makes 5, move keeps 4, remove makes 3.
+  const cases: [Parameters<typeof keepAfter>[1], (typeof s[0] | null)[], number][] = [
+    [{ insert: 0 }, [null, null, s[1], s[2]], 5],
+    [{ insert: 2 }, [s[0], s[1], null, null], 5],
+    [{ move: 1 }, [null, null, s[2]], 4],
+    [{ move: 2 }, [s[0], null, null], 4],
+    [{ remove: 1 }, [null, s[2]], 3],
+    [{ remove: 2 }, [s[0], null], 3],
+  ];
+  for (const [e, want, n] of cases) {
+    const k = keepAfter(s, e);
+    assert.equal(k.length, n - 1, JSON.stringify(e));
+    assert.deepEqual(k, want, JSON.stringify(e));
+  }
+});
 test("legSlices splits at waypoints, ends inclusive, [lon,lat] only", () => {
   const c = [[0, 0, 5], [1, 0, 6], [2, 0, 7], [3, 0, 8]];
   const w = [{ lon: 0, lat: 0 }, { lon: 2, lat: 0 }, { lon: 3, lat: 0 }];

@@ -247,7 +247,7 @@ input { caret-color: var(--signal); }
 .tile.on .tile-score { color: #ff6a5c; }
 
 /* ---------- map context menu ---------- */
-.map-menu { position: absolute; z-index: 3; width: 228px; margin: 6px; background: var(--paper); border: 1px solid var(--ink); }
+.map-menu { position: absolute; z-index: 4; width: 228px; margin: 6px; background: var(--paper); border: 1px solid var(--ink); }
 .map-menu button {
   width: 100%; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   min-height: 34px; padding: 0 10px; font-weight: 700; font-size: 13px; text-align: left; border-bottom: 1px solid var(--line);

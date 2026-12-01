@@ -1,4 +1,4 @@
-import { createSignal, flush, For, Show } from "solid-js";
+import { createSignal, flush, For, onCleanup, Show } from "solid-js";
 import { ArrowDown, ArrowUp, MapPin, Search, LoaderCircle, X } from "@lucide/solid";
 import {
   CLIMB_STEP_M, HILLINESS, climb, climbLabel, climbMaxM, climbTargetM, start, distanceKm, editQuery, findRoutes,
@@ -32,6 +32,11 @@ export function QueryCard() {
   const ab = () => mode() === "ab";
   const presets = distancePresets;
   const [over, setOver] = createSignal(false); // typed value above the 80 km cap
+  // Mounts with the custom input, so the note never outlives it.
+  const OverNote = () => {
+    onCleanup(() => setOver(false));
+    return <Show when={over()}><p class="qnote warn" role="status">Max 80 km</p></Show>;
+  };
   const isPreset = () => presets().includes(distanceKm());
   // Loops start at 3 km; A→B at the direct distance, or the server's 500 m floor while it loads.
   const minDist = () => (ab() ? minKm((directM() ?? 0) / 1000) : minKm(null));
@@ -111,7 +116,7 @@ export function QueryCard() {
           </Show>
           <div class="qcell qkm">
             <span class="qlabel">Distance, km</span>
-            <Show when={kmNote()} fallback={
+            <Show when={kmNote()} fallback={<>
               <div class="seg" role="radiogroup" aria-label="Distance in km">
                 {/* A→B: the direct distance loads first; its chip says so (ADR 0016). */}
                 <Show when={ab() && !presets().length}><button role="radio" aria-checked="false" disabled>Direct …</button></Show>
@@ -130,8 +135,8 @@ export function QueryCard() {
                   />
                 </label>
               </div>
-            }>{(m) => <p class={["qnote", { warn: m() !== NEED_ENDS }]} role="status">{m()}</p>}</Show>
-            <Show when={over()}><p class="qnote warn" role="status">Max 80 km</p></Show>
+              <OverNote />
+            </>}>{(m) => <p class={["qnote", { warn: m() !== NEED_ENDS }]} role="status">{m()}</p>}</Show>
           </div>
           <button class="primary qgo" onClick={() => void findRoutes()} disabled={status() === "loading" || !canFind()} aria-busy={`${status() === "loading"}`}>
             <Show when={status() === "loading"} fallback={<><Search size={16} />Find {noun()}</>}>
