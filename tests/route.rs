@@ -187,16 +187,21 @@ fn reversed_step_geometry_runs_in_travel_order() {
 }
 
 #[test]
-fn route_via_merges_contiguous_steps() {
+fn route_via_keeps_a_straight_through_via_as_a_step_boundary() {
     let g = straight();
     let snaps: Vec<_> = [100.0, 500.0, 900.0]
         .iter()
         .map(|&x| snap(&g, at(x, 0.0)))
         .collect();
     let r = route_via(&g, &Profile::default(), &snaps).unwrap();
-    assert_eq!(r.steps.len(), 1, "{r:?}");
+    // Not merged across the leg boundary: the via stays a geometry vertex (ADR 0030).
+    assert_eq!(r.steps.len(), 2, "{r:?}");
     assert!((r.steps[0].from_t - 0.1).abs() < 1e-3);
-    assert!((r.steps[0].to_t - 0.9).abs() < 1e-3);
+    assert!((r.steps[0].to_t - 0.5).abs() < 1e-3);
+    assert!((r.steps[1].to_t - 0.9).abs() < 1e-3);
+    assert!(route_geometry(&g, &r)
+        .iter()
+        .any(|v| haversine_m(ll(v.0, v.1), snaps[1].pos) < 0.01));
     assert!(route_via(&g, &Profile::default(), &snaps[..1]).is_none());
 }
 
@@ -453,6 +458,50 @@ fn backtracks_into_a_dead_end_are_dropped() {
         r.distance_m
     );
 
+    let t = drop_backtracks(&g, r, &[]);
+    assert!(
+        (t.distance_m - 800.0).abs() < 5.0,
+        "spur removed: {}",
+        t.distance_m
+    );
+    assert_eq!(t.steps.len(), 2);
+}
+
+#[test]
+fn backtracks_unwind_through_a_via_mid_edge() {
+    // A-B-C straight east with a 300 m dead-end spur B-D; one via halfway up the spur, which
+    // the route passes straight through (a leg boundary mid-edge), one near its tip.
+    let mut w = GraphWriter::new(0);
+    let a = edge(
+        &mut w,
+        None,
+        None,
+        &[(0.0, 0.0, 0.0), (500.0, 0.0, 0.0)],
+        attrs(Surface::Gravel, 500.0),
+    );
+    let b = w.edge_endpoints(a).1;
+    edge(
+        &mut w,
+        Some(b),
+        None,
+        &[(500.0, 0.0, 0.0), (1000.0, 0.0, 0.0)],
+        attrs(Surface::Gravel, 500.0),
+    );
+    edge(
+        &mut w,
+        Some(b),
+        None,
+        &[(500.0, 0.0, 0.0), (500.0, 300.0, 0.0)],
+        attrs(Surface::Gravel, 300.0),
+    );
+    let g = Graph::from_bytes(w.finish()).unwrap();
+    let snaps = [
+        snap(&g, at(100.0, 0.0)),
+        snap(&g, at(500.0, 150.0)),
+        snap(&g, at(500.0, 280.0)),
+        snap(&g, at(900.0, 0.0)),
+    ];
+    let r = route_via(&g, &Profile::default(), &snaps).unwrap();
     let t = drop_backtracks(&g, r, &[]);
     assert!(
         (t.distance_m - 800.0).abs() < 5.0,

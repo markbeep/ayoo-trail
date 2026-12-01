@@ -342,8 +342,8 @@ fn astar(
 }
 
 /// Consecutive legs through 2+ snaps with an empty `Visited` (manual routing, out-and-back allowed).
-/// Concatenates steps; merges a step into the previous one when it is the same edge, same direction,
-/// and contiguous (prev.to_t == next.from_t). None if any leg fails or fewer than 2 snaps.
+/// Concatenates steps; within a leg, merges a step into the previous one when it is the same edge,
+/// same direction, and contiguous (prev.to_t == next.from_t). None if any leg fails or fewer than 2 snaps.
 pub fn route_via(g: &Graph, p: &Profile, snaps: &[Snap]) -> Option<Route> {
     route_via_cancellable(g, p, snaps, &AtomicBool::new(false))
         .ok()
@@ -408,10 +408,14 @@ pub(crate) fn route_legs_with_cancellable(
                 visited.insert(e);
             }
         }
+        // Merge only within the leg: each via's snap point stays a geometry vertex (ADR 0030).
+        let leg_start = steps.len();
         for st in leg.steps {
+            let within = steps.len() > leg_start;
             match steps.last_mut() {
                 Some(prev)
-                    if prev.edge == st.edge
+                    if within
+                        && prev.edge == st.edge
                         && prev.direction() == st.direction()
                         && prev.to_t == st.from_t =>
                 {
@@ -431,20 +435,27 @@ pub(crate) fn route_legs_with_cancellable(
 pub fn drop_backtracks(g: &Graph, r: Route, keep: &[Snap]) -> Route {
     let mut out: Vec<RouteStep> = Vec::with_capacity(r.steps.len());
     for st in r.steps {
-        let kept = keep.iter().any(|k| k.edge == st.edge && k.t == st.from_t);
-        match out.last_mut() {
-            Some(prev)
-                if !kept
-                    && prev.edge == st.edge
-                    && prev.direction() != st.direction()
-                    && prev.to_t == st.from_t =>
-            {
-                prev.to_t = st.to_t;
-                if prev.from_t == prev.to_t {
+        let mut cur = Some(st);
+        while let Some(st) = cur.take() {
+            let kept = keep.iter().any(|k| k.edge == st.edge && k.t == st.from_t);
+            match out.last() {
+                Some(prev)
+                    if !kept
+                        && prev.edge == st.edge
+                        && prev.direction() != st.direction()
+                        && prev.to_t == st.from_t =>
+                {
+                    // Re-check the net step against the one before: a spur can be split at a
+                    // via mid-edge (a leg boundary), so its pieces unwind one by one.
+                    let net = RouteStep {
+                        to_t: st.to_t,
+                        ..*prev
+                    };
                     out.pop();
+                    cur = (net.from_t != net.to_t).then_some(net);
                 }
+                _ => out.push(st),
             }
-            _ => out.push(st),
         }
     }
     assemble(g, out, r.cost)

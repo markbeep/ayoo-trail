@@ -17,3 +17,6 @@ Date: 2026-12-01. Source: owner. Refines D101/ADR 0011.
   1e-6 rounding of the response, plus the start and end snap edges. An edge joining two of the
   leg's vertices that the leg did not traverse is not in it. When the corridor does not connect
   the snaps (the graph changed, or the polyline is off the graph), that leg is routed normally.
+- Every via's snap point is a vertex of the returned geometry, even where the route runs
+  straight through it mid-edge (steps are not merged across a leg boundary), so the client
+  can split the polyline into legs exactly.

@@ -307,6 +307,11 @@ fn detour_graph() -> GraphWriter {
     w
 }
 
+/// Blocks the bend of `detour_graph`'s shortcut, so routes take the detour over D.
+fn block_shortcut() -> Value {
+    json!({"exclude": [{"lat": 46.8999, "lon": 7.4016, "radius_m": 5, "mode": "block"}]})
+}
+
 fn pts(ps: &[(f64, f64)]) -> Value {
     json!(ps
         .iter()
@@ -321,10 +326,10 @@ fn coords(v: &Value) -> Vec<Value> {
 #[tokio::test]
 async fn keep_reuses_given_leg() {
     let (w0, w1, b, w3) = ((LAT, 7.4002), (LAT, 7.4005), (LAT, 7.401), (LAT, 7.4025));
-    // The "old" route: its last leg B→W3 takes the detour over D.
+    // The "old" route: a blocked shortcut sends its last leg B→W3 over D.
     let (s, old) = post(
         Some(detour_graph()),
-        json!({"waypoints": pts(&[w0, w1, b, (46.901, 7.4015), w3])}),
+        json!({"waypoints": pts(&[w0, w1, b, w3]), "profile": block_shortcut()}),
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{old}");
@@ -354,6 +359,60 @@ async fn keep_reuses_given_leg() {
     .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(tail(&v), leg2);
+}
+
+/// The client's `waypointIndices` (web/src/routes/geo.ts): each interior waypoint at the nearest
+/// vertex, searched forward from the previous one.
+fn wp_indices(c: &[Value], wps: &[(f64, f64)]) -> Vec<usize> {
+    let d = |c: &Value, (lat, lon): (f64, f64)| {
+        (c[0].as_f64().unwrap() - lon).powi(2) + (c[1].as_f64().unwrap() - lat).powi(2)
+    };
+    let mut from = 0;
+    wps.iter()
+        .enumerate()
+        .map(|(i, &p)| {
+            if i == 0 {
+                return 0;
+            }
+            if i == wps.len() - 1 {
+                return c.len() - 1;
+            }
+            from = (from..c.len())
+                .min_by(|&a, &b| d(&c[a], p).total_cmp(&d(&c[b], p)))
+                .unwrap();
+            from
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn keep_holds_when_via_is_mid_edge_on_a_straight_route() {
+    // W1 sits inside the A–B edge and the route runs straight through it. The route ends nearer
+    // to W1 than any other vertex, so the client finds W1's leg only if W1 is a vertex (ADR 0030).
+    let (a, w1, w3) = ((LAT, 7.4), (LAT, 7.4005), (LAT, 7.4025));
+    // The "old" route: a blocked shortcut sends its leg W1→W3 over D.
+    let old_wps = [a, w1, w3, (LAT, 7.4008)];
+    let (s, old) = post(
+        Some(detour_graph()),
+        json!({"waypoints": pts(&old_wps), "profile": block_shortcut()}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{old}");
+    let c = coords(&old);
+    let i = wp_indices(&c, &old_wps);
+    let leg = c[i[1]..=i[2]].to_vec();
+    let kept: Vec<_> = leg.iter().map(|c| json!([c[0], c[1]])).collect();
+    // The end moves; the leg W1→W3 is kept.
+    let new_wps = [a, w1, w3, (LAT, 7.4007)];
+    let (s, v) = post(
+        Some(detour_graph()),
+        json!({"waypoints": pts(&new_wps), "keep": [null, kept, null]}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let c = coords(&v);
+    let i = wp_indices(&c, &new_wps);
+    assert_eq!(c[i[1]..=i[2]].to_vec(), leg);
 }
 
 #[tokio::test]
