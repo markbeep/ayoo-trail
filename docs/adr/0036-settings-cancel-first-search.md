@@ -14,8 +14,12 @@ Date: 2026-12-01. Source: owner.
 
 - Before, edits during the first search were ignored and the stale request ran on.
 - The backend already stops when the client aborts: `CancelGuard` sets the cancel flag
-  when the `generate_loops` future is dropped (covered by an existing test in
-  `tests/api.rs`), so no server change.
+  when the `generate_loops` future is dropped, so no server change. Tested in
+  `src/server.rs`: the real handler's cancel flag is set when its future is dropped
+  (`dropped_generate_handler_sets_cancel_flag`), `compute_loops_cancellable` returns
+  "cancelled" when the flag is set, and a dropped handler cancels a running blocking task
+  (`dropped_handler_cancels_and_holds_permit_until_unwind`, a replica of the handler). Not
+  tested: a full search stopping mid-run after a real client disconnect.
 
 ## Rejected
 

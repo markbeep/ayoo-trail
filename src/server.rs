@@ -175,13 +175,13 @@ async fn route(
     .map(Json)
 }
 
+fn permits_total() -> u32 {
+    std::thread::available_parallelism().map_or(4, |n| n.get()) as u32
+}
+
 fn permits() -> &'static Arc<tokio::sync::Semaphore> {
     static S: OnceLock<Arc<tokio::sync::Semaphore>> = OnceLock::new();
-    S.get_or_init(|| {
-        Arc::new(tokio::sync::Semaphore::new(
-            std::thread::available_parallelism().map_or(4, |n| n.get()),
-        ))
-    })
+    S.get_or_init(|| Arc::new(tokio::sync::Semaphore::new(permits_total() as usize)))
 }
 
 fn valid_point(p: &LatLon) -> bool {
@@ -401,6 +401,8 @@ async fn generate_loops(
     no_graph(&g)?;
     let Json(req) = body.map_err(|_| unprocessable("invalid request body"))?;
     let cancel = Arc::new(AtomicBool::new(false));
+    #[cfg(test)]
+    tests::LAST_GENERATE_CANCEL.with(|c| *c.borrow_mut() = Some(cancel.clone()));
     let _guard = CancelGuard(cancel.clone());
     let permit = permits()
         .clone()
@@ -953,6 +955,54 @@ async fn og_image(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    thread_local! {
+        /// Test hook: the cancel flag of the latest `generate_loops` call on this thread.
+        pub(super) static LAST_GENERATE_CANCEL: std::cell::RefCell<Option<Arc<AtomicBool>>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    /// The real handler: dropping its future (client disconnect) sets the cancel flag the
+    /// blocking search polls. Does not run a search to completion.
+    #[tokio::test(flavor = "current_thread")]
+    async fn dropped_generate_handler_sets_cancel_flag() {
+        let country = Country {
+            code: "ch".into(),
+            bbox: Bbox {
+                min_lat: 46.9,
+                min_lon: 7.4,
+                max_lat: 47.0,
+                max_lon: 7.5,
+            },
+            osm_date: 0,
+            polygons: geo::MultiPolygon(vec![]),
+            view: None,
+            town: None,
+            roads: None,
+            transit: crate::transit::LazyTransit::from_path(PathBuf::from("/nonexistent")),
+        };
+        let world = Arc::new(World {
+            cells: PathBuf::new(),
+            countries: vec![country],
+        });
+        let body: GenerateBody =
+            serde_json::from_value(json!({"start": {"lat": 46.9, "lon": 7.4}, "distance_m": 5000}))
+                .unwrap();
+        let mut fut = Box::pin(generate_loops(State(world), Ok(Json(body))));
+        // Hold every permit so the handler parks at the permit queue, deterministically, with its
+        // guard already live. (Dropping it mid-blocking-work is covered by the test below.)
+        let n = permits_total();
+        let held = permits().clone().acquire_many_owned(n).await.unwrap();
+        let r = tokio::time::timeout(std::time::Duration::from_millis(20), &mut fut).await;
+        assert!(r.is_err(), "handler should be queued");
+        let flag = LAST_GENERATE_CANCEL
+            .with(|c| c.borrow().clone())
+            .expect("handler ran");
+        assert!(!flag.load(Ordering::Relaxed));
+        drop(fut);
+        assert!(flag.load(Ordering::Relaxed));
+        drop(held);
+    }
 
     #[test]
     fn best_first_sorts_by_score_and_renames() {
