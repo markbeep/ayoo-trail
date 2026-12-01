@@ -115,6 +115,7 @@ function makeHarness() {
 
   return {
     ctl,
+    distanceKm: () => distanceKm,
     generateCalls,
     routeCalls,
     state: () => ({ routes, selectedId, queryOpen, status, refreshing, errorMsg, directM, directError, mode }),
@@ -203,6 +204,46 @@ test("editQuery immediately aborts in-flight generate and clears refreshing", as
   await p;
   assert.equal(h.state().errorMsg, null);
   assert.equal(h.state().status, "idle");
+});
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+for (const [name, edit, dist] of [
+  ["climb", (h: ReturnType<typeof makeHarness>) => h.ctl.setClimb({ m: 500 }), 15],
+  ["distance", (h: ReturnType<typeof makeHarness>) => h.ctl.setDistance(20), 20],
+] as const) {
+  test(`editing ${name} during the first search cancels it`, async () => {
+    const h = makeHarness();
+    const p = h.ctl.findRoutes();
+    const sig = h.generateCalls[0]!.signal;
+    edit(h);
+    assert.equal(sig.aborted, true);
+    assert.equal(h.state().status, "idle");
+    assert.equal(h.state().queryOpen, true);
+    assert.equal(h.distanceKm(), dist);
+    await p;
+    assert.equal(h.state().errorMsg, null);
+    assert.equal(h.state().status, "idle");
+    await sleep(300);
+    assert.equal(h.generateCalls.length, 1);
+  });
+}
+
+test("setDistance with loops shown schedules a refresh", async () => {
+  const h = makeHarness();
+  h.setRoutesState([fakeRoute()], false);
+  h.ctl.setDistance(20);
+  await sleep(300);
+  assert.equal(h.generateCalls.length, 1);
+});
+
+test("setDistance to the same value does nothing", async () => {
+  const h = makeHarness();
+  h.setRoutesState([fakeRoute()], false);
+  h.ctl.setDistance(15);
+  await sleep(300);
+  assert.equal(h.generateCalls.length, 0);
+  assert.equal(h.state().refreshing, false);
 });
 
 test("A->B mode does not fire redundant /api/route when routes are shown, and refreshes direct when returning to query card", async () => {

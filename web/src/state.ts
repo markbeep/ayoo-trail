@@ -316,6 +316,7 @@ export function climbLabel() {
 }
 
 // Setting changes regenerate shortly after the user lets go, while routes are shown (D55).
+export const setDistance = (km: number) => reqCtl.setDistance(km);
 export const setMaxSac = (v: number) => reqCtl.setMaxSac(v);
 /** A slider's whole new weights (ADR 0012's `withN`), one refresh. */
 export const setWeightsFrom = (next: Weights) => reqCtl.setWeightsFrom(next);

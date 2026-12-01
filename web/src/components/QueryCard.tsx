@@ -2,7 +2,7 @@ import { createSignal, flush, For, onCleanup, Show } from "solid-js";
 import { ArrowDown, ArrowUp, MapPin, Search, LoaderCircle, X } from "@lucide/solid";
 import {
   CLIMB_STEP_M, HILLINESS, climb, climbLabel, climbMaxM, climbTargetM, start, distanceKm, editQuery, findRoutes,
-  queryOpen, setClimb, setDistanceKm, setStrictness, status, strictness, errorMsg, type Climb, type Hilliness,
+  queryOpen, setClimb, setDistance, setStrictness, status, strictness, errorMsg, type Climb, type Hilliness,
   addStop, directError, directM, directTooFar, distancePresets, mode, moveStop, pickStop, pickingStop, removeStop, reorderStop,
   setMode, setPickingStop, stopPickIndex, stops, type RouteMode, type RouteStop,
 } from "../state";
@@ -121,7 +121,7 @@ export function QueryCard() {
                 {/* A→B: the direct distance loads first; its chip says so (ADR 0016). */}
                 <Show when={ab() && !presets().length}><button role="radio" aria-checked="false" disabled>Direct …</button></Show>
                 <For each={presets()}>{(d, i) => (
-                  <button role="radio" aria-checked={`${distanceKm() === d}`} class={{ on: distanceKm() === d }} onClick={() => setDistanceKm(d)}>
+                  <button role="radio" aria-checked={`${distanceKm() === d}`} class={{ on: distanceKm() === d }} onClick={() => setDistance(d)}>
                     {ab() && i() === 0 ? <><span class="seg-pre">Direct</span>{d}</> : d}
                   </button>
                 )}</For>
@@ -130,8 +130,8 @@ export function QueryCard() {
                     type="number" min={minDist()} max="80" step="0.1" inputmode="decimal" aria-label="Custom distance in km"
                     placeholder="Other"
                     value={isPreset() ? "" : distanceKm()}
-                    onInput={(e) => { const v = km1(Number(e.currentTarget.value)); setOver(v > 80); if (v >= minDist() && v <= 80) setDistanceKm(v); }}
-                    onChange={(e) => { if (km1(Number(e.currentTarget.value)) > 80) { setDistanceKm(80); e.currentTarget.value = isPreset() ? "" : "80"; setOver(false); } }}
+                    onInput={(e) => { const v = km1(Number(e.currentTarget.value)); setOver(v > 80); if (v >= minDist() && v <= 80) setDistance(v); }}
+                    onChange={(e) => { if (km1(Number(e.currentTarget.value)) > 80) { setDistance(80); e.currentTarget.value = isPreset() ? "" : "80"; setOver(false); } }}
                   />
                 </label>
               </div>
@@ -174,7 +174,7 @@ export function QueryCard() {
           return (
             <p class="query-error" role="alert">{m()}
               <Show when={need() <= 80}>
-                {" "}<button class="link-btn" onClick={() => { setDistanceKm(need()); flush(); void findRoutes(); }}>Use {need()} km</button>
+                {" "}<button class="link-btn" onClick={() => { setDistance(need()); flush(); void findRoutes(); }}>Use {need()} km</button>
               </Show>
             </p>
           );

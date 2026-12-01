@@ -220,9 +220,22 @@ export function createRequestController(deps: RequestDeps) {
   }
 
   function settingsChanged() {
-    if (!deps.getRoutes().length) return;
+    if (!deps.getRoutes().length) {
+      // ADR 0036: editing during the first search cancels it, no restart.
+      if (findSlot.active) {
+        findSlot.abort();
+        deps.setStatus("idle");
+      }
+      return;
+    }
     deps.setRefreshing(true); // fade the old numbers right away, and abort any stale in-flight generate immediately
     findSlot.schedule(250, () => void findRoutes({ keepOpen: true }));
+  }
+
+  function setDistance(km: number) {
+    if (km === deps.getDistanceKm()) return;
+    deps.setDistanceKm(km);
+    settingsChanged();
   }
 
   function setMaxSac(v: number) {
@@ -351,6 +364,7 @@ export function createRequestController(deps: RequestDeps) {
     setSnapToDirect,
     syncDirect,
     settingsChanged,
+    setDistance,
     setMaxSac,
     setWeightsFrom,
     setClimb,
