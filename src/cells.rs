@@ -265,7 +265,7 @@ pub fn cut_at_cells(w: &mut GraphWriter) -> Vec<u32> {
             }
         }
 
-        let has_cuts = pts[1..pts.len() - 1].iter().any(|&(_, is_cut)| is_cut);
+        let has_cuts = pts.len() >= 3 && pts[1..pts.len() - 1].iter().any(|&(_, is_cut)| is_cut);
         if !has_cuts {
             new_edges.push(StagedEdge {
                 from,
@@ -499,6 +499,26 @@ mod tests {
         };
         assert_eq!(stitch_key(p), stitch_key(p));
         assert_eq!(stitch_key(p), 0xdadd_5680_0deb_8542);
+    }
+
+    #[test]
+    fn cut_handles_degenerate_zero_length_edge() {
+        let a = LatLon {
+            lat: 47.3,
+            lon: 9.09,
+        };
+        let mut w = GraphWriter::new(0);
+        let na = w.add_node(a, 500.0);
+        let nb = w.add_node(a, 500.0);
+        w.add_edge(
+            na,
+            nb,
+            EdgeAttrs::default(),
+            &[(a.lat, a.lon, 500.0), (a.lat, a.lon, 500.0)],
+        );
+        let origin = cut_at_cells(&mut w);
+        assert_eq!(w.edge_count(), 1);
+        assert_eq!(origin, vec![0]);
     }
 
     #[test]
