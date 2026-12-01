@@ -18,8 +18,9 @@ shards). Design: `docs/superpowers/specs/2026-12-01-cell-pieces-design.md`.
 - A refresh covers one country at a time.
 - Transit stays one timetable per country, so there is no cross-border travel
   time.
-- No island labels. The start snaps to the nearest way, and fails if no loop is
-  found there.
+- ~~No island labels. The start snaps to the nearest way, and fails if no loop is
+  found there.~~ Amended by ADR 0024: `snap_start` prefers the assembled graph's
+  main component within `max_m`, with fallback to any component.
 - The view, town and road overlays are hidden when zoomed out too far.
 - The target box for CH + DE is 4 GB RAM and 2 CPUs.
 - Swiss output no longer has to be byte-identical.
@@ -31,5 +32,5 @@ shards). Design: `docs/superpowers/specs/2026-12-01-cell-pieces-design.md`.
 - Country labels come from Natural Earth admin-0 at 1:10m.
 - Per request, the engine assembles a small graph from the needed cells and runs
   the existing routing code on it.
-- Connected groups are still labelled on that assembled graph for vias,
-  must-pass points and waypoints. Only the start snap ignores them.
+- Connected groups are still labelled on that assembled graph for the start
+  snap (ADR 0024), vias, must-pass points and waypoints.
