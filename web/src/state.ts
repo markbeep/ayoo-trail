@@ -183,8 +183,8 @@ export const [editError, setEditError] = createSignal<string | null>(null);
 
 const withinDistance = (m: number) => Math.abs(m - distanceKm() * 1000) / (distanceKm() * 1000) <= 0.1;
 /** Re-route a loop through its waypoints under the current weights and its own climb pressure. */
-async function reroute(r: Route, wps: LatLon[], id: string, signal?: AbortSignal): Promise<Route> {
-  const next = await routeVia(wps, { ...weights(), climb_pressure: r.climb_pressure }, maxSac(), climbTargetM(), zones(), penalties(), tlmOnly(tlmMode()), signal);
+async function reroute(r: Route, wps: LatLon[], id: string, signal?: AbortSignal, keep?: ([number, number][] | null)[]): Promise<Route> {
+  const next = await routeVia(wps, { ...weights(), climb_pressure: r.climb_pressure }, maxSac(), climbTargetM(), zones(), penalties(), tlmOnly(tlmMode()), signal, keep);
   return { ...next, id, copyOf: r.copyOf, climb_pressure: r.climb_pressure, distance_met: withinDistance(next.distance_m) };
 }
 
@@ -395,21 +395,21 @@ export const MAX_WAYPOINTS = 20;
 const replaceRoute = (id: string, r: Route) => setRoutes((rs) => rs.map((x) => (x.id === id ? r : x)));
 
 /** Edit a loop's waypoints (D101): a generated loop gets a new copy, a copy changes in place with Undo. */
-export async function editWaypoints(id: string, wps: LatLon[]) {
+export async function editWaypoints(id: string, wps: LatLon[], keep?: ([number, number][] | null)[]) {
   const r = routes().find((x) => x.id === id);
   if (!r || wps.length > MAX_WAYPOINTS) return;
   const { signal, isCurrent, done } = reqCtl.editSlot.start();
   setRefreshing(true);
   try {
     if (r.copyOf) {
-      const next = await reroute(r, wps, id, signal);
+      const next = await reroute(r, wps, id, signal, keep);
       if (!isCurrent()) return;
       done();
       setHistory((h) => ({ ...h, [id]: [...(h[id] ?? []), r] }));
       replaceRoute(id, next);
     } else {
       const cid = copyId(id);
-      const next = { ...(await reroute(r, wps, cid, signal)), copyOf: id };
+      const next = { ...(await reroute(r, wps, cid, signal, keep)), copyOf: id };
       if (!isCurrent()) return;
       done();
       setRoutes((rs) => {

@@ -6,7 +6,7 @@ import { overlayChanges } from "../map/basemaps";
 import { getCoverage, getHealth } from "../api";
 import { setCountries, setCoverage, setTransitArea } from "../state";
 import { coveredCountries } from "../search";
-import { nearestIndex } from "../routes/geo";
+import { keepAfter, legSlices, nearestIndex, type ViaEdit } from "../routes/geo";
 import type { LatLon } from "../routes/types";
 import {
   hoverIndex, selected, setHoverIndex, baseMap, overlays, pickingStart, routes, selectedId, setPickingStart, setSelectedId, setStart, start,
@@ -15,6 +15,9 @@ import {
   mode, stops, addStop, moveStop, pickingStop, setPickingStop, stopPickIndex,
 } from "../state";
 import { reachImage, timeTo } from "../routes/travel";
+
+/** Old legs to keep through a via edit, so the far side of a loop stays put (ADR 0030). */
+const keepFor = (r: { geometry: { coordinates: number[][] }; waypoints: LatLon[] }, e: ViaEdit) => keepAfter(legSlices(r.geometry.coordinates, r.waypoints), e);
 
 /** Reads a CSS custom property so map paint colors follow the design tokens. */
 function token(name: string): string {
@@ -95,16 +98,16 @@ export function MapView(props: { padding: () => { left: number; right: number; t
       onMoveStart: () => { setMenu(null); setTip(null); setOutside(null); },
       onWaypointMove: (i, p) => {
         const r = untrack(selected);
-        if (r) void editWaypoints(r.id, r.waypoints.map((w, j) => (j === i ? p : w)));
+        if (r) void editWaypoints(r.id, r.waypoints.map((w, j) => (j === i ? p : w)), keepFor(r, { move: i }));
       },
       onWaypointInsert: (leg, p) => {
         const r = untrack(selected);
-        if (r && !untrack(picking) && r.waypoints.length < MAX_WAYPOINTS) void editWaypoints(r.id, [...r.waypoints.slice(0, leg + 1), p, ...r.waypoints.slice(leg + 1)]);
+        if (r && !untrack(picking) && r.waypoints.length < MAX_WAYPOINTS) void editWaypoints(r.id, [...r.waypoints.slice(0, leg + 1), p, ...r.waypoints.slice(leg + 1)], keepFor(r, { insert: leg }));
       },
       onWaypointRemove: (i) => {
         const r = untrack(selected);
         // A loop keeps the start, the finish and one point to turn at; A→B only its two ends.
-        if (r && r.waypoints.length > (untrack(mode) === "ab" ? 2 : 3)) void editWaypoints(r.id, r.waypoints.filter((_, j) => j !== i));
+        if (r && r.waypoints.length > (untrack(mode) === "ab" ? 2 : 3)) void editWaypoints(r.id, r.waypoints.filter((_, j) => j !== i), keepFor(r, { remove: i }));
       },
       onRouteHover: (p) => {
         const r = untrack(selected);

@@ -36,12 +36,12 @@ const exclude = (zones: readonly Zone[]) => zones.map((z) => ({ lat: z.lat, lon:
 /** `climb_target_m` adds the Elevation bar and counts it in the score (D63). */
 export const routeVia = (
   waypoints: LatLon[], weights: Weights, max_sac: number, climb_target_m: number | null, zones: readonly Zone[], penalties: Penalties,
-  tlm_only: boolean, signal?: AbortSignal,
+  tlm_only: boolean, signal?: AbortSignal, keep?: ([number, number][] | null)[],
 ) =>
   call<Route>("/api/route", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ waypoints, profile: { weights, max_sac, tlm_only, exclude: exclude(zones), ...penalties }, climb_target_m }),
+    body: JSON.stringify({ waypoints, profile: { weights, max_sac, tlm_only, exclude: exclude(zones), ...penalties }, climb_target_m, ...(keep && { keep }) }),
     signal,
   });
 

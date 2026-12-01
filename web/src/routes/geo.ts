@@ -58,3 +58,19 @@ export function legAt(coords: readonly (readonly number[])[], wps: readonly { la
   for (let i = 0; i < idx.length - 1; i++) if (idx[i]! <= k) leg = i;
   return leg;
 }
+
+export type Leg = [number, number][];
+export type ViaEdit = { insert: number } | { move: number } | { remove: number };
+
+/** The route's polyline per leg, ends inclusive, as `[lon, lat]` (z dropped). */
+export function legSlices(coords: readonly (readonly number[])[], wps: readonly { lat: number; lon: number }[]): Leg[] {
+  const idx = waypointIndices(coords, wps);
+  return idx.slice(1).map((end, i) => coords.slice(idx[i]!, end + 1).map((c) => [c[0]!, c[1]!]));
+}
+
+/** `/api/route`'s `keep` after a via edit: the old legs the edit leaves alone, `null` for those to re-route. */
+export function keepAfter(s: Leg[], e: ViaEdit): (Leg | null)[] {
+  if ("insert" in e) return [...s.slice(0, e.insert), null, null, ...s.slice(e.insert + 1)];
+  if ("move" in e) return s.map((l, k) => (k === e.move - 1 || k === e.move ? null : l));
+  return [...s.slice(0, e.remove - 1), null, ...s.slice(e.remove + 1)];
+}
