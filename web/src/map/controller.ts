@@ -7,7 +7,7 @@ import type { StyleSpecification, GeoJSONSource, LngLatLike, FilterSpecification
 // Vite bundles it; point it at the worker file explicitly.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import {
-  BASE_MAPS, GLYPHS, OPENMAPTILES, OPENMAPTILES_ATTRIBUTION, OVERLAYS, ROADS_SOURCE, SCHWEIZMOBIL_SOURCE, TERRAIN, TOWN_SOURCE, TRAILS_SOURCE, VIEW_SOURCE, type BaseMapId,
+  BASE_MAPS, GLYPHS, OPENMAPTILES, OPENMAPTILES_ATTRIBUTION, OVERLAYS, ROADS_SOURCE, SCHWEIZMOBIL_SOURCE, TERRAIN, TOWN_SOURCE, TRAILS_SOURCE, VIEW_SOURCE, WAYMARKED_SOURCE, type BaseMapId,
 } from "./basemaps";
 import { OMT, outdoorFills, outdoorLabels, outdoorLines, type MapPalette } from "./outdoorStyle";
 import { stepGradient } from "./gradient";
@@ -108,6 +108,7 @@ function buildStyle(base: BaseMapId, overlays: readonly string[], c: MapColors):
     [OMT]: { type: "vector", url: OPENMAPTILES, attribution: OPENMAPTILES_ATTRIBUTION },
     terrain: { type: "raster-dem", url: TERRAIN, tileSize: 512, encoding: "terrarium" },
     trails: { type: "raster", ...TRAILS_SOURCE },
+    waymarked: { type: "raster", ...WAYMARKED_SOURCE },
     view: { type: "raster", ...VIEW_SOURCE },
     slope: { type: "raster", tiles: slopeTiles(SLOPE_DEFAULT_DEG), tileSize: 512, maxzoom: 14 },
     town: { type: "raster", ...TOWN_SOURCE },
@@ -148,6 +149,8 @@ function buildStyle(base: BaseMapId, overlays: readonly string[], c: MapColors):
     // Shared and partial reach, coloured by the server (ADR 0002); under lines and labels.
     { id: "overlay-travel", type: "raster", source: TRAVEL, layout: { visibility: overlay("travel") }, paint: { "raster-fade-duration": 0, "raster-resampling": "nearest" } },
     ...withVis(outdoorLines(c.palette), outdoor),
+    // Waymarked Trails (DE and elsewhere) under the swisstopo Wanderwege, both toggled by "Marked trails".
+    { id: "overlay-trails-waymarked", type: "raster", source: "waymarked", layout: { visibility: overlay("trails") } },
     { id: "overlay-trails", type: "raster", source: "trails", layout: { visibility: overlay("trails") } },
     { id: "overlay-schweizmobil", type: "raster", source: "schweizmobil", layout: { visibility: overlay("schweizmobil") } },
     ...withVis(outdoorLabels(c.palette), outdoor),
@@ -690,6 +693,11 @@ export class MapController {
     this.coloring = by;
     await this.ready;
     this.redraw();
+  }
+
+  /** Pan limit: the served area padded by 1°. */
+  setCoverage(b: { min_lat: number; min_lon: number; max_lat: number; max_lon: number }) {
+    this.map.setMaxBounds([[b.min_lon - 1, b.min_lat - 1], [b.max_lon + 1, b.max_lat + 1]]);
   }
 
   fitBounds(b: { min_lat: number; min_lon: number; max_lat: number; max_lon: number }, padding: maplibregl.PaddingOptions) {

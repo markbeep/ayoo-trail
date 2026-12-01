@@ -21,7 +21,7 @@ const [openKey, setOpenKey] = createSignal<TermKey | null>(null);
 const fmtN = (n: number) => { const t = tidyN(n); return t > 0 ? `+${t}` : t < 0 ? `−${-t}` : "0"; };
 const SIGNED = signedScale();
 
-const TLM_CHOICES: [TlmMode, string][] = [["swisstopo", "swisstopo only"], ["osm", "OSM"]];
+const TLM_CHOICES: [TlmMode, string][] = [["swisstopo", "Mapped ways"], ["osm", "All OSM"]];
 const ORDER: TermKey[] = ["official", "surface", "slope", "tech", "forest", "urban", "traffic", "view"];
 /** What + and − mean on each row (ADR 0012), shown above its sliders. */
 const HINT: Record<TermKey, string> = {

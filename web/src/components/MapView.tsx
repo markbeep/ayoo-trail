@@ -4,6 +4,7 @@ import { DEV_ROUTE, addWaypoint, devHealth, devWaypoints } from "../dev/routeDeb
 import { MapController } from "../map/controller";
 import { overlayChanges } from "../map/basemaps";
 import { getHealth } from "../api";
+import { setCoverage } from "../state";
 import { nearestIndex } from "../routes/geo";
 import type { LatLon } from "../routes/types";
 import {
@@ -107,6 +108,7 @@ export function MapView(props: { padding: () => { left: number; right: number; t
     // No default start (D111): show the whole graph until one is picked.
     if (s0) c.flyTo(s0, 12);
     else void getHealth().then((h) => h.bbox && c.fitBounds(h.bbox, props.padding())).catch(() => {});
+    void getHealth().then((h) => { setCoverage(h.bbox); if (h.bbox) c.setCoverage(h.bbox); }).catch(() => {});
     if (DEV_ROUTE) {
       void devHealth().then((b) => b && c.fitBounds(b, props.padding()));
       void c.setWaypoints(untrack(devWaypoints));

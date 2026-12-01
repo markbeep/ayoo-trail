@@ -4,6 +4,7 @@ import { createEffect, createMemo, createRoot, createSignal, flush } from "solid
 import type { BaseMapId } from "./map/basemaps";
 import { DEFAULT_BASE_MAP, DEFAULT_OVERLAYS } from "./map/basemaps";
 import { SLOPE_DEFAULT_DEG, SLOPE_MAX_DEG, SLOPE_MIN_DEG } from "./map/slope";
+import type { Bbox } from "./search";
 import type { BreakdownKey, Checkpoint, LatLon, Penalties, Route, Weights } from "./routes/types";
 import { ApiError, generate, routeVia, travel, type ClimbGoal } from "./api";
 import { clampMinutes, loadOrigins, withOrigin, type Stop, type TravelOrigin } from "./routes/travel";
@@ -541,3 +542,6 @@ export async function openShared() {
   flush();
   if (s.wps) await editWaypoints(id, s.wps);
 }
+
+/** The served area (union of shard boxes) from /api/health; null until it answers. Bounds the map and place search. */
+export const [coverage, setCoverage] = createSignal<Bbox | null>(null);

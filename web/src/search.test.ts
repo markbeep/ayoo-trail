@@ -1,22 +1,26 @@
 // Run with `node --test web/src/search.test.ts`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toPlace } from "./search.ts";
+import { searchPlaces, toPlace } from "./search.ts";
 
-const r = (label: string, origin = "gazetteer") => ({ attrs: { label, lat: 47.45, lon: 8.92, origin } });
+const f = (properties: Record<string, string | undefined>) => ({ geometry: { coordinates: [8.004, 47.874] }, properties });
 
-test("the italic part of a label becomes the kind", () => {
-  assert.deepEqual(toPlace(r("<i>Populated Place</i> <b>Bichelsee</b> (TG) - Bichelsee-Balterswil")), {
-    name: "Bichelsee (TG)", kind: "Populated place", area: "Bichelsee-Balterswil", pos: { lat: 47.45, lon: 8.92 },
-  });
+test("a Photon feature becomes a place; area falls back to the state", () => {
+  assert.deepEqual(
+    toPlace(f({ name: "Feldberg", osm_value: "peak", city: undefined, state: "Baden-Württemberg", country: "Deutschland" })),
+    { name: "Feldberg", kind: "Peak", area: "Baden-Württemberg", pos: { lat: 47.874, lon: 8.004 } },
+  );
 });
 
-test("labels without a kind fall back to the origin", () => {
-  assert.equal(toPlace(r("<b>Bichelsee-Balterswil (TG)</b>", "gg25")).kind, "Municipality");
-  assert.equal(toPlace(r("<b>Bichelsee-Balterswil (TG)</b>", "gg25")).area, null);
-  assert.equal(toPlace(r("<b>Somewhere</b>", "unknown")).kind, "Place");
+test("the city is the area when there is one", () => {
+  assert.equal(toPlace(f({ name: "Uetliberg", osm_value: "peak", city: "Zürich", state: "Zürich" })).area, "Zürich");
 });
 
-test("markup and entities never survive into the name", () => {
-  assert.equal(toPlace(r("<b>A &amp; B</b><img src=x onerror=alert(1)>")).name, "A & B");
+test("the search is bounded to the coverage box", async () => {
+  let url = "";
+  globalThis.fetch = (async (u: string) => { url = u; return { ok: true, json: async () => ({ features: [] }) }; }) as unknown as typeof fetch;
+  await searchPlaces("x", undefined, { min_lat: 45, min_lon: 5, max_lat: 55, max_lon: 15 });
+  assert.match(url, /^https:\/\/photon\.komoot\.io\/api\/\?/);
+  assert.match(url, /bbox=5%2C45%2C15%2C55/);
+  assert.match(url, /limit=6/);
 });

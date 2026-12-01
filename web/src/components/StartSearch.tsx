@@ -1,8 +1,8 @@
-// The start field (D57): type to search swisstopo places, or press the crosshair to tap the map.
+// The start field (D57): type to search places (Photon), or press the crosshair to tap the map.
 // A→B stop rows reuse it with their own props (ADR 0016).
 import { createSignal, For, Show } from "solid-js";
 import { Crosshair, LoaderCircle, MapPin } from "@lucide/solid";
-import { pickingStart, setPickingStart, setPickingStop, setStart, start, startName } from "../state";
+import { coverage, pickingStart, setPickingStart, setPickingStop, setStart, start, startName } from "../state";
 import { coord } from "../routes/format";
 import { searchPlaces, type Place } from "../search";
 import { mapController } from "./MapView";
@@ -57,7 +57,7 @@ export function StartSearch(props: Partial<PlaceFieldProps>) {
       const c = (ctrl = new AbortController());
       setBusy(true);
       try {
-        const r = await searchPlaces(q.trim(), c.signal);
+        const r = await searchPlaces(q.trim(), c.signal, coverage());
         if (c.signal.aborted) return;
         setResults(r);
         setActive(r.length ? 0 : -1);

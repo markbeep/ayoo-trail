@@ -91,7 +91,7 @@ export function RouteCard(props: { route: Route; label: { name: string; star: st
         )}</For>
       </span>
       <Show when={colorBy() === "tlm"}>
-        <p class="hint tlm-legend"><span class="tlm-key on" />Blue: on swisstopo's map<span class="tlm-key off" />Red: OSM only, may not exist</p>
+        <p class="hint tlm-legend"><span class="tlm-key on" />Blue: mapped way<span class="tlm-key off" />Red: other OSM way, may not exist</p>
       </Show>
       <Show when={colorBy() === "elevation" || colorBy() === "gradient"}>
         <div class="cost-legend">

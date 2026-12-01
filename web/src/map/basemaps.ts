@@ -85,7 +85,7 @@ export const VIEW_SOURCE: RasterSource = {
   tiles: [`${globalThis.location?.origin ?? ""}/api/tiles/view/{z}/{x}/{y}`],
   tileSize: 256,
   maxzoom: 14,
-  attribution: SWISSTOPO,
+  attribution: SWISSTOPO + ' <a href="https://spacedata.copernicus.eu/" target="_blank" rel="noopener">Copernicus DEM © DLR, Airbus, ESA</a>',
 };
 
 const OSM = '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>';
@@ -99,12 +99,20 @@ const heatSource = (layer: string): RasterSource => ({
 export const TOWN_SOURCE = heatSource("town");
 export const ROADS_SOURCE = heatSource("roads");
 
-/** shortcut: Switzerland only (swisstopo Wanderwege); add Waymarked Trails per region once its tile terms are checked. */
+/** swisstopo Wanderwege, Switzerland only; Waymarked Trails covers the rest under it. */
 export const TRAILS_SOURCE: RasterSource = {
   tiles: [`${WMTS}/ch.swisstopo.swisstlm3d-wanderwege/default/current/3857/{z}/{x}/{y}.png`],
   tileSize: 256,
   maxzoom: 18,
   attribution: SWISSTOPO,
+};
+
+/** Waymarked Trails hiking routes, worldwide raster tiles drawn under the swisstopo Wanderwege (ADR 0022). */
+export const WAYMARKED_SOURCE: RasterSource = {
+  tiles: ["https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png"],
+  tileSize: 256,
+  maxzoom: 18,
+  attribution: '<a href="https://waymarkedtrails.org" target="_blank" rel="noopener">© waymarkedtrails.org</a>, ' + OSM,
 };
 
 /** Planned overlays, listed so the panel already has its future shape. Not selectable. */

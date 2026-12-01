@@ -8,6 +8,7 @@ export interface Health {
   bbox: { min_lat: number; min_lon: number; max_lat: number; max_lon: number } | null;
   /** The server has 360° view scores (D100). */
   view: boolean;
+  shards: { name: string; bbox: { min_lat: number; min_lon: number; max_lat: number; max_lon: number }; view: boolean }[];
 }
 
 export class ApiError extends Error {}
