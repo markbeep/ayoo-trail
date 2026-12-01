@@ -18,7 +18,7 @@ verification and cross-checking, not the idea of a route.
 
 1. **Find terrain.** 3D / relief shading (gpx.studio 3D, Coros 3D map, relief
    maps) to spot hills and mountains near home.
-2. **Check access.** SBB or Google Maps for travel time; budget is about one
+2. **Check access.** SBB for travel time; budget is about one
    hour each way.
 3. **Generate.** TrailRouter round-trip at a target distance and a lot of
    climb; prefers nature and hilly.
@@ -138,9 +138,9 @@ implementation (D10).
 ## Inspirations / prior art
 
 TrailRouter (loop generation, diverse alternatives), bikerouter (cost-based
-routing, profiles), gpx.studio (route dragging), Chronotrains (travel-time
-isochrones), SchweizMobil/Wanderland (official network, difficulty scale),
-swissmobility (difficulty imagery), MeteoSwiss snow map, SLF, OSM.
+routing, profiles), gpx.studio (route dragging, 3D map), Coros app (3D map), Chronotrains (travel-time
+isochrones), SchweizMobil/Wanderland (official network, difficulty scale and imagery),
+MeteoSwiss snow map, SLF, OSM.
 
 ## Open questions
 

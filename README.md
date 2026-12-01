@@ -86,4 +86,27 @@ Other commands:
 Optional data files, each skipped with a warning when missing: `view.bin` (Views, 360° view) and
 `transit.bin` (Travel time). The GTFS feed for `just transit` downloads without a key.
 
-Data: © swisstopo, © OpenStreetMap contributors, timetable from opentransportdata.swiss.
+## Acknowledgements
+
+### Data and services
+
+- [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL), via [Geofabrik](https://download.geofabrik.de) extracts: paths, surfaces, forest, towns, roads.
+- [swisstopo](https://www.swisstopo.admin.ch) ([data.geo.admin.ch](https://data.geo.admin.ch)): swissALTI3D, swissTLM3D, Wanderwege, Swiss topo and satellite base maps.
+- [Copernicus GLO-30 DEM](https://spacedata.copernicus.eu) (© DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA): elevation outside Switzerland.
+- [Natural Earth](https://www.naturalearthdata.com) ([natural-earth-vector](https://github.com/nvkelso/natural-earth-vector)): country boundaries.
+- Timetables for Travel time: [SBB](https://www.sbb.ch) and the other Swiss operators via [opentransportdata.swiss](https://opentransportdata.swiss); in Germany the [gtfs.de](https://gtfs.de) "Germany Full" feed (CC BY 4.0), built from the national timetable of [DELFI e.V.](https://www.delfi.de).
+- [OpenFreeMap](https://openfreemap.org) with the [OpenMapTiles](https://openmaptiles.org) schema: the Outdoor base map.
+- [Mapterhorn](https://mapterhorn.com): terrain tiles for relief shading.
+- [SchweizMobil / SwitzerlandMobility](https://schweizmobil.ch): official route pages linked from marked trails.
+- [Waymarked Trails](https://waymarkedtrails.org): marked-trail overlay and route pages.
+- [Photon](https://photon.komoot.io) by komoot: place search.
+- [Windy Webcams](https://api.windy.com/webcams): the Webcams overlay.
+
+### Inspiration
+
+- [Trail Router](https://trailrouter.com): loop generation and diverse alternatives.
+- [bikerouter.de](https://bikerouter.de) ([GitHub](https://github.com/mjaschen/bikerouter)) and [BRouter](https://brouter.de) ([GitHub](https://github.com/abrensch/brouter)): cost-based routing and profiles.
+- [gpx.studio](https://gpx.studio) ([GitHub](https://github.com/gpxstudio/gpx.studio)): route dragging and the 3D map.
+- [COROS](https://coros.com) app: the 3D map.
+- [Chronotrains](https://www.chronotrains.com): travel-time maps.
+- [zill](https://github.com/markbeep/zill): finding especially steep segments.
