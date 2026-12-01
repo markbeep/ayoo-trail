@@ -1,4 +1,4 @@
-//! `trail-calc-view`: swissALTI3D → 100 m view scores → `view.bin` (D100).
+//! `trail-calc-view`: swissALTI3D (CH) or GLO-30 (DE) → 100 m view scores → `view.bin` (D100).
 
 use std::error::Error;
 use std::path::PathBuf;
@@ -8,20 +8,20 @@ use std::time::Instant;
 use clap::Parser;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
-use trail_calc::crs::Crs;
 use trail_calc::import::alti3d::Alti3dTiles;
+use trail_calc::import::glo30::Glo30Tiles;
 use trail_calc::import::region;
 use trail_calc::view::{sample_dem, view_scores, ViewGrid, CELL_M};
 
 /// Paths default to `$DATA_DIR` (default `./data`).
 #[derive(Parser)]
 struct Args {
-    #[arg(long, env = "REGION", default_value = "demo", value_parser = ["demo", "ch"])]
+    #[arg(long, env = "REGION", default_value = "demo", value_parser = ["demo", "ch", "de"])]
     region: String,
-    /// Default `$DATA_DIR/raw/alti3d`.
+    /// Default `$DATA_DIR/raw/alti3d`, or `raw/glo30` outside Switzerland.
     #[arg(long)]
     dem: Option<PathBuf>,
-    /// Default `$DATA_DIR/view.bin`.
+    /// Default `$DATA_DIR/<region>/view.bin`.
     #[arg(long)]
     out: Option<PathBuf>,
     /// Rebuild even if `--out` exists.
@@ -46,7 +46,10 @@ fn main() -> ExitCode {
 
 fn run(args: Args) -> Result<(), Box<dyn Error>> {
     let data = std::env::var_os("DATA_DIR").map_or_else(|| PathBuf::from("data"), PathBuf::from);
-    let out = args.out.unwrap_or_else(|| data.join("view.bin"));
+    let region = region(&args.region).ok_or("unknown region")?;
+    let out = args
+        .out
+        .unwrap_or_else(|| data.join(region.name).join("view.bin"));
     if out.exists() && !args.force {
         println!(
             "{} exists, skipping (use --force to rebuild)",
@@ -54,10 +57,15 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
         );
         return Ok(());
     }
-    let dem = args.dem.unwrap_or_else(|| data.join("raw/alti3d"));
-    let b = region(&args.region).ok_or("unknown region")?.bbox;
-    let crs = Crs::Lv95; // shortcut: CH only until regions carry their Crs (Task 5)
-                         // All four corners: the WGS84 bbox is not axis-aligned in the grid. Snapped out to whole km.
+    let dem = args.dem.unwrap_or_else(|| {
+        data.join(if region.swiss {
+            "raw/alti3d"
+        } else {
+            "raw/glo30"
+        })
+    });
+    let (b, crs) = (region.bbox, region.crs);
+    // All four corners: the WGS84 bbox is not axis-aligned in the grid. Snapped out to whole km.
     let c = [
         (b.min_lat, b.min_lon),
         (b.min_lat, b.max_lon),
@@ -79,10 +87,26 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
     let (w, h) = (((e1 - e0) / CELL_M) as usize, ((n0 - n1) / CELL_M) as usize);
 
     let t = Instant::now();
-    let tiles = Alti3dTiles::open(&dem)?;
-    let z = sample_dem(&tiles, crs, e0, n0, w, h);
-    info!(w, h, tiles = tiles.tile_count(), decodes = tiles.decode_count(), elapsed = ?t.elapsed(), "dem sampled");
+    let (z, tiles, decodes) = if region.swiss {
+        let t = Alti3dTiles::open(&dem)?;
+        (
+            sample_dem(&t, crs, e0, n0, w, h),
+            t.tile_count(),
+            t.decode_count(),
+        )
+    } else {
+        let t = Glo30Tiles::open(&dem)?;
+        (
+            sample_dem(&t, crs, e0, n0, w, h),
+            t.tile_count(),
+            t.decode_count(),
+        )
+    };
+    info!(w, h, tiles, decodes, elapsed = ?t.elapsed(), "dem sampled");
 
+    if let Some(dir) = out.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
     let t = Instant::now();
     let v = view_scores(&z, w, h, CELL_M);
     info!(cells = v.iter().filter(|&&x| x > 0).count(), elapsed = ?t.elapsed(), "view scores");

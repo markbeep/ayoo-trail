@@ -4,7 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [ ! -f data/graph.bin ]; then
-  just import demo
+  # shortcut: the server reads data/graph.bin until it loads per-region shards (Task 6).
+  just import demo --out data/graph.bin
 fi
 
 cargo build --release --bin trail-calc-server

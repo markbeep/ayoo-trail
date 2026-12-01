@@ -31,17 +31,24 @@ pub enum ImportError {
 pub struct Region {
     pub name: &'static str,
     pub bbox: Bbox,
+    /// Projected grid for this shard's resampling and grids (ADR 0021).
+    pub crs: Crs,
+    /// Swiss inputs (swisstopo trails and TLM) apply; otherwise OSM hiking relations (ADR 0022).
+    pub swiss: bool,
 }
 
-/// "demo" → Wattwil–Ziegelbrücke (D34); "ch" → all of Switzerland.
+/// "demo" → Wattwil–Ziegelbrücke (D34); "ch" → all of Switzerland; "de" → Germany.
 pub fn region(name: &str) -> Option<Region> {
-    let (name, min_lat, max_lat, min_lon, max_lon) = match name {
-        "demo" => ("demo", 47.10, 47.34, 8.95, 9.22),
-        "ch" => ("ch", 45.8, 47.9, 5.9, 10.6),
+    let (name, min_lat, max_lat, min_lon, max_lon, crs, swiss) = match name {
+        "demo" => ("demo", 47.10, 47.34, 8.95, 9.22, Crs::Lv95, true),
+        "ch" => ("ch", 45.8, 47.9, 5.9, 10.6, Crs::Lv95, true),
+        "de" => ("de", 47.2, 55.1, 5.8, 15.1, Crs::Utm32, false),
         _ => return None,
     };
     Some(Region {
         name,
+        crs,
+        swiss,
         bbox: Bbox {
             min_lat,
             min_lon,
@@ -93,4 +100,31 @@ pub(crate) fn sample_xy(geom: &[(f64, f64, f32)], spacing: f64, crs: Crs) -> Vec
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn de_region_is_utm_and_not_swiss() {
+        let r = region("de").unwrap();
+        assert_eq!(r.crs, Crs::Utm32);
+        assert!(!r.swiss);
+        for (lat, lon) in [(52.52, 13.405), (47.874, 8.004)] {
+            let b = r.bbox;
+            assert!(
+                (b.min_lat..=b.max_lat).contains(&lat) && (b.min_lon..=b.max_lon).contains(&lon)
+            );
+        }
+    }
+
+    #[test]
+    fn ch_region_is_lv95() {
+        for name in ["demo", "ch"] {
+            let r = region(name).unwrap();
+            assert_eq!(r.crs, Crs::Lv95);
+            assert!(r.swiss);
+        }
+    }
 }

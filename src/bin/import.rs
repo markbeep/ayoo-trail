@@ -8,12 +8,11 @@ use std::time::{Instant, UNIX_EPOCH};
 use clap::{Parser, ValueEnum};
 use tracing::info;
 use tracing_subscriber::EnvFilter;
-use trail_calc::crs::Crs;
 use trail_calc::graph::{flags, AnchorKind, Graph, Surface, GRADE_BANDS};
 use trail_calc::heat;
 use trail_calc::import::alti3d::Alti3dTiles;
-use trail_calc::import::ch1903::wgs84_to_lv95;
 use trail_calc::import::dem::{apply_dem, AscGrid, DemStats};
+use trail_calc::import::glo30::Glo30Tiles;
 use trail_calc::import::landcover::{apply_landcover, collect_anchors, settlements};
 use trail_calc::import::official::{
     apply_official, apply_tlm, read_official_gpkg, read_tlm_shp, OFFICIAL_TOLERANCE_M,
@@ -24,29 +23,31 @@ use trail_calc::import::region;
 #[derive(Clone, Copy, ValueEnum)]
 enum DemSource {
     Alti3d,
+    Glo30,
     Asc,
 }
 
 /// Paths default to `$DATA_DIR` (default `./data`).
 #[derive(Parser)]
 struct Args {
-    #[arg(long, env = "REGION", default_value = "demo", value_parser = ["demo", "ch"])]
+    #[arg(long, env = "REGION", default_value = "demo", value_parser = ["demo", "ch", "de"])]
     region: String,
-    /// Default `$DATA_DIR/raw/switzerland-latest.osm.pbf`.
+    /// Default `$DATA_DIR/raw/switzerland-latest.osm.pbf` (`germany-latest` for de).
     #[arg(long)]
     osm: Option<PathBuf>,
-    #[arg(long, value_enum, default_value = "alti3d")]
-    dem_source: DemSource,
-    /// Default `$DATA_DIR/raw/alti3d` for alti3d; required for asc.
+    /// Default alti3d for Swiss regions, glo30 otherwise.
+    #[arg(long, value_enum)]
+    dem_source: Option<DemSource>,
+    /// Default `$DATA_DIR/raw/alti3d` or `raw/glo30`; required for asc.
     #[arg(long)]
     dem: Option<PathBuf>,
-    /// Default `$DATA_DIR/raw/wanderwege/SWISSTLM3D_WANDERWEGE.gpkg`.
+    /// Swiss regions only. Default `$DATA_DIR/raw/wanderwege/SWISSTLM3D_WANDERWEGE.gpkg`.
     #[arg(long)]
     official: Option<PathBuf>,
-    /// swissTLM3D roads and paths (ADR 0007). Default `$DATA_DIR/raw/tlm/TLM_STRASSE.shp`.
+    /// swissTLM3D roads and paths (ADR 0007), Swiss regions only. Default `$DATA_DIR/raw/tlm/TLM_STRASSE.shp`.
     #[arg(long)]
     tlm: Option<PathBuf>,
-    /// Default `$DATA_DIR/graph.bin`.
+    /// Default `$DATA_DIR/<region>/graph.bin`; heat grids go next to it.
     #[arg(long)]
     out: Option<PathBuf>,
     /// Rebuild even if `--out` exists.
@@ -71,7 +72,10 @@ fn main() -> ExitCode {
 
 fn run(args: Args) -> Result<(), Box<dyn Error>> {
     let data = std::env::var_os("DATA_DIR").map_or_else(|| PathBuf::from("data"), PathBuf::from);
-    let out = args.out.unwrap_or_else(|| data.join("graph.bin"));
+    let region = region(&args.region).ok_or("unknown region")?;
+    let out = args
+        .out
+        .unwrap_or_else(|| data.join(region.name).join("graph.bin"));
     if out.exists() && !args.force {
         println!(
             "{} exists, skipping import (use --force to rebuild)",
@@ -79,12 +83,22 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
         );
         return Ok(());
     }
-    let osm = args
-        .osm
-        .unwrap_or_else(|| data.join("raw/switzerland-latest.osm.pbf"));
-    let dem = match (args.dem, args.dem_source) {
+    let osm = args.osm.unwrap_or_else(|| {
+        data.join(if region.swiss {
+            "raw/switzerland-latest.osm.pbf"
+        } else {
+            "raw/germany-latest.osm.pbf"
+        })
+    });
+    let dem_source = args.dem_source.unwrap_or(if region.swiss {
+        DemSource::Alti3d
+    } else {
+        DemSource::Glo30
+    });
+    let dem = match (args.dem, dem_source) {
         (Some(p), _) => p,
         (None, DemSource::Alti3d) => data.join("raw/alti3d"),
+        (None, DemSource::Glo30) => data.join("raw/glo30"),
         (None, DemSource::Asc) => return Err("--dem is required with --dem-source asc".into()),
     };
     let official = args
@@ -93,12 +107,19 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
     let tlm = args
         .tlm
         .unwrap_or_else(|| data.join("raw/tlm/TLM_STRASSE.shp"));
-    for p in [&osm, &dem, &official, &tlm] {
+    let mut inputs = vec![&osm, &dem];
+    if region.swiss {
+        inputs.extend([&official, &tlm]);
+    }
+    for p in inputs {
         if !p.exists() {
             return Err(format!("input not found: {}", p.display()).into());
         }
     }
-    let region = region(&args.region).ok_or("unknown region")?;
+    if let Some(dir) = out.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let crs = region.crs;
     let start = Instant::now();
 
     // shortcut: the PBF's mtime stands in for the OSM extract date; read the PBF header timestamp if it matters.
@@ -107,14 +128,14 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
     let t = Instant::now();
-    let (mut w, osm_stats, extras) = import_osm(&osm, Some(region.bbox), osm_date, false)?;
+    let (mut w, osm_stats, extras) = import_osm(&osm, Some(region.bbox), osm_date, !region.swiss)?;
     info!(?osm_stats, elapsed = ?t.elapsed(), "osm");
 
     let t = Instant::now();
-    let dem_stats = match args.dem_source {
+    let dem_stats = match dem_source {
         DemSource::Alti3d => {
             let tiles = Alti3dTiles::open(&dem)?;
-            let s = apply_dem(&mut w, &tiles);
+            let s = apply_dem(&mut w, &tiles, crs);
             info!(
                 tiles = tiles.tile_count(),
                 decodes = tiles.decode_count(),
@@ -122,39 +143,41 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
             );
             s
         }
-        DemSource::Asc => apply_dem(&mut w, &AscGrid::from_asc(&dem)?),
+        DemSource::Glo30 => apply_dem(&mut w, &Glo30Tiles::open(&dem)?, crs),
+        DemSource::Asc => apply_dem(&mut w, &AscGrid::from_asc(&dem)?, crs),
     };
     info!(?dem_stats, elapsed = ?t.elapsed(), "dem");
 
-    let t = Instant::now();
-    let b = region.bbox;
-    // All four corners: the WGS84 bbox is not axis-aligned in LV95. Padded 1 km.
-    let corners = [
-        (b.min_lat, b.min_lon),
-        (b.min_lat, b.max_lon),
-        (b.max_lat, b.min_lon),
-        (b.max_lat, b.max_lon),
-    ]
-    .map(|(lat, lon)| wgs84_to_lv95(lat, lon));
-    let mut clip = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
-    for (e, n) in corners {
-        clip = [
-            clip[0].min(e - 1000.0),
-            clip[1].min(n - 1000.0),
-            clip[2].max(e + 1000.0),
-            clip[3].max(n + 1000.0),
-        ];
+    if region.swiss {
+        let t = Instant::now();
+        let b = region.bbox;
+        // All four corners: the WGS84 bbox is not axis-aligned in the grid. Padded 1 km.
+        let corners = [
+            (b.min_lat, b.min_lon),
+            (b.min_lat, b.max_lon),
+            (b.max_lat, b.min_lon),
+            (b.max_lat, b.max_lon),
+        ]
+        .map(|(lat, lon)| crs.fwd(lat, lon));
+        let mut clip = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        for (e, n) in corners {
+            clip = [
+                clip[0].min(e - 1000.0),
+                clip[1].min(n - 1000.0),
+                clip[2].max(e + 1000.0),
+                clip[3].max(n + 1000.0),
+            ];
+        }
+        let lines = read_official_gpkg(&official, Some(clip))?;
+        let marked = apply_official(&mut w, &lines, OFFICIAL_TOLERANCE_M);
+        info!(lines = lines.len(), marked, elapsed = ?t.elapsed(), "official");
+        let t = Instant::now();
+        let lines = read_tlm_shp(&tlm, Some(clip))?;
+        let marked = apply_tlm(&mut w, &lines, OFFICIAL_TOLERANCE_M);
+        info!(lines = lines.len(), marked, elapsed = ?t.elapsed(), "tlm");
     }
-    let lines = read_official_gpkg(&official, Some(clip))?;
-    let marked = apply_official(&mut w, &lines, OFFICIAL_TOLERANCE_M);
-    info!(lines = lines.len(), marked, elapsed = ?t.elapsed(), "official");
-    let t = Instant::now();
-    let lines = read_tlm_shp(&tlm, Some(clip))?;
-    let marked = apply_tlm(&mut w, &lines, OFFICIAL_TOLERANCE_M);
-    info!(lines = lines.len(), marked, elapsed = ?t.elapsed(), "tlm");
 
     let t = Instant::now();
-    let crs = Crs::Lv95; // shortcut: CH only until regions carry their Crs (Task 5)
     apply_landcover(&mut w, &extras, crs);
     info!(forest = extras.forest.len(), residential = extras.residential.len(), elapsed = ?t.elapsed(), "landcover");
     collect_anchors(&mut w, &extras);
@@ -260,7 +283,7 @@ fn print_summary(out: &Path, dem: &DemStats) -> Result<(), Box<dyn Error>> {
         share(missing)
     );
     println!(
-        "  on swisstopo's map: {:.1} km ({:.1} %)",
+        "  mapped ways: {:.1} km ({:.1} %)",
         km(in_tlm),
         share(in_tlm)
     );

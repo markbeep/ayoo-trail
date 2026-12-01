@@ -13,11 +13,16 @@ License conclusions checked on this date:
   `measurement-api.slf.ch`, registration recommended.
 - **OpenStreetMap**: ODbL; attribution `© OpenStreetMap contributors`.
 - **opentransportdata.swiss**: free GTFS, registration required.
+- **Copernicus DEM GLO-30** (Germany, ADR 0022): free, including commercial
+  use; attribution "© DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH
+  2014–2018 provided under COPERNICUS by the European Union and ESA".
 
 ## Terrain, slope, elevation
 
 - **Source**: swisstopo DHM25 (25 m) for the horizon work; optionally
-  swissALTI3D (0.5–2 m) for local detail. OGD, free.
+  swissALTI3D (0.5–2 m) for local detail. OGD, free. Outside CH (`de`),
+  Copernicus GLO-30 1° tiles from the public `copernicus-dem-30m` S3 bucket
+  (ADR 0022); `trail-calc-import --dem-source glo30`, the default for `de`.
 - **Derivation**: sample the DEM along full way geometry at import; store
   per-edge length, gain, loss, and slope histogram. Per-direction slope is the
   same histogram traversed backwards, so no second field is needed.
@@ -47,6 +52,9 @@ License conclusions checked on this date:
   tolerance; store official route id and category. Compute the per-route share
   of distance on official trails for display.
 - **Cost**: one spatial join at import; `rstar` or a prepared geometry index.
+- **Germany** (ADR 0022): no Wanderwege. Ways in an OSM `route=hiking`
+  relation are official (category from `sac_scale`) and count as mapped, read
+  from the same PBF in the import pass.
 - **Status**: v1.
 
 ## Ways on swisstopo's map (ADR 0007)
@@ -181,6 +189,8 @@ License conclusions checked on this date:
 | OSM import + attributes | `graph.bin` | monthly | minutes–hours |
 | Official trail join | graph attribute | yearly | minutes |
 | swisstopo way join (ADR 0007) | graph flag | yearly, with the swissTLM3D release | under the 3.4 min CH import |
+| DE hiking relations (ADR 0022) | graph flags + official category | with the OSM import | part of the OSM pass |
+| GLO-30 sampling (ADR 0022) | graph elevations, `view.bin` | once, DEM changes | not yet timed for DE |
 | Land cover raster | PMTiles + graph attribute | yearly | minutes |
 | Travel time | `transit.bin` (22 MB) | yearly, after the December timetable change | ~10 s for CH (1.4 GB `stop_times.txt`) |
 | Horizon / view score | `view.bin` (8.7 MB) | once, DEM changes | 80 s for CH, 16 threads |

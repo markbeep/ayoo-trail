@@ -241,14 +241,15 @@ struct EdgeOut {
 }
 
 /// Samples z along the edge, elevations of the bridge/tunnel deck interpolated.
-pub fn apply_dem(w: &mut GraphWriter, dem: &dyn ElevationSource) -> DemStats {
+/// `crs` is the region's grid; LV95 for CH keeps it bit-identical.
+pub fn apply_dem(w: &mut GraphWriter, dem: &dyn ElevationSource, crs: Crs) -> DemStats {
     let writer = &*w;
-    // Spatial order (1 km LV95 tile of the first vertex, row by row), in
+    // Spatial order (1 km `crs` tile of the first vertex, row by row), in
     // contiguous chunks per thread, so the tile cache sees few distinct tiles.
     let mut order: Vec<u32> = (0..writer.edge_count() as u32).collect();
     order.sort_by_cached_key(|&e| {
         writer.edge_geometry(e).first().map(|&(la, lo, _)| {
-            let (east, north) = wgs84_to_lv95(la, lo);
+            let (east, north) = crs.fwd(la, lo);
             ((north / 1000.0) as i64, (east / 1000.0) as i64)
         })
     });
@@ -257,7 +258,7 @@ pub fn apply_dem(w: &mut GraphWriter, dem: &dyn ElevationSource) -> DemStats {
         .flat_map_iter(|chunk| {
             chunk.iter().map(|&e| {
                 let deck = writer.edge_attrs(e).flags & (flags::BRIDGE | flags::TUNNEL) != 0;
-                (e, process_edge(writer.edge_geometry(e), deck, dem))
+                (e, process_edge(writer.edge_geometry(e), deck, dem, crs))
             })
         })
         .collect();
@@ -285,13 +286,11 @@ fn process_edge(
     geom: &[(f64, f64, f32)],
     deck: bool,
     dem: &dyn ElevationSource,
+    crs: Crs,
 ) -> Option<EdgeOut> {
     let first = geom.first()?;
-    // Resample every SAMPLE_SPACING_M in LV95 meters, keeping the original vertices.
-    let lv: Vec<(f64, f64)> = geom
-        .iter()
-        .map(|&(la, lo, _)| wgs84_to_lv95(la, lo))
-        .collect();
+    // Resample every SAMPLE_SPACING_M in `crs` meters, keeping the original vertices.
+    let lv: Vec<(f64, f64)> = geom.iter().map(|&(la, lo, _)| crs.fwd(la, lo)).collect();
     let mut d = vec![0.0];
     let mut pos = vec![(first.0, first.1, lv[0].0, lv[0].1)];
     let mut orig = vec![true];
@@ -317,7 +316,7 @@ fn process_edge(
     let raw: Vec<Option<f32>> = (0..d.len())
         .map(|i| {
             (!deck || i == 0 || i == last)
-                .then(|| dem.sample_native(Crs::Lv95, pos[i].2, pos[i].3))
+                .then(|| dem.sample_native(crs, pos[i].2, pos[i].3))
                 .flatten()
         })
         .collect();

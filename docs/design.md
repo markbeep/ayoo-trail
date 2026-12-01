@@ -431,13 +431,21 @@ link (D91) reproduces the loop until the graph is rebuilt.
 
 - `mise` pins Rust, Node, just.
 - `just dev` runs the server and Vite with a proxy; requires `data/graph.bin`.
+- Each region's outputs go to `$DATA_DIR/<region>/` (ADR 0021): `graph.bin`,
+  `town.bin`, `roads.bin`, `view.bin`, `transit.bin`. Regions: `demo`, `ch`,
+  `de`. Raw inputs stay shared in `data/raw`.
 - `just data` fetches the sources: the Geofabrik CH PBF, swissALTI3D 2 m
   tiles for the region bbox (STAC API) or DHM25, and the swissTLM3D Wanderwege
-  GPKG. Only curl, jq and unzip; no GDAL (D37).
-- `just transit` fetches the Swiss GTFS feed and builds `data/transit.bin`
-  for the Travel time overlay (optional; without it `/api/travel` answers 503).
+  GPKG. Only curl, jq and unzip; no GDAL (D37). `just data de` fetches the
+  Geofabrik Germany PBF, GLO-30 tiles N47–N54 × E005–E015 into `raw/glo30`, and
+  the gtfs.de free Germany feed into `raw/gtfs-de` (ADR 0022).
+- `just transit [REGION]` (default `ch`) fetches the Swiss GTFS feed and builds
+  `data/<region>/transit.bin` for the Travel time overlay (optional; without it
+  `/api/travel` answers 503). `de` reads `raw/gtfs-de`.
 - `just import REGION=ch` builds the full graph; `REGION=demo` builds the
-  Wattwil–Ziegelbrücke bbox (D34). The DEM source is configurable (D33).
+  Wattwil–Ziegelbrücke bbox (D34); `de` builds Germany from OSM, GLO-30 and
+  hiking relations, skipping the swisstopo inputs. The DEM source is
+  configurable (D33); it defaults to alti3d for Swiss regions, glo30 otherwise.
 - `docker compose up` is the full-stack path: an `import` service that exits
   immediately if `data/graph.bin` exists (otherwise builds `REGION`, default
   `demo`) and a `server` service that depends on its successful completion.

@@ -112,7 +112,7 @@ fn apply_dem_sets_z_and_slope() {
         EdgeAttrs::default(),
         &[(46.95, 7.44, 0.0), (47.00, 7.44, 0.0)],
     );
-    let stats = apply_dem(&mut w, &dem);
+    let stats = apply_dem(&mut w, &dem, Crs::Lv95);
     assert_eq!(stats.edges, 1);
     let g = Graph::from_bytes(w.finish()).unwrap();
     assert!(g.edge_attrs(0).gain + g.edge_attrs(0).loss > 50);
@@ -197,6 +197,7 @@ fn uniform_slope_lands_in_one_band() {
     apply_dem(
         &mut w,
         &Surface(|e: f64, _: f64| (500.0 + 0.12 * (e - E0)) as f32),
+        Crs::Lv95,
     );
     let a = w.edge_attrs(0);
     let mut want = [0u8; GRADE_BANDS];
@@ -213,7 +214,7 @@ fn half_flat_half_steep_histogram() {
         let s = e - E0;
         (800.0 - if s > 500.0 { 0.3 * (s - 500.0) } else { 0.0 }) as f32
     });
-    apply_dem(&mut w, &dem);
+    apply_dem(&mut w, &dem, Crs::Lv95);
     let g = w.edge_attrs(0).grade;
     // One ~30 m window straddles the break, so allow 3 shares plus that window
     // (30 / 1000 * 255 ≈ 8) on either side.
@@ -234,7 +235,7 @@ fn bridge_interpolates_between_endpoints() {
         let s = e - E0;
         (700.0 + 0.01 * s - 200.0 * (1.0 - ((s - 500.0) / 500.0).abs())) as f32
     });
-    apply_dem(&mut w, &dem);
+    apply_dem(&mut w, &dem, Crs::Lv95);
     let a = w.edge_attrs(0);
     assert_eq!((a.gain, a.loss), (10, 0));
     let mid = w.edge_geometry(0)[1].2;
@@ -246,7 +247,7 @@ fn bridge_interpolates_between_endpoints() {
 fn densify_adds_vertex_at_hidden_peak() {
     let mut w = straight_1km();
     let ridge = Surface(|e: f64, _: f64| (600.0 + 100.0 - 0.2 * (e - E0 - 500.0).abs()) as f32);
-    let stats = apply_dem(&mut w, &ridge);
+    let stats = apply_dem(&mut w, &ridge, Crs::Lv95);
     let geom = w.edge_geometry(0);
     assert!(geom.len() >= 3 && stats.vertices_added >= 1);
     let peak = geom.iter().map(|v| v.2).fold(f32::MIN, f32::max);
@@ -257,6 +258,7 @@ fn densify_adds_vertex_at_hidden_peak() {
     let stats = apply_dem(
         &mut flat,
         &Surface(|e: f64, _: f64| (500.0 + 0.1 * (e - E0)) as f32),
+        Crs::Lv95,
     );
     assert_eq!(stats.vertices_added, 0);
     assert_eq!(flat.edge_geometry(0).len(), 2);
@@ -287,13 +289,14 @@ fn shares_sum_to_255() {
                 let s = ((e - E0).powi(2) + (n - N0).powi(2)).sqrt();
                 (1000.0 + f(s)) as f32
             }),
+            Crs::Lv95,
         );
         let sum: u32 = w.edge_attrs(0).grade.iter().map(|&v| v as u32).sum();
         assert_eq!(sum, 255, "profile {i}");
     }
     // A zero-length edge is flat.
     let mut w = edge_writer(&[(E0, N0), (E0, N0)], 0);
-    apply_dem(&mut w, &Surface(|_: f64, _: f64| 5.0));
+    apply_dem(&mut w, &Surface(|_: f64, _: f64| 5.0), Crs::Lv95);
     assert_eq!(w.edge_attrs(0).grade, trail_calc::graph::FLAT_GRADE);
 }
 
@@ -617,4 +620,29 @@ fn real_glo30_feldberg() {
     let z = t.sample(47.874, 8.004).unwrap();
     println!("Feldberg {z}");
     assert!((z - 1490.0).abs() < 25.0);
+}
+
+/// Records the Crs `apply_dem` resamples in.
+struct CrsProbe(std::sync::Mutex<Vec<Crs>>);
+
+impl ElevationSource for CrsProbe {
+    fn sample(&self, _: f64, _: f64) -> Option<f32> {
+        Some(0.0)
+    }
+    fn sample_native(&self, crs: Crs, _: f64, _: f64) -> Option<f32> {
+        self.0.lock().unwrap().push(crs);
+        Some(0.0)
+    }
+    fn source_id(&self) -> u8 {
+        9
+    }
+}
+
+#[test]
+fn apply_dem_samples_in_the_regions_crs() {
+    let mut w = straight_1km();
+    let probe = CrsProbe(Default::default());
+    apply_dem(&mut w, &probe, Crs::Utm32);
+    let seen = probe.0.into_inner().unwrap();
+    assert!(!seen.is_empty() && seen.iter().all(|&c| c == Crs::Utm32));
 }

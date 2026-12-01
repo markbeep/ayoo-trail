@@ -36,22 +36,23 @@ check:
 smoke:
     scripts/smoke.sh
 
-# Build data/graph.bin from data/raw (`just import ch --force` to replace an existing graph; default demo).
+# Build data/<region>/graph.bin from data/raw (`just import ch --force` to replace an existing graph; default demo).
 import REGION="demo" *ARGS:
     cargo run --release --bin trail-calc-import -- --region {{REGION}} {{ARGS}}
 
-# Build data/view.bin, the 360° view scores, from data/raw/alti3d (D100; ~80 s for ch).
+# Build data/<region>/view.bin, the 360° view scores, from data/raw/alti3d or glo30 (D100; ~80 s for ch).
 view REGION="demo" *ARGS:
     cargo run --release --bin trail-calc-view -- --region {{REGION}} {{ARGS}}
 
 # Fetches next year's timetable if published, else this year's. After the December
 # timetable change: delete data/raw/gtfs, then `just transit --force`.
-# Build data/transit.bin for the Travel time layer from the Swiss GTFS feed (ADR 0002; ~10 s).
-transit *ARGS:
+# Build data/<region>/transit.bin for the Travel time layer (ADR 0002; ~10 s for ch). de reads
+# data/raw/gtfs-de from `just data de`.
+transit REGION="ch" *ARGS:
     #!/usr/bin/env bash
     set -euo pipefail
     raw=data/raw
-    if [ ! -f "$raw/gtfs/stop_times.txt" ]; then
+    if [ "{{REGION}}" = ch ] && [ ! -f "$raw/gtfs/stop_times.txt" ]; then
       mkdir -p "$raw/gtfs"
       y=$(date +%Y)
       for year in $((y + 1)) "$y"; do
@@ -64,9 +65,10 @@ transit *ARGS:
       unzip -o -q -d "$raw/gtfs" "$raw/gtfs.zip"
       rm -f "$raw/gtfs.zip"
     fi
-    cargo run --release --bin trail-calc-transit -- {{ARGS}}
+    cargo run --release --bin trail-calc-transit -- --region {{REGION}} {{ARGS}}
 
-# Fetch OSM, swissALTI3D 2 m tiles and Wanderwege into data/raw (`just data REGION=demo|ch`).
+# Fetch inputs into data/raw (`just data REGION=demo|ch|de`): OSM, swissALTI3D 2 m tiles and
+# Wanderwege for demo|ch; OSM, Copernicus GLO-30 tiles and DELFI GTFS (gtfs.de) for de.
 data REGION="demo":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -74,12 +76,32 @@ data REGION="demo":
     case "$region" in
       demo) bbox=8.95,47.10,9.22,47.34 ;;
       ch) bbox=5.9,45.8,10.6,47.9 ;;
-      *) echo "unknown region '$region' (demo|ch)" >&2; exit 1 ;;
+      de) ;;
+      *) echo "unknown region '$region' (demo|ch|de)" >&2; exit 1 ;;
     esac
     raw=data/raw
-    mkdir -p "$raw/alti3d" "$raw/wanderwege" "$raw/tlm"
     # Download to .part first so an interrupted fetch is not mistaken for a finished one.
     fetch() { [ -f "$2" ] || { curl -fL --retry 3 -o "$2.part" "$1" && mv "$2.part" "$2"; }; }
+    if [ "$region" = de ]; then
+      fetch https://download.geofabrik.de/europe/germany-latest.osm.pbf "$raw/germany-latest.osm.pbf"
+      # GLO-30 1° tiles N47–N54 × E005–E015 (ADR 0022). Sea-only tiles do not exist; skip them.
+      mkdir -p "$raw/glo30"
+      for lat in $(seq 47 54); do
+        for lon in $(seq 5 15); do
+          n=$(printf 'Copernicus_DSM_COG_10_N%02d_00_E%03d_00_DEM' "$lat" "$lon")
+          fetch "https://copernicus-dem-30m.s3.amazonaws.com/$n/$n.tif" "$raw/glo30/$n.tif" \
+            || { rm -f "$raw/glo30/$n.tif.part"; echo "GLO-30: no tile $n, skipped" >&2; }
+        done
+      done
+      if [ ! -f "$raw/gtfs-de/stop_times.txt" ]; then
+        mkdir -p "$raw/gtfs-de"
+        fetch https://download.gtfs.de/germany/free/latest.zip "$raw/gtfs-de.zip"
+        unzip -o -q -d "$raw/gtfs-de" "$raw/gtfs-de.zip"
+        rm -f "$raw/gtfs-de.zip"
+      fi
+      exit 0
+    fi
+    mkdir -p "$raw/alti3d" "$raw/wanderwege" "$raw/tlm"
     fetch https://download.geofabrik.de/europe/switzerland-latest.osm.pbf "$raw/switzerland-latest.osm.pbf"
     # Resolved tile URLs (newest survey year per tile), cached so a rerun skips the slow listing.
     # Delete it to pick up new survey years.
