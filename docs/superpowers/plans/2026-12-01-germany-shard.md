@@ -92,19 +92,19 @@
 **Interfaces:**
 - Consumes: `Crs` (Task 1).
 - Produces:
-  - `ViewGrid { pub crs: Crs, pub e0, pub n0, … }`, written as `AYVIEW02` with one `crs` byte after the magic (pad to keep the existing alignment).
+  - `ViewGrid { pub crs: Crs, pub e0, pub n0, … }`, written as `AYVIEW02` with one `crs` byte after the magic (pad to keep the existing alignment). `open` still reads `AYVIEW01` as `Crs::Lv95`.
   - `heat::town_grid(towns, bbox: [f64; 4], crs: Crs) -> ViewGrid` and `heat::road_grid(roads, bbox, crs)`.
   - `ElevationSource::sample(&self, lat: f64, lon: f64) -> Option<f32>` becomes the required method. Alti3D and ASC keep `sample_lv95` as inherent methods and implement `sample` through `wgs84_to_lv95`.
   - `view::sample_dem(src: &dyn ElevationSource, crs: Crs, e0, n0, w, h) -> Vec<f32>` samples `src.sample(crs.inv(e, n))`.
   - `import::sample_xy(geom, spacing, crs: Crs) -> Vec<[f64; 2]>`, and `landcover::apply_landcover(w, extras, crs: Crs)` (also `collect_anchors` if it projects).
 
 - [ ] **Step 1: Write failing tests** in `src/view.rs`:
+  - `reads_v1_grid_as_lv95`: write the bytes of an `AYVIEW01` grid by hand, `open` it, and assert `crs == Crs::Lv95` and that `at` gives the stored value.
   - `utm_grid_round_trips`: write a `Crs::Utm32` grid, reopen it, and assert `crs` plus `at_wgs84(48.0, 9.0)` hits the cell holding e=500000, n=5316300.
   - In `src/heat.rs`: `town_grid_in_utm32` is a square town polygon near 48°N 9°E with a `Crs::Utm32` bbox; the cell at its center is > 0.
 - [ ] **Step 2:** `cargo test view:: heat::` → FAIL.
 - [ ] **Step 3: Implement** the interfaces above. Callers in `src/bin/import.rs` and `src/bin/view.rs` pass `Crs::Lv95` for now (Task 5 makes it per region). Rename `sample_lv95` → `sample_xy` and update its callers.
-- [ ] **Step 4:** `just check` → all tests pass. `scripts/ch-baseline.sh compare data` → exit 0. Grid files now start with `AYVIEW02`, so rebuild `data/view.bin`, `town.bin` and `roads.bin` with the new code first; the tile bytes must still match.
-  Old `AYVIEW01` files don't need to load: the owner rebuilds the data. Drop the v1 read path if it costs anything.
+- [ ] **Step 4:** `just check` → all tests pass. `scripts/ch-baseline.sh compare data` → exit 0 against the existing (v1) grid files, which still load as LV95.
 - [ ] **Step 5:** `jj commit -m "refactor: grids and land cover carry their Crs (ADR 0021)"`
 
 ### Task 3: Copernicus GLO-30 elevation source
