@@ -24,7 +24,7 @@ use crate::crs::Crs;
 use crate::geodesy::{closest_on_segment, haversine_m, polyline_length_m};
 use crate::graph::{AnchorKind, Bbox, GraphWriter, LatLon, StagedEdge};
 use crate::heat;
-use crate::view::{apply_view, ViewGrid};
+use crate::view::{apply_view, build_view, ViewGrid};
 
 use self::alti3d::Alti3dTiles;
 use self::countries::Countries;
@@ -223,6 +223,8 @@ pub struct ImportConfig {
     pub official: Option<PathBuf>,
     pub tlm: Option<PathBuf>,
     pub force: bool,
+    /// Recompute `<code>/view.bin` even when it exists (it depends only on the DEM).
+    pub rebuild_view: bool,
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -405,6 +407,54 @@ fn apply_other_dem(
     }
 }
 
+/// Builds `<code>/view.bin` from the region's DEM unless it exists (ADR 0027): swissALTI3D for
+/// Swiss regions, GLO-30 elsewhere, the ASC grid in tests. It covers the clip box, else the
+/// country polygons' bbox.
+fn ensure_view(cfg: &ImportConfig, countries: &Countries) -> Result<(), ImportError> {
+    use geo::BoundingRect;
+    let dir = cfg.data_dir.join(&cfg.region.code);
+    let path = dir.join("view.bin");
+    if path.is_file() && !cfg.rebuild_view {
+        info!(path = %path.display(), "view: reusing (--rebuild-view to recompute)");
+        return Ok(());
+    }
+    let bbox = match cfg.region.clip_bbox {
+        Some(b) => b,
+        None => {
+            let r = countries
+                .multi_polygon(&cfg.region.labels)
+                .bounding_rect()
+                .ok_or_else(|| {
+                    ImportError::Format(format!("no polygon for {}", cfg.region.code))
+                })?;
+            Bbox {
+                min_lat: r.min().y,
+                min_lon: r.min().x,
+                max_lat: r.max().y,
+                max_lon: r.max().x,
+            }
+        }
+    };
+    let swiss = cfg.region.labels.iter().any(|&l| is_swiss_label(l));
+    let crs = cfg.region.crs;
+    let grid = match (swiss, &cfg.alti3d, &cfg.glo30, &cfg.asc) {
+        (true, Some(a), _, _) => build_view(&Alti3dTiles::open(a)?, crs, bbox),
+        (false, _, Some(g), _) => build_view(&Glo30Tiles::open(g)?, crs, bbox),
+        (_, _, _, Some(asc)) => build_view(&AscGrid::from_asc(asc)?, crs, bbox),
+        _ => {
+            return Err(ImportError::Format(
+                "no DEM configured for the view scores".into(),
+            ))
+        }
+    };
+    std::fs::create_dir_all(&dir)?;
+    let tmp = dir.join("view.bin.tmp");
+    grid.write(&tmp)?;
+    std::fs::rename(&tmp, &path)?;
+    info!(path = %path.display(), "view: wrote");
+    Ok(())
+}
+
 fn add_dem_stats(acc: &mut DemStats, s: DemStats) {
     acc.edges += s.edges;
     acc.samples += s.samples;
@@ -578,8 +628,9 @@ pub fn import_region(cfg: &ImportConfig) -> Result<ImportSummary, ImportError> {
         "landcover"
     );
 
-    // View scores (D100, ADR 0026) come from each covered country's `view.bin`, so
-    // `trail-calc-view` runs before the import. Each edge reads its own country's grid first.
+    // View scores (D100, ADR 0026, 0027) come from each covered country's `view.bin`; this
+    // import builds its own when missing. Each edge reads its own country's grid first.
+    ensure_view(cfg, &countries)?;
     let t = Instant::now();
     let mut grids: Vec<(&[[u8; 2]], ViewGrid)> = Vec::new();
     for spec in std::iter::once(&cfg.region).chain(cfg.regions.iter()) {

@@ -1,30 +1,16 @@
-# `docker compose up --build`: builds the 360° view scores into ./data/<REGION>/view.bin, then cells and
-# metadata into ./data/ for <REGION> if missing (the import bakes the view scores in, ADR 0026), and
-# serves ./data/ on :8080.
+# `docker compose up --build`: builds cells, metadata and the 360° view scores into ./data/ for
+# <REGION> if missing, then serves ./data/ on :8080.
 # WINDY_API_KEY (optional) turns on the webcam overlay (D102).
 # REGION=demo|ch|de|hu picks what the import builds; it needs `just data REGION=...` to have filled data/raw.
 services:
-  view:
+  import:
     build: .
     image: trail-calc
-    entrypoint: ["/app/trail-calc-view"]
-    environment:
-      REGION: ${REGION:-demo}
-      DATA_DIR: /data
-    # Write ./data as you, not as the image's nonroot user.
-    user: "${UID:-1000}:${GID:-1000}"
-    volumes:
-      - ./data:/data
-
-  import:
-    image: trail-calc
-    depends_on:
-      view:
-        condition: service_completed_successfully
     entrypoint: ["/app/trail-calc-import"]
     environment:
       REGION: ${REGION:-demo}
       DATA_DIR: /data
+    # Write ./data as you, not as the image's nonroot user.
     user: "${UID:-1000}:${GID:-1000}"
     volumes:
       - ./data:/data

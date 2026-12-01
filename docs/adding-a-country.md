@@ -20,9 +20,9 @@ are what ADR 0022 and 0025 settled for non-Swiss countries.
    country (check the extreme points), the `Crs`, `swiss: false`, the Natural Earth
    `ISO_A2_EH` labels, and the Geofabrik file name. Add a test like
    `hu_region_is_utm34_and_not_swiss` (crs, labels, extract, extreme towns inside the
-   bbox). Then add `"<cc>"` to every `value_parser` list in `src/bin/{import,view,transit}.rs`
+   bbox). Then add `"<cc>"` to the `value_parser` lists in `src/bin/{import,transit}.rs`
    and to `let regions = [...]` in `src/bin/import.rs`. Done when `grep -rn '"hu"' src/bin`
-   shows the new code beside it at all four places.
+   shows the new code beside it at all three places.
 3. **Add the download.** One line in the `case` of `just data` (`justfile`): the Geofabrik
    extract and the GLO-30 tile ranges `lats="S N" lons="W E"` (integer degrees of the
    tiles' south-west corners covering the bbox). Done when `just --summary` parses.
@@ -33,12 +33,11 @@ are what ADR 0022 and 0025 settled for non-Swiss countries.
 5. **Check and commit.** `just check`, then `jj commit`.
 6. **Build the data**, in this order (log each to `data/<cc>-build-logs/`):
    - `just data <cc>`: OSM extract and GLO-30 tiles into `data/raw/` (Hungary: 8.5 min).
-   - `just view <cc>`: `data/<cc>/view.bin` (Hungary: 57 s). It must exist **before** the
-     import, which bakes the scores into the cells (ADR 0026); an import without it logs
-     "no view scores" and writes cells without views.
-   - `just import <cc>`: cells plus `data/<cc>/{meta.json,town.bin,roads.bin}`
-     (Hungary: 70 s; Germany: 15 min and 18 GiB RAM). Done when the summary shows DEM
-     missing samples near 0 % and `grids=` ≥ 1 on the `view` log line.
+   - `just import <cc>`: cells plus `data/<cc>/{meta.json,town.bin,roads.bin,view.bin}`
+     (Hungary: 70 s plus ~1 min for a first `view.bin`; Germany: 15 min and 18 GiB RAM).
+     The view scores are baked into the cells (ADR 0026, 0027); `--rebuild-view`
+     recomputes `view.bin` after a DEM change. Done when the summary shows DEM missing
+     samples near 0 % and `grids=` ≥ 1 on the `view` log line.
    - `just transit <cc>` only once a GTFS feed is chosen; it reads `data/raw/gtfs-<cc>`.
 7. **Verify locally.** Start a release server on the data (`DATA_DIR=data
    BIND=127.0.0.1:8099 ./target/release/trail-calc-server`) and check: `/api/health` lists

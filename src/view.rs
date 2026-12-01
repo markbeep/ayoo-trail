@@ -1,7 +1,7 @@
 //! 360° view score (D100): per 100 m LV95 cell, "how far you see", the mean
 //! log-scaled distance to the skyline over 32 azimuths. Built offline into
-//! `view.bin` by `trail-calc-view`; the server samples it per edge and renders
-//! the overlay from it.
+//! `view.bin` by the import, which also bakes the scores into the cells (ADR 0026, 0027);
+//! the server renders the overlay from it.
 
 use std::f64::consts::TAU;
 use std::io::{self, Write};
@@ -275,6 +275,47 @@ pub fn view_scores(z: &[f32], w: usize, h: usize, cell: f64) -> Vec<u8> {
             1 + (254.0 * sum / AZIMUTHS as f64).round().clamp(0.0, 254.0) as u8
         })
         .collect()
+}
+
+/// View scores over `bbox` (WGS84) on a `crs` grid snapped out to whole kilometres, so 1 km
+/// DEM blocks line up with swissALTI3D tiles. All four corners count: the bbox is not
+/// axis-aligned in the grid.
+pub fn build_view(src: &dyn ElevationSource, crs: Crs, bbox: crate::graph::Bbox) -> ViewGrid {
+    let b = bbox;
+    let c = [
+        (b.min_lat, b.min_lon),
+        (b.min_lat, b.max_lon),
+        (b.max_lat, b.min_lon),
+        (b.max_lat, b.max_lon),
+    ]
+    .map(|(lat, lon)| crs.fwd(lat, lon));
+    let fold = |f: fn(&(f64, f64)) -> f64, min: bool| {
+        let v = c.iter().map(f);
+        let v = if min {
+            v.fold(f64::MAX, f64::min)
+        } else {
+            v.fold(f64::MIN, f64::max)
+        } / 1000.0;
+        1000.0 * if min { v.floor() } else { v.ceil() }
+    };
+    let (e0, e1) = (fold(|p| p.0, true), fold(|p| p.0, false));
+    let (n1, n0) = (fold(|p| p.1, true), fold(|p| p.1, false));
+    let (w, h) = (((e1 - e0) / CELL_M) as usize, ((n0 - n1) / CELL_M) as usize);
+    let t = std::time::Instant::now();
+    let z = sample_dem(src, crs, e0, n0, w, h);
+    tracing::info!(w, h, elapsed = ?t.elapsed(), "view: dem sampled");
+    let t = std::time::Instant::now();
+    let v = view_scores(&z, w, h, CELL_M);
+    tracing::info!(elapsed = ?t.elapsed(), "view: scores");
+    ViewGrid {
+        crs,
+        e0,
+        n0,
+        cell: CELL_M,
+        w,
+        h,
+        v: GridBytes::Owned(v),
+    }
 }
 
 /// Bakes view scores into an import (D100, ADR 0026): each edge gets the mean score over its

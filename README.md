@@ -66,7 +66,6 @@ Other commands:
 
 - `just check` runs fmt, clippy, the tests and the typecheck.
 - `just smoke` runs an end-to-end health, generate and route check in an isolated `DATA_DIR`.
-- `just view demo` builds `data/<region>/view.bin` for the Views term and the 360° view overlay (~80 s for `ch`).
 - `just transit` fetches the Swiss GTFS feed and builds `data/<region>/transit.bin` for the Travel time layer.
 - `docker compose up` runs the import and the server as one image.
 

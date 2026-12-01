@@ -79,6 +79,7 @@ impl World {
             official: None,
             tlm: None,
             force: true,
+            rebuild_view: false,
         };
         let s = import_region(&cfg).unwrap();
         assert!(!s.skipped);
@@ -299,11 +300,25 @@ fn import_bakes_each_country_view_into_its_edges() {
 }
 
 #[test]
-fn import_without_view_bin_leaves_views_empty() {
+fn import_builds_a_missing_view_bin_and_keeps_an_existing_one() {
     let w = World::new();
     w.import(aa());
-    let g = assemble_around(&w.cells(), at(47.300, 9.083), 3000.0)
-        .unwrap()
-        .unwrap();
-    assert!(!g.has_view());
+    let path = w.data.join("aa/view.bin");
+    let built = std::fs::read(&path).expect("import wrote aa/view.bin");
+    let at_start = || {
+        assemble_around(&w.cells(), at(47.300, 9.083), 3000.0)
+            .unwrap()
+            .unwrap()
+    };
+    assert!(at_start().has_view(), "scores baked from the fresh grid");
+
+    write_view(&w.data, "aa", 40);
+    w.import(aa());
+    assert_ne!(
+        std::fs::read(&path).unwrap(),
+        built,
+        "existing view.bin is reused"
+    );
+    let g = at_start();
+    assert!((0..g.edge_count() as u32).all(|e| g.edge_attrs(e).view == 40));
 }

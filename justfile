@@ -37,14 +37,9 @@ smoke:
     scripts/smoke.sh
 
 # Build cells and $DATA_DIR/<region>/{town,roads}.bin,meta.json from data/raw (`just import ch --force` to rebuild; default demo).
-# Run `just view <region>` first: the import bakes view.bin into the cells (ADR 0026).
+# Also builds data/<region>/view.bin (360° view scores) when missing; `--rebuild-view` recomputes it (ADR 0027).
 import REGION="demo" *ARGS:
     cargo run --release --bin trail-calc-import -- --region {{ REGION }} {{ ARGS }}
-
-# Build data/<region>/view.bin, the 360° view scores, from data/raw/alti3d or glo30 (D100; ~80 s for ch).
-# Re-run `just import <region> --force` afterwards: cells carry the scores (ADR 0026).
-view REGION="demo" *ARGS:
-    cargo run --release --bin trail-calc-view -- --region {{ REGION }} {{ ARGS }}
 
 # Fetches next year's timetable if published, else this year's. After the December
 # timetable change: delete data/raw/gtfs, then `just transit ch --force`.

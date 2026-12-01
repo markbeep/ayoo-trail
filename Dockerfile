@@ -27,11 +27,11 @@ RUN cargo chef cook --release --locked --bins --recipe-path recipe.json
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 RUN cargo build --release --locked --bins \
-    && cp target/release/trail-calc-server target/release/trail-calc-import target/release/trail-calc-view /
+    && cp target/release/trail-calc-server target/release/trail-calc-import /
 
 # Static musl binaries, no shell, runs as uid 65532.
 FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=rust /trail-calc-server /trail-calc-import /trail-calc-view /app/
+COPY --from=rust /trail-calc-server /trail-calc-import /app/
 COPY --from=web /web/dist /app/web
 ENV STATIC_DIR=/app/web DATA_DIR=/data BIND=0.0.0.0:8080 RUST_LOG=info
 EXPOSE 8080

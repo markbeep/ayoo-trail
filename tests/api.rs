@@ -694,6 +694,7 @@ mod world_tests {
                 official: None,
                 tlm: None,
                 force: true,
+                rebuild_view: false,
             })
             .unwrap();
         }

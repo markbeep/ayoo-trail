@@ -465,10 +465,10 @@ link (D91) reproduces the loop until the graph is rebuilt.
   PBF, GLO-30 tiles N47–N55 × E005–E015 into `raw/glo30`, and the gtfs.de free
   Germany feed into `raw/gtfs-de` (ADR 0022). `just data hu` fetches the Geofabrik
   Hungary PBF and GLO-30 tiles N45–N48 × E016–E022 (ADR 0025).
-- `just view <region>` builds `data/<region>/view.bin`. Run it **before**
-  `just import <region>`: the import bakes the scores into the cells (ADR 0026), so a
-  view rebuild needs a re-import. An import without `view.bin` logs a warning and
-  writes cells without view scores.
+- `just import <region>` also builds `data/<region>/view.bin` from the region's DEM
+  when it is missing (CH ~80 s, HU ~57 s, DE ~4 min) and bakes the scores into the
+  cells (ADR 0026, 0027). An existing `view.bin` is reused, since it depends only on
+  the DEM; `--rebuild-view` recomputes it.
 - `just transit [REGION]` (default `ch`) fetches the Swiss GTFS feed and builds
   `data/<region>/transit.bin` for the Travel time overlay (optional; without it
   `/api/travel` answers 503). `de` reads `raw/gtfs-de`.

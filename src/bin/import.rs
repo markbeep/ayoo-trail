@@ -41,6 +41,9 @@ struct Args {
     /// Rebuild even if `$DATA_DIR/<region>/meta.json` exists.
     #[arg(long)]
     force: bool,
+    /// Recompute `$DATA_DIR/<region>/view.bin` (360° view scores) even if it exists.
+    #[arg(long)]
+    rebuild_view: bool,
 }
 
 fn main() -> ExitCode {
@@ -141,6 +144,7 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
         official,
         tlm,
         force: args.force,
+        rebuild_view: args.rebuild_view,
     };
 
     let summary = import_region(&cfg)?;

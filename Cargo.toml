@@ -18,10 +18,6 @@ name = "trail-calc-import"
 path = "src/bin/import.rs"
 
 [[bin]]
-name = "trail-calc-view"
-path = "src/bin/view.rs"
-
-[[bin]]
 name = "trail-calc-transit"
 path = "src/bin/transit.rs"
 
