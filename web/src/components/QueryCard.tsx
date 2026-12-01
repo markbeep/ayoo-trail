@@ -1,4 +1,4 @@
-import { flush, For, Show } from "solid-js";
+import { createSignal, flush, For, Show } from "solid-js";
 import { ArrowDown, ArrowUp, MapPin, Search, LoaderCircle, X } from "@lucide/solid";
 import {
   CLIMB_STEP_M, HILLINESS, climb, climbLabel, climbMaxM, climbTargetM, start, distanceKm, editQuery, findRoutes,
@@ -31,6 +31,7 @@ const km1 = (v: number) => Math.round(v * 10) / 10;
 export function QueryCard() {
   const ab = () => mode() === "ab";
   const presets = distancePresets;
+  const [over, setOver] = createSignal(false); // typed value above the 80 km cap
   const isPreset = () => presets().includes(distanceKm());
   // Loops start at 3 km; A→B at the direct distance, or the server's 500 m floor while it loads.
   const minDist = () => (ab() ? minKm((directM() ?? 0) / 1000) : minKm(null));
@@ -124,11 +125,13 @@ export function QueryCard() {
                     type="number" min={minDist()} max="80" step="0.1" inputmode="decimal" aria-label="Custom distance in km"
                     placeholder="Other"
                     value={isPreset() ? "" : distanceKm()}
-                    onInput={(e) => { const v = km1(Number(e.currentTarget.value)); if (v >= minDist() && v <= 80) setDistanceKm(v); }}
+                    onInput={(e) => { const v = km1(Number(e.currentTarget.value)); setOver(v > 80); if (v >= minDist() && v <= 80) setDistanceKm(v); }}
+                    onChange={(e) => { if (km1(Number(e.currentTarget.value)) > 80) { setDistanceKm(80); e.currentTarget.value = isPreset() ? "" : "80"; setOver(false); } }}
                   />
                 </label>
               </div>
             }>{(m) => <p class={["qnote", { warn: m() !== NEED_ENDS }]} role="status">{m()}</p>}</Show>
+            <Show when={over()}><p class="qnote warn" role="status">Max 80 km</p></Show>
           </div>
           <button class="primary qgo" onClick={() => void findRoutes()} disabled={status() === "loading" || !canFind()} aria-busy={`${status() === "loading"}`}>
             <Show when={status() === "loading"} fallback={<><Search size={16} />Find {noun()}</>}>
