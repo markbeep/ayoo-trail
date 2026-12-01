@@ -241,6 +241,37 @@ jj commit -m "feat(web): Edit/Done in the route card header, edit bar on the map
 
 ---
 
+---
+
+### Task 8: Editing settings cancels the first search
+
+Owner, 2026-12-01: "When using the initial \"Find loops\", adjusting the distance or climb while the route is generating does not cancel the search. It should cancel the search if the settings are edited. This should also cancel the request on the backend." Owner chose **cancel only**: abort and return to the idle query. The user presses Find loops again; there is no automatic restart.
+
+Cause: `settingsChanged()` returns early while no loops exist (`web/src/requests.ts:223`), and the distance setter (`web/src/state.ts:76`) is a raw signal the controller never hears about. The backend already stops when the client aborts: `CancelGuard` sets the cancel flag when axum drops the `generate_loops` future (`src/server.rs` ~146-161, ~397-404). So no server change is needed, but Step 1 pins it.
+
+**Files:**
+- Modify: `web/src/requests.ts` (`settingsChanged`, new `setDistance`)
+- Modify: `web/src/state.ts` (export the controller's `setDistance` for UI use; the raw `setDistanceKm` stays for internal snaps and URL restore)
+- Modify: `web/src/components/QueryCard.tsx` (distance chips and the custom input call `setDistance`)
+- Test: `web/src/requests.test.ts`; `tests/api.rs` only if no test already covers disconnect → cancel
+- Create: `docs/adr/0036-settings-cancel-first-search.md`
+
+**Interfaces:**
+- Produces: `setDistance(km: number)` on the request controller, re-exported from `state.ts`. No-op when equal; otherwise sets the distance via `deps.setDistanceKm` and calls `settingsChanged()`.
+- Behavior: `settingsChanged()` with no loops shown and a first search in flight (`findSlot.active`) → `findSlot.abort()`, `setStatus("idle")`, no new search scheduled. With loops shown, unchanged (debounced live refresh). With no loops and nothing in flight, no-op.
+- Programmatic distance snaps (the A→B direct snap in `syncDirect`, URL/share restore) keep using raw `setDistanceKm` and **never** cancel.
+
+- [ ] **Step 1: Failing tests** in `requests.test.ts`, in the style of "editQuery immediately aborts in-flight generate":
+  - `editing climb during the first search cancels it`: `findRoutes()` then `setClimb({ m: 500 })`. The signal is aborted, status is `"idle"`, `queryOpen` stays true, `errorMsg` is null after `await p`, and `generateCalls.length` stays 1, even after 300 ms (no restart).
+  - `editing distance during the first search cancels it`: the same with `ctl.setDistance(20)`, and the harness distance is 20.
+  - `setDistance with loops shown schedules a refresh`: routes set via `setRoutesState`. After 300 ms there are 2 generate calls.
+  - `setDistance to the same value does nothing`.
+  - Check `tests/api.rs` for a test that dropping a `/api/generate` request trips the cancel flag. If one exists, note it in the report. If none exists and it is cheap with the existing `router()` helper, add one. Otherwise state in the report how the CancelGuard path was verified by reading.
+- [ ] **Step 2:** `node --test web/src/requests.test.ts` → the new tests FAIL.
+- [ ] **Step 3: Implement** per Interfaces. In QueryCard, the preset chips' `onClick` and the custom input's `onInput`/`onChange` call `setDistance` instead of `setDistanceKm`. Check every other UI-driven distance setter in `web/src` (grep `setDistanceKm(`) and switch it to `setDistance` only if a user gesture triggers it.
+- [ ] **Step 4:** `node --test web/src/*.test.ts web/src/**/*.test.ts` and `cd web && npm run typecheck` → PASS.
+- [ ] **Step 5:** ADR 0036 (owner: cancel only, no auto-restart; the backend stops through the existing CancelGuard), then `jj commit -m "fix(web): editing settings cancels the first search (ADR 0036)"`.
+
 ## Final check
 
 - [ ] `just check` and `cd web && npm run typecheck` pass; all `node --test web/src/**/*.test.ts` pass.
