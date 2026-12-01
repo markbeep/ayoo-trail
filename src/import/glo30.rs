@@ -31,7 +31,7 @@ pub struct Glo30Tiles {
 struct Tile {
     w: usize,
     h: usize,
-    /// Top-left corner of the top-left pixel, and pixel size in degrees.
+    /// Center of the top-left pixel (PixelIsPoint), and pixel size in degrees.
     lon0: f64,
     lat0: f64,
     dx: f64,
@@ -44,10 +44,7 @@ impl Tile {
     /// Bilinear between pixel centers; edge pixels are clamped at the tile border.
     // shortcut: no cross-tile reads at seams (≤ half a 30 m pixel of error), add if seams show.
     fn sample(&self, lat: f64, lon: f64) -> Option<f32> {
-        let (gx, gy) = (
-            (lon - self.lon0) / self.dx - 0.5,
-            (self.lat0 - lat) / self.dy - 0.5,
-        );
+        let (gx, gy) = ((lon - self.lon0) / self.dx, (self.lat0 - lat) / self.dy);
         let (x0, y0) = (gx.floor(), gy.floor());
         let px = |x: f64, y: f64| {
             let c = (x.max(0.0) as usize).min(self.w - 1);
@@ -98,7 +95,29 @@ fn load_tile(path: &Path, (lat, lon): Key) -> Result<Tile, ImportError> {
     if scale.len() < 2 || tie.len() < 6 {
         return Err(bad("short GeoTIFF scale/tiepoint tags".into()));
     }
-    // Tiepoint raster (i, j) maps to model (x, y); the origin is the top-left corner.
+    // GTRasterTypeGeoKey (1025) must be PixelIsPoint (2), as in every Copernicus tile:
+    // raster (i, j) is then a pixel center. Absent means PixelIsArea per the spec.
+    let keys = dec
+        .find_tag(Tag::GeoKeyDirectoryTag)
+        .map_err(tiff)?
+        .map(|v| v.into_u16_vec())
+        .transpose()
+        .map_err(tiff)?
+        .unwrap_or_default();
+    let raster_type = keys
+        .get(4..)
+        .unwrap_or_default()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .find(|k| k[0] == 1025 && k[1] == 0)
+        .map(|k| k[3]);
+    if raster_type != Some(2) {
+        return Err(bad(format!(
+            "GTRasterTypeGeoKey {raster_type:?}, expected PixelIsPoint (2)"
+        )));
+    }
+    // Tiepoint raster (i, j) maps to model (x, y); the origin is pixel (0,0)'s center.
     let (lon0, lat0) = (tie[3] - tie[0] * scale[0], tie[4] + tie[1] * scale[1]);
     if (lon0 - lon as f64).abs() > 1e-6 || (lat0 - (lat + 1) as f64).abs() > 1e-6 {
         return Err(bad(format!(

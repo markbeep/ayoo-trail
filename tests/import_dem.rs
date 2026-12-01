@@ -543,8 +543,8 @@ fn alti3d_huge_tile_header_is_rejected() {
     assert_eq!(t.sample_lv95(2_600_500.0, 1_200_500.0), None);
 }
 
-/// Copernicus-style float32 tile: tiepoint at the top-left corner of the
-/// top-left pixel, `value(col, row)` row-major from the north.
+/// Copernicus-style float32 tile: PixelIsPoint, so the tiepoint is the center
+/// of the top-left pixel at (lon0, lat0 + 1); `value(col, row)` row-major from the north.
 fn write_glo30(
     dir: &Path,
     name: &str,
@@ -552,6 +552,20 @@ fn write_glo30(
     lat0: f64,
     w: u32,
     h: u32,
+    v: impl Fn(u32, u32) -> f32,
+) {
+    write_glo30_raster(dir, name, lon0, lat0, w, h, 2, v)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_glo30_raster(
+    dir: &Path,
+    name: &str,
+    lon0: f64,
+    lat0: f64,
+    w: u32,
+    h: u32,
+    raster_type: u16,
     v: impl Fn(u32, u32) -> f32,
 ) {
     use tiff::encoder::{colortype::Gray32Float, TiffEncoder};
@@ -566,6 +580,11 @@ fn write_glo30(
         .unwrap();
     img.encoder()
         .write_tag(Tag::ModelTiepointTag, &tie[..])
+        .unwrap();
+    // Geographic model, GTRasterTypeGeoKey = raster_type.
+    let keys: [u16; 12] = [1, 1, 0, 2, 1024, 0, 1, 2, 1025, 0, 1, raster_type];
+    img.encoder()
+        .write_tag(Tag::GeoKeyDirectoryTag, &keys[..])
         .unwrap();
     let data: Vec<f32> = (0..w * h).map(|i| v(i % w, i / w)).collect();
     img.write_data(&data).unwrap();
@@ -585,10 +604,13 @@ fn glo30_samples_bilinear() {
     );
     let t = Glo30Tiles::open(dir.path()).unwrap();
     assert_eq!(t.tile_count(), 1);
-    // Pixel (1,1) center: lon 8.375, lat 47.625 → 210.
-    assert!((t.sample(47.625, 8.375).unwrap() - 210.0).abs() < 1e-3);
+    // Pixel (0,0) center is the tile's NW corner (lon0, lat0 + 1); lat 48 itself
+    // keys the N48 tile, so sample a hair south of it.
+    assert!((t.sample(48.0 - 1e-9, 8.0).unwrap() - 100.0).abs() < 1e-3);
+    // Pixel (1,1) center: lon 8.25, lat 47.75 → 210.
+    assert!((t.sample(47.75, 8.25).unwrap() - 210.0).abs() < 1e-3);
     // Halfway to pixel (2,2) center → 210 + 5 + 50.
-    assert!((t.sample(47.5, 8.5).unwrap() - 265.0).abs() < 1e-3);
+    assert!((t.sample(47.625, 8.375).unwrap() - 265.0).abs() < 1e-3);
     assert_eq!(t.sample(48.5, 8.5), None);
     assert_eq!(t.decode_count(), 1);
 }
@@ -606,9 +628,19 @@ fn glo30_reads_narrow_northern_tile() {
         |c, r| (10 * r + c) as f32,
     );
     let t = Glo30Tiles::open(dir.path()).unwrap();
-    // Pixel (col 2, row 3) center: lon 13 + 2.5/4, lat 53 - 3.5/6.
-    let v = t.sample(53.0 - 3.5 / 6.0, 13.0 + 2.5 / 4.0).unwrap();
+    // Pixel (col 2, row 3) center: lon 13 + 2/4, lat 53 - 3/6.
+    let v = t.sample(53.0 - 3.0 / 6.0, 13.0 + 2.0 / 4.0).unwrap();
     assert!((v - 32.0).abs() < 1e-3, "{v}");
+}
+
+#[test]
+fn glo30_rejects_pixel_is_area() {
+    let dir = tempfile::tempdir().unwrap();
+    let name = "Copernicus_DSM_COG_10_N47_00_E008_00_DEM.tif";
+    write_glo30_raster(dir.path(), name, 8.0, 47.0, 4, 4, 1, |_, _| 100.0);
+    let t = Glo30Tiles::open(dir.path()).unwrap();
+    // A load error samples as None.
+    assert_eq!(t.sample(47.5, 8.5), None);
 }
 
 /// Real tile: `GLO30_DIR=<dir with the N47 E008 tile> cargo test --test import_dem -- --ignored`.
@@ -617,9 +649,12 @@ fn glo30_reads_narrow_northern_tile() {
 fn real_glo30_feldberg() {
     let dir = std::env::var("GLO30_DIR").unwrap();
     let t = Glo30Tiles::open(Path::new(&dir)).unwrap();
-    let z = t.sample(47.874, 8.004).unwrap();
+    // Pixel (0,0) is at (8, 48), so this tile's first pixel must not be void.
+    assert!(t.sample(48.0 - 1e-9, 8.0).is_some());
+    // Summit 1493 m at 47.8736 N, 8.0044 E.
+    let z = t.sample(47.8736, 8.0044).unwrap();
     println!("Feldberg {z}");
-    assert!((z - 1490.0).abs() < 25.0);
+    assert!((z - 1493.0).abs() < 8.0, "{z}");
 }
 
 /// Records the Crs `apply_dem` resamples in.
