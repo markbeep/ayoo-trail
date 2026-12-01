@@ -126,7 +126,7 @@
   - Read the geotransform from the two tags, never from the width, so rows wider than 1.5″ work.
   - Decode lazily with an LRU like `alti3d.rs`. Real tiles are DEFLATE with floating-point predictor 3; the `tiff` crate handles predictor 3 when decoding.
   - Bilinear via `dem::bilinear`. Treat the 0 / NaN void value as `None`.
-- [ ] **Step 4:** `cargo test --test import_dem` → PASS. Then manual check: download one real tile (`aws s3 cp --no-sign-request s3://copernicus-dem-30m/Copernicus_DSM_COG_10_N47_00_E007_00_DEM/Copernicus_DSM_COG_10_N47_00_E007_00_DEM.tif`). Feldberg (47.874, 8.004) should read ≈ 1490 m.
+- [ ] **Step 4:** `cargo test --test import_dem` → PASS. Then manual check: download one real tile (`curl -fLO https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N47_00_E008_00_DEM/Copernicus_DSM_COG_10_N47_00_E008_00_DEM.tif` into a scratch dir). Feldberg (47.874, 8.004) should read ≈ 1490 m.
 - [ ] **Step 5:** `jj commit -m "feat(import): Copernicus GLO-30 elevation source (ADR 0022)"`
 
 ### Task 4: Hiking relations set "mapped" and "official" (non-Swiss regions)
