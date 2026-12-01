@@ -543,7 +543,7 @@ export async function openShared() {
   if (s.wps) await editWaypoints(id, s.wps);
 }
 
-/** The served area (union of shard boxes) from /api/health; null until it answers. Bounds the map and place search. */
+/** The served area (union of country boxes) from /api/health; null until it answers. Bounds the map and place search. */
 export const [coverage, setCoverage] = createSignal<Bbox | null>(null);
-/** Country codes place search keeps (`coveredCountries` of the health shards); empty until /api/health answers. */
+/** Country codes place search keeps (`coveredCountries` of the health countries); empty until /api/health answers. */
 export const [countries, setCountries] = createSignal<string[]>([]);

@@ -110,7 +110,7 @@ export function MapView(props: { padding: () => { left: number; right: number; t
     if (s0) c.flyTo(s0, 12);
     void getHealth().then((h) => {
       setCoverage(h.bbox);
-      setCountries(coveredCountries(h.shards.map((s) => s.name)));
+      setCountries(coveredCountries(h.countries.map((c) => c.code)));
       if (!h.bbox) return;
       c.setCoverage(h.bbox);
       if (!s0) c.fitBounds(h.bbox, props.padding());

@@ -7,6 +7,7 @@
 export interface RasterSource {
   tiles: string[];
   tileSize: number;
+  minzoom?: number;
   maxzoom: number;
   attribution: string;
 }
@@ -80,19 +81,21 @@ export const SCHWEIZMOBIL_SOURCE: RasterSource = {
   attribution: '<a href="https://schweizmobil.ch" target="_blank" rel="noopener">© SchweizMobil</a> ' + SWISSTOPO,
 };
 
-/** Our own 360° view tiles (D100), rendered by trail-calc-server from view.bin. MapLibre needs an absolute URL. */
+/** Our own 360° view tiles (D100), rendered by trail-calc-server from view.bin, zoom ≥ 9. MapLibre needs an absolute URL. */
 export const VIEW_SOURCE: RasterSource = {
   tiles: [`${globalThis.location?.origin ?? ""}/api/tiles/view/{z}/{x}/{y}`],
   tileSize: 256,
+  minzoom: 9,
   maxzoom: 14,
   attribution: SWISSTOPO + ' <a href="https://spacedata.copernicus.eu/" target="_blank" rel="noopener">Copernicus DEM © DLR, Airbus, ESA</a>',
 };
 
 const OSM = '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>';
-/** Town and loud-road heat (ADR 0019), rendered by trail-calc-server from town.bin / roads.bin. */
+/** Town and loud-road heat (ADR 0019), rendered by trail-calc-server from town.bin / roads.bin, zoom ≥ 9. */
 const heatSource = (layer: string): RasterSource => ({
   tiles: [`${globalThis.location?.origin ?? ""}/api/tiles/${layer}/{z}/{x}/{y}`],
   tileSize: 256,
+  minzoom: 9,
   maxzoom: 14,
   attribution: OSM,
 });

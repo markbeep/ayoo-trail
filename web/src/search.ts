@@ -22,13 +22,13 @@ export function toPlace(f: PhotonFeature): Place {
   };
 }
 
-/** Photon country codes the loaded shards serve: two-letter shard names (not `demo`), plus LI with CH, whose extract covers it. */
-export function coveredCountries(shards: string[]): string[] {
-  const cc = shards.filter((s) => /^[a-z]{2}$/i.test(s)).map((s) => s.toUpperCase());
+/** Photon country codes the loaded countries serve: two-letter country codes (not `demo`), plus LI with CH, whose extract covers it. */
+export function coveredCountries(codes: string[]): string[] {
+  const cc = codes.filter((s) => /^[a-z]{2}$/i.test(s)).map((s) => s.toUpperCase());
   return cc.includes("CH") ? [...cc, "LI"] : cc;
 }
 
-/** `countries` empty: no country filter (e.g. the demo shard alone). */
+/** `countries` empty: no country filter (e.g. the demo country alone). */
 export async function searchPlaces(text: string, signal?: AbortSignal, bbox?: Bbox | null, countries: string[] = []): Promise<Place[]> {
   const q = new URLSearchParams({ q: text, limit: "6" });
   if (bbox) q.set("bbox", [bbox.min_lon, bbox.min_lat, bbox.max_lon, bbox.max_lat].join(","));

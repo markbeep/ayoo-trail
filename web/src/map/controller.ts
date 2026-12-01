@@ -143,9 +143,9 @@ function buildStyle(base: BaseMapId, overlays: readonly string[], c: MapColors):
       filter: ["==", ["get", "class"], "wood"], layout: { visibility: overlay("forest") },
       paint: { "fill-color": c.forest, "fill-opacity": 0.45 },
     },
-    { id: "overlay-view", type: "raster", source: "view", layout: { visibility: overlay("view") }, paint: { "raster-opacity": 0.75 } },
-    { id: "overlay-town", type: "raster", source: "town", layout: { visibility: overlay("town") }, paint: { "raster-opacity": 0.75 } },
-    { id: "overlay-roads", type: "raster", source: "roads", layout: { visibility: overlay("roads") }, paint: { "raster-opacity": 0.75 } },
+    { id: "overlay-view", type: "raster", source: "view", minzoom: 9, layout: { visibility: overlay("view") }, paint: { "raster-opacity": 0.75 } },
+    { id: "overlay-town", type: "raster", source: "town", minzoom: 9, layout: { visibility: overlay("town") }, paint: { "raster-opacity": 0.75 } },
+    { id: "overlay-roads", type: "raster", source: "roads", minzoom: 9, layout: { visibility: overlay("roads") }, paint: { "raster-opacity": 0.75 } },
     // Shared and partial reach, coloured by the server (ADR 0002); under lines and labels.
     { id: "overlay-travel", type: "raster", source: TRAVEL, layout: { visibility: overlay("travel") }, paint: { "raster-fade-duration": 0, "raster-resampling": "nearest" } },
     ...withVis(outdoorLines(c.palette), outdoor),
