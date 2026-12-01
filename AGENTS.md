@@ -37,6 +37,7 @@ pluggable, and layer gating/tiers may come later.
 | `docs/layers.md` | Per-layer data sources, licenses, algorithms, precompute cost. |
 | `docs/design.md` | As-built design: architecture, graph format, cost model, generation, API, frontend, setup. |
 | `docs/milestones.md` | v1 plan status (done). |
+| `docs/adding-a-country.md` | Recipe for a new country or region: code, downloads, view/import/transit builds, verification, deploy; also re-imports after a format change. |
 | `PRODUCT.md` | Product context for design work (impeccable). |
 | `DESIGN.md` | Visual design system (impeccable), written from the built UI. |
 
