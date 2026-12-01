@@ -6,6 +6,8 @@ use std::sync::Arc;
 use tower::ServiceExt;
 use trail_calc::graph::{flags, EdgeAttrs, Graph, GraphWriter, LatLon, Surface};
 use trail_calc::server::{app, ServerConfig};
+use trail_calc::shard::Shard;
+use trail_calc::view::ViewGrid;
 
 const LAT: f64 = 46.9;
 
@@ -24,6 +26,12 @@ fn attrs(len: f32, sac: u8) -> EdgeAttrs {
 
 /// Path (46.9, 7.4)-(46.9, 7.402) in two ~76 m edges, a sac-5 spur, and a disconnected island.
 fn graph() -> Arc<Graph> {
+    graph_at(0.0)
+}
+
+/// `graph()` moved `dlat` degrees north.
+fn graph_at(dlat: f64) -> Arc<Graph> {
+    let ll = |lat: f64, lon: f64| ll(lat + dlat, lon);
     let mut w = GraphWriter::new(1_700_000_000);
     let n: Vec<u32> = [7.4, 7.401, 7.402]
         .iter()
@@ -53,7 +61,7 @@ fn graph() -> Arc<Graph> {
         n[1],
         spur,
         attrs(111.0, 5),
-        &[(LAT, 7.401, 500.0), (46.901, 7.401, 500.0)],
+        &[(LAT + dlat, 7.401, 500.0), (46.901 + dlat, 7.401, 500.0)],
     );
     let (i0, i1) = (
         w.add_node(ll(46.95, 7.4), 500.0),
@@ -63,21 +71,41 @@ fn graph() -> Arc<Graph> {
         i0,
         i1,
         attrs(76.0, 1),
-        &[(46.95, 7.4, 500.0), (46.95, 7.401, 500.0)],
+        &[(46.95 + dlat, 7.4, 500.0), (46.95 + dlat, 7.401, 500.0)],
     );
     Arc::new(Graph::from_bytes(w.finish()).unwrap())
 }
 
-fn router(g: Option<Arc<Graph>>) -> axum::Router {
-    app(ServerConfig {
-        static_dir: std::env::temp_dir(),
-        graph: g,
+fn shard(name: &str, graph: Arc<Graph>) -> Shard {
+    Shard {
+        name: name.into(),
+        graph,
         view: None,
         town: None,
         roads: None,
         transit: None,
+    }
+}
+
+fn config(static_dir: std::path::PathBuf, shards: Vec<Shard>) -> ServerConfig {
+    ServerConfig {
+        static_dir,
+        shards: shards.into(),
         windy_key: None,
-    })
+    }
+}
+
+fn router(g: Option<Arc<Graph>>) -> axum::Router {
+    router_with(g.map(|g| shard("a", g)).into_iter().collect())
+}
+
+fn router_with(shards: Vec<Shard>) -> axum::Router {
+    app(config(std::env::temp_dir(), shards))
+}
+
+/// `graph()` as shard "a" and the same graph 1° north as shard "b".
+fn two_shards() -> Vec<Shard> {
+    vec![shard("a", graph()), shard("b", graph_at(1.0))]
 }
 
 async fn send(app: axum::Router, req: Request<Body>) -> (StatusCode, Value) {
@@ -460,15 +488,7 @@ async fn share_link_page_carries_a_link_preview() {
     )
     .unwrap();
     let page = |uri: &'static str| {
-        let app = app(ServerConfig {
-            static_dir: dir.path().to_path_buf(),
-            graph: Some(graph()),
-            view: None,
-            town: None,
-            roads: None,
-            transit: None,
-            windy_key: None,
-        });
+        let app = app(config(dir.path().to_path_buf(), vec![shard("a", graph())]));
         async move {
             let res = app
                 .oneshot(
@@ -532,4 +552,120 @@ async fn generate_ab_rejects_too_many_stops_and_names_off_network_stop() {
     );
     let (_, v) = generate(Some(graph()), json!({"start": {"lat": 46.9, "lon": 7.4}, "stops": [p, {"lat": 47.5, "lon": 8.0}], "distance_m": 5000})).await;
     assert_eq!(err(&v), "no trail near the finish");
+}
+
+#[tokio::test]
+async fn generate_in_second_shard() {
+    let body = json!({"start":{"lat":LAT + 1.0,"lon":7.4005},"distance_m":500,"count":2});
+    let req = Request::post("/api/generate")
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let (status, v) = send(router_with(two_shards()), req).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let c0 = &v["routes"][0]["geometry"]["coordinates"][0];
+    assert!((c0[1].as_f64().unwrap() - (LAT + 1.0)).abs() < 0.01, "{c0}");
+}
+
+#[tokio::test]
+async fn cross_shard_stop_is_422() {
+    let send_to = |path: &'static str, body: Value| {
+        let req = Request::post(path)
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        send(router_with(two_shards()), req)
+    };
+    let (status, v) = send_to("/api/route", two((LAT, 7.4), (LAT + 1.0, 7.402))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err(&v), "no trail near waypoint 2");
+    let body = json!({"start":{"lat":LAT + 1.0,"lon":7.4},"stops":[{"lat":LAT,"lon":7.402}],"distance_m":5000});
+    let (status, v) = send_to("/api/generate", body).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err(&v), "no trail near the finish");
+}
+
+#[tokio::test]
+async fn health_lists_shards() {
+    let req = Request::get("/api/health").body(Body::empty()).unwrap();
+    let (status, v) = send(router_with(two_shards()), req).await;
+    assert_eq!(status, StatusCode::OK);
+    let names: Vec<_> = v["shards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["a", "b"]);
+    assert_eq!(v["shards"][1]["view"], false);
+    assert!((v["shards"][1]["bbox"]["min_lat"].as_f64().unwrap() - 47.9).abs() < 1e-4);
+    let b = &v["bbox"];
+    assert!((b["min_lat"].as_f64().unwrap() - LAT).abs() < 1e-4, "{b}");
+    assert!((b["max_lat"].as_f64().unwrap() - 47.95).abs() < 1e-4, "{b}");
+    assert!((b["min_lon"].as_f64().unwrap() - 7.4).abs() < 1e-4, "{b}");
+    let req = Request::get("/api/health").body(Body::empty()).unwrap();
+    let (_, v) = send(router(None), req).await;
+    assert!(v["bbox"].is_null() && v["shards"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn tile_merges_shards() {
+    // z=10 tile 536/359 (eastern CH): one grid on each side of its middle meridian.
+    let (z, x, y) = (10u8, 536u32, 359u32);
+    let n = f64::from(1u32 << z);
+    let lon = |px: f64| (f64::from(x) + px / 256.0) / n * 360.0 - 180.0;
+    let lat = |py: f64| {
+        (std::f64::consts::PI * (1.0 - 2.0 * (f64::from(y) + py / 256.0) / n))
+            .sinh()
+            .atan()
+            .to_degrees()
+    };
+    let grid = |w_px: f64, e_px: f64| {
+        let crs = trail_calc::crs::Crs::Lv95;
+        let corners = [(lat(0.0), lon(w_px)), (lat(256.0), lon(e_px))];
+        let (e0, n0) = crs.fwd(corners[0].0, corners[0].1);
+        let (e1, n1) = crs.fwd(corners[1].0, corners[1].1);
+        let cell = 500.0;
+        let (w, h) = (((e1 - e0) / cell) as usize, ((n0 - n1) / cell) as usize);
+        Some(Arc::new(ViewGrid {
+            crs,
+            e0,
+            n0,
+            cell,
+            w,
+            h,
+            v: vec![200; w * h],
+        }))
+    };
+    let mut shards = two_shards();
+    shards[0].view = grid(5.0, 110.0);
+    shards[1].view = grid(146.0, 251.0);
+    let res = router_with(shards)
+        .oneshot(
+            Request::get(format!("/api/tiles/view/{z}/{x}/{y}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let png = res.into_body().collect().await.unwrap().to_bytes();
+    let mut dec = png::Decoder::new(std::io::Cursor::new(png.to_vec()))
+        .read_info()
+        .unwrap();
+    let mut rgba = vec![0; dec.output_buffer_size()];
+    dec.next_frame(&mut rgba).unwrap();
+    let alpha = |px: usize, py: usize| rgba[(py * 256 + px) * 4 + 3];
+    assert!(alpha(40, 128) > 0 && alpha(215, 128) > 0);
+    assert_eq!(alpha(128, 128), 0, "the gap between the grids stays empty");
+    // Neither shard has town data: 404.
+    let res = router_with(two_shards())
+        .oneshot(
+            Request::get(format!("/api/tiles/town/{z}/{x}/{y}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
 }

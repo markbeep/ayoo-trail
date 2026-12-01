@@ -4,16 +4,38 @@ use http_body_util::BodyExt;
 use std::path::PathBuf;
 use tower::ServiceExt;
 use trail_calc::server::{app, ServerConfig};
+use trail_calc::shard::Shard;
 
 fn config(static_dir: PathBuf) -> ServerConfig {
     ServerConfig {
         static_dir,
-        graph: None,
+        shards: Vec::new().into(),
+        windy_key: None,
+    }
+}
+
+/// `config` with one shard on a one-node graph, set up by `f`.
+fn with_shard(f: impl FnOnce(&mut Shard)) -> ServerConfig {
+    let mut w = trail_calc::graph::GraphWriter::new(0);
+    w.add_node(
+        trail_calc::graph::LatLon {
+            lat: 47.0,
+            lon: 8.0,
+        },
+        0.0,
+    );
+    let mut s = Shard {
+        name: "ch".into(),
+        graph: std::sync::Arc::new(trail_calc::graph::Graph::from_bytes(w.finish()).unwrap()),
         view: None,
         town: None,
         roads: None,
         transit: None,
-        windy_key: None,
+    };
+    f(&mut s);
+    ServerConfig {
+        shards: vec![s].into(),
+        ..config(fixture_dist())
     }
 }
 
@@ -79,12 +101,7 @@ async fn view_tiles_are_png_inside_the_grid_204_outside_and_404_without_view() {
         h: 100,
         v: vec![200; 10_000],
     };
-    let with = || {
-        app(ServerConfig {
-            view: Some(Arc::new(grid.clone())),
-            ..config(fixture_dist())
-        })
-    };
+    let with = || app(with_shard(|s| s.view = Some(Arc::new(grid.clone()))));
     let res = with()
         .oneshot(
             Request::get("/api/tiles/view/12/2151/1435")
@@ -126,12 +143,7 @@ async fn heat_tiles_serve_per_layer_and_404_when_missing() {
         h: 100,
         v: vec![200; 10_000],
     };
-    let with = || {
-        app(ServerConfig {
-            town: Some(Arc::new(grid.clone())),
-            ..config(fixture_dist())
-        })
-    };
+    let with = || app(with_shard(|s| s.town = Some(Arc::new(grid.clone()))));
     let res = with()
         .oneshot(
             Request::get("/api/tiles/town/12/2151/1435")
@@ -201,10 +213,7 @@ async fn post_travel(
 fn with_transit() -> ServerConfig {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/gtfs");
     let t = trail_calc::transit::Transit::build(&dir, None).unwrap();
-    ServerConfig {
-        transit: Some(std::sync::Arc::new(t)),
-        ..config(fixture_dist())
-    }
+    with_shard(|s| s.transit = Some(std::sync::Arc::new(t)))
 }
 
 #[tokio::test]

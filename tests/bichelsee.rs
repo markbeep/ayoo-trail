@@ -1,5 +1,5 @@
 //! Owner's real 15 km / ~900 m run from Bichelsee (tests/fixtures/bichelsee.gpx): the generator
-//! must find a loop like it. Needs a CH `data/graph.bin`:
+//! must find a loop like it. Needs a CH `data/ch/graph.bin`:
 //! `cargo test --release --test bichelsee -- --ignored --nocapture`.
 
 use std::path::Path;
@@ -33,9 +33,9 @@ fn gpx_points() -> Vec<LatLon> {
 }
 
 #[test]
-#[ignore = "needs a CH data/graph.bin"]
+#[ignore = "needs a CH data/ch/graph.bin"]
 fn finds_a_loop_like_the_bichelsee_run() {
-    let g = Graph::open(Path::new("data/graph.bin")).unwrap();
+    let g = Graph::open(Path::new("data/ch/graph.bin")).unwrap();
     let p = Profile::default();
 
     // Baseline: the owner's run, re-routed through points every ~1 km.
@@ -119,10 +119,10 @@ fn finds_a_loop_like_the_bichelsee_run() {
 }
 
 #[test]
-#[ignore = "needs a CH data/graph.bin"]
+#[ignore = "needs a CH data/ch/graph.bin"]
 fn max_climb_climbs_at_least_as_much_as_a_target() {
     // D96: "as much as possible" used to find 806 m here where a 900 m target found 852 m.
-    let g = Graph::open(Path::new("data/graph.bin")).unwrap();
+    let g = Graph::open(Path::new("data/ch/graph.bin")).unwrap();
     let best = |target_m| {
         let req = GenerateRequest {
             start: START,

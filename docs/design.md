@@ -60,7 +60,7 @@ flowchart LR
   DEM[swisstopo DEM] --> IMP
   OFF[swissTLM3D Wanderwege] --> IMP
   LC[land cover] --> IMP
-  IMP --> GRAPH[(graph.bin)]
+  IMP --> GRAPH[("data/#lt;shard#gt;/graph.bin")]
   GRAPH --> SRV[trail-calc-server]
   SRV --> WEB[Solid + MapLibre]
 ```
@@ -72,8 +72,8 @@ lands; v1 has no tile endpoint.
 
 - `trail-calc-import` (binary): builds `graph.bin` from raw sources. Offline,
   idempotent, versioned by OSM date.
-- `trail-calc-server` (binary, axum): mmaps `graph.bin`, serves the API and the
-  static client.
+- `trail-calc-server` (binary, axum): mmaps each `data/<shard>/graph.bin`,
+  serves the API and the static client.
 - `web/`: Solid + MapLibre client, built to static assets and served by the
   server in production; Vite dev server proxies the API in development.
 
@@ -430,7 +430,9 @@ link (D91) reproduces the loop until the graph is rebuilt.
 ## 12. Local setup and deployment
 
 - `mise` pins Rust, Node, just.
-- `just dev` runs the server and Vite with a proxy; requires `data/graph.bin`.
+- `just dev` runs the server and Vite with a proxy; requires at least one
+  `data/<shard>/graph.bin`. The server loads every such shard and runs each
+  request on the one that snaps its start closest (ADR 0021).
 - Each region's outputs go to `$DATA_DIR/<region>/` (ADR 0021): `graph.bin`,
   `town.bin`, `roads.bin`, `view.bin`, `transit.bin`. Regions: `demo`, `ch`,
   `de`. Raw inputs stay shared in `data/raw`.
@@ -447,7 +449,7 @@ link (D91) reproduces the loop until the graph is rebuilt.
   hiking relations, skipping the swisstopo inputs. The DEM source is
   configurable (D33); it defaults to alti3d for Swiss regions, glo30 otherwise.
 - `docker compose up` is the full-stack path: an `import` service that exits
-  immediately if `data/graph.bin` exists (otherwise builds `REGION`, default
+  immediately if `data/<REGION>/graph.bin` exists (otherwise builds `REGION`, default
   `demo`) and a `server` service that depends on its successful completion.
 - `Dockerfile` (D64): multi-stage. `node:26.13.1-slim` builds the client
   (glibc, because the Solid compiler ships per-libc native binaries),

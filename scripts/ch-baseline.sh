@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Swiss baseline: record or compare the server's answers for fixed requests.
-# Usage: scripts/ch-baseline.sh record|compare [graph-dir, default data]
+# Usage: scripts/ch-baseline.sh record|compare [data-dir with <shard>/graph.bin, default data]
 # Output lives in data/baseline/ (git-ignored). compare exits 0 only if all is identical.
 # Ignored fields on compare: none (jq -S key-sorts only); generation was deterministic.
 set -euo pipefail

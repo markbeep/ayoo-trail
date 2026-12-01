@@ -58,7 +58,7 @@ Needs [mise](https://mise.jdx.dev) (pinned Rust, Node, just), plus `curl`, `jq` 
 ```sh
 mise install && (cd web && npm ci)
 just data demo      # OSM, swissALTI3D, Wanderwege and swissTLM3D ways into data/raw (`ch` for all of Switzerland, ~56 GB)
-just import demo    # build data/graph.bin
+just import demo    # build data/demo/graph.bin
 just dev            # API on :8080, client on http://localhost:5173
 ```
 
@@ -66,8 +66,8 @@ Other commands:
 
 - `just check` runs fmt, clippy, the tests and the typecheck.
 - `just smoke` runs an end-to-end health, generate and route check.
-- `just view demo` builds `data/view.bin` for the Views term and the 360° view overlay (~80 s for `ch`).
-- `just transit` fetches the Swiss GTFS feed and builds `data/transit.bin` for the Travel time layer.
+- `just view demo` builds `data/<shard>/view.bin` for the Views term and the 360° view overlay (~80 s for `ch`).
+- `just transit` fetches the Swiss GTFS feed and builds `data/<shard>/transit.bin` for the Travel time layer.
 - `docker compose up` runs the import and the server as one image.
 
 ### Keys and settings
@@ -78,7 +78,7 @@ Other commands:
 | Variable        | Default        | What it does                                                                                                                      |
 | --------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `WINDY_API_KEY` | unset          | Turns on the Webcams overlay ([Windy Webcams API](https://api.windy.com/webcams), free tier). Without it the overlay stays empty. |
-| `DATA_DIR`      | `data`         | Where `graph.bin`, `view.bin` and `transit.bin` live.                                                                             |
+| `DATA_DIR`      | `data`         | Holds one shard directory per region, `<shard>/graph.bin` plus optional grids and `transit.bin`.                                  |
 | `BIND`          | `0.0.0.0:8080` | Server address.                                                                                                                   |
 | `STATIC_DIR`    | `web/dist`     | Built client the server serves.                                                                                                   |
 | `RUST_LOG`      | `info`         | Log filter.                                                                                                                       |

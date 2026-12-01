@@ -1,5 +1,5 @@
 //! A loop from Alt St. Johann over all seven Churfirsten with every cost off and the shortest
-//! distance (D110). Needs a CH `data/graph.bin`:
+//! distance (D110). Needs a CH `data/ch/graph.bin`:
 //! `cargo test --release --test churfirsten -- --ignored --nocapture`. Writes
 //! `target/churfirsten.gpx` for review.
 
@@ -69,9 +69,9 @@ fn request(max_sac: u8, distance_m: f64) -> GenerateRequest {
 }
 
 #[test]
-#[ignore = "needs a CH data/graph.bin"]
+#[ignore = "needs a CH data/ch/graph.bin"]
 fn loops_over_the_seven_churfirsten() {
-    let g = Graph::open(Path::new("data/graph.bin")).unwrap();
+    let g = Graph::open(Path::new("data/ch/graph.bin")).unwrap();
     // The easiest grade that reaches every summit, and the shortest loop over them.
     let (sac, min_m) = (3..=6)
         .find_map(|sac| match generate(&g, &request(sac, 5000.0)) {

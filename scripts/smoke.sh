@@ -3,25 +3,27 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if [ ! -f data/graph.bin ]; then
-  # shortcut: the server reads data/graph.bin until it loads per-region shards (Task 6).
-  just import demo --out data/graph.bin
+if [ ! -f data/demo/graph.bin ]; then
+  just import demo
 fi
 
 cargo build --release --bin trail-calc-server
 
 LOG="$(mktemp)"
+# A data dir with data/demo as its only shard, so other shards in data/ don't slow the start.
+SHARDS="$(mktemp -d)"
+ln -s "$PWD/data/demo" "$SHARDS/demo"
 SERVER_PID=""
 cleanup() {
   if [ -n "$SERVER_PID" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
     kill "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
   fi
-  rm -f "$LOG"
+  rm -rf "$LOG" "$SHARDS"
 }
 trap cleanup EXIT
 
-BIND=127.0.0.1:18080 DATA_DIR="$PWD/data" ./target/release/trail-calc-server >"$LOG" 2>&1 &
+BIND=127.0.0.1:18080 DATA_DIR="$SHARDS" ./target/release/trail-calc-server >"$LOG" 2>&1 &
 SERVER_PID=$!
 
 up=0

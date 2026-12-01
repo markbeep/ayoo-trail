@@ -15,6 +15,7 @@ pub mod og;
 mod region;
 pub mod route;
 pub mod server;
+pub mod shard;
 pub mod share;
 pub mod snap;
 pub mod transit;

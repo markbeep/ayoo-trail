@@ -80,18 +80,6 @@ impl ViewGrid {
         any.then_some(out)
     }
 
-    /// `tile_rgba` as a PNG.
-    pub fn tile_png(&self, z: u8, x: u32, y: u32, ramp: fn(u8) -> [u8; 4]) -> Option<Vec<u8>> {
-        let rgba = self.tile_rgba(z, x, y, ramp)?;
-        let mut buf = Vec::new();
-        let mut enc = png::Encoder::new(&mut buf, 256, 256);
-        enc.set_color(png::ColorType::Rgba);
-        enc.set_depth(png::BitDepth::Eight);
-        enc.set_compression(png::Compression::Fast);
-        enc.write_header().ok()?.write_image_data(&rgba).ok()?;
-        Some(buf)
-    }
-
     pub fn write(&self, path: &Path) -> io::Result<()> {
         let mut f = io::BufWriter::new(std::fs::File::create(path)?);
         f.write_all(MAGIC)?;
@@ -133,6 +121,17 @@ impl ViewGrid {
             v: b[o + 32..].to_vec(),
         })
     }
+}
+
+/// A 256 px RGBA tile (`ViewGrid::tile_rgba`) as a PNG.
+pub fn tile_png(rgba: &[u8]) -> Option<Vec<u8>> {
+    let mut buf = Vec::new();
+    let mut enc = png::Encoder::new(&mut buf, 256, 256);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.set_compression(png::Compression::Fast);
+    enc.write_header().ok()?.write_image_data(rgba).ok()?;
+    Some(buf)
 }
 
 /// Overlay colour of a view score: dark in valleys, faint around the CH median (~93),
@@ -308,7 +307,10 @@ mod tests {
             g.tile_rgba(12, 0, 0, ramp).is_none(),
             "nothing outside the grid"
         );
-        assert_eq!(&g.tile_png(12, 2151, 1435, ramp).unwrap()[1..4], b"PNG");
+        assert_eq!(
+            &tile_png(&g.tile_rgba(12, 2151, 1435, ramp).unwrap()).unwrap()[1..4],
+            b"PNG"
+        );
     }
 
     #[test]
