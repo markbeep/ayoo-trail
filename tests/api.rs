@@ -977,3 +977,45 @@ mod world_tests {
         assert!(world.transit_for(ll(47.5, 8.1)).is_none());
     }
 }
+
+#[tokio::test]
+async fn dropped_generate_and_route_requests_unwind_and_allow_next_request() {
+    let t = router(Some(graph()));
+    let gen_req = || {
+        Request::post("/api/generate")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                json!({
+                    "start": {"lat": 46.9, "lon": 7.4},
+                    "stops": [{"lat": 46.9, "lon": 7.402}],
+                    "distance_m": 600
+                })
+                .to_string(),
+            ))
+            .unwrap()
+    };
+    // Poll once and immediately drop the future to trigger CancelGuard on Axum handler drop.
+    {
+        let mut fut = Box::pin(t.router.clone().oneshot(gen_req()));
+        let _ = tokio::time::timeout(std::time::Duration::from_nanos(1), &mut fut).await;
+        drop(fut);
+    }
+    let route_req = Request::post("/api/route")
+        .header("content-type", "application/json")
+        .body(Body::from(two((46.9, 7.4), (46.9, 7.402)).to_string()))
+        .unwrap();
+    {
+        let mut fut = Box::pin(t.router.clone().oneshot(route_req));
+        let _ = tokio::time::timeout(std::time::Duration::from_nanos(1), &mut fut).await;
+        drop(fut);
+    }
+    // Subsequent requests still acquire permits and succeed.
+    let (s1, v1) = send(t.router.clone(), gen_req()).await;
+    assert_eq!(s1, StatusCode::OK, "{v1}");
+    let route_req2 = Request::post("/api/route")
+        .header("content-type", "application/json")
+        .body(Body::from(two((46.9, 7.4), (46.9, 7.402)).to_string()))
+        .unwrap();
+    let (s2, v2) = send(t.router, route_req2).await;
+    assert_eq!(s2, StatusCode::OK, "{v2}");
+}

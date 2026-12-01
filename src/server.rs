@@ -13,17 +13,18 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use tower_http::compression::CompressionLayer;
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
 use crate::cost::{climb_match, traversable, ExclusionMode, Profile, ProfileError};
-use crate::generate::{generate, ClimbGoal, GenerateError, GenerateRequest, MAX_STOPS};
+use crate::generate::{generate_cancellable, ClimbGoal, GenerateError, GenerateRequest, MAX_STOPS};
 use crate::graph::{Bbox, Graph, LatLon};
 use crate::route::{
     route_cost_per_m, route_geometry, route_in_tlm, route_stats, route_surface, route_term_steps,
-    route_via, term_values, Route, RouteStats,
+    route_via_cancellable, term_values, Route, RouteStats,
 };
 use crate::snap::{Snap, SNAP_LIMIT_M};
 use crate::transit::{MAX_BUDGET_MIN, MAX_ORIGINS, MIN_BUDGET_MIN};
@@ -103,24 +104,44 @@ struct RouteRequest {
     climb_target_m: Option<f64>,
 }
 
+struct CancelGuard(Arc<AtomicBool>);
+
+impl Drop for CancelGuard {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
 async fn route(
     State(g): State<Shared>,
     body: Result<Json<RouteRequest>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     no_graph(&g)?;
     let Json(req) = body.map_err(|_| unprocessable("invalid request body"))?;
-    // Queue (never reject) so concurrent requests can't oversubscribe the CPUs.
-    let _permit = permits().acquire().await.expect("semaphore never closed");
-    tokio::task::spawn_blocking(move || compute_route(&g, req))
+    let cancel = Arc::new(AtomicBool::new(false));
+    let _guard = CancelGuard(cancel.clone());
+    // Queue (never reject) so concurrent requests can't oversubscribe the CPUs; hold the owned
+    // permit inside spawn_blocking so cancelled work finishes unwinding before the next runs.
+    let permit = permits()
+        .clone()
+        .acquire_owned()
         .await
-        .map_err(|_| api_err(StatusCode::INTERNAL_SERVER_ERROR, "routing failed"))?
-        .map(Json)
+        .expect("semaphore never closed");
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        compute_route_cancellable(&g, req, &cancel)
+    })
+    .await
+    .map_err(|_| api_err(StatusCode::INTERNAL_SERVER_ERROR, "routing failed"))?
+    .map(Json)
 }
 
-fn permits() -> &'static tokio::sync::Semaphore {
-    static S: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+fn permits() -> &'static Arc<tokio::sync::Semaphore> {
+    static S: OnceLock<Arc<tokio::sync::Semaphore>> = OnceLock::new();
     S.get_or_init(|| {
-        tokio::sync::Semaphore::new(std::thread::available_parallelism().map_or(4, |n| n.get()))
+        Arc::new(tokio::sync::Semaphore::new(
+            std::thread::available_parallelism().map_or(4, |n| n.get()),
+        ))
     })
 }
 
@@ -140,14 +161,30 @@ fn check_profile(profile: &Profile) -> Result<(), ApiError> {
     })
 }
 
+fn cancelled_err() -> ApiError {
+    api_err(StatusCode::SERVICE_UNAVAILABLE, "cancelled")
+}
+
 fn world_err(e: WorldError) -> ApiError {
     match e {
         WorldError::TooWide => unprocessable("waypoints too far apart"),
         WorldError::Io(_) => api_err(StatusCode::INTERNAL_SERVER_ERROR, "routing failed"),
+        WorldError::Cancelled => cancelled_err(),
     }
 }
 
 fn compute_route(world: &World, req: RouteRequest) -> Result<Value, ApiError> {
+    compute_route_cancellable(world, req, &AtomicBool::new(false))
+}
+
+fn compute_route_cancellable(
+    world: &World,
+    req: RouteRequest,
+    cancel: &AtomicBool,
+) -> Result<Value, ApiError> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(cancelled_err());
+    }
     let RouteRequest {
         waypoints,
         profile,
@@ -164,12 +201,15 @@ fn compute_route(world: &World, req: RouteRequest) -> Result<Value, ApiError> {
     }
     check_profile(&profile)?;
     let g = &world
-        .graph_for_route(&waypoints)
+        .graph_for_route_cancellable(&waypoints, cancel)
         .map_err(world_err)?
         .ok_or_else(|| unprocessable("no trail near waypoint 1"))?;
 
     let mut snaps: Vec<Snap> = Vec::with_capacity(waypoints.len());
     for (i, &p) in waypoints.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(cancelled_err());
+        }
         let ok = |e| traversable(g, e, &profile);
         // Later waypoints prefer the first one's network; one on an island can't be reached,
         // and A* would only find that out after exploring the whole graph.
@@ -200,7 +240,12 @@ fn compute_route(world: &World, req: RouteRequest) -> Result<Value, ApiError> {
     }) {
         return Err(no_path());
     }
-    let r = route_via(g, &profile, &snaps).ok_or_else(no_path)?;
+    let r = route_via_cancellable(g, &profile, &snaps, cancel)
+        .map_err(|_| cancelled_err())?
+        .ok_or_else(no_path)?;
+    if cancel.load(Ordering::Relaxed) {
+        return Err(cancelled_err());
+    }
     if r.distance_m < 1.0 {
         return Err(unprocessable("waypoints are too close together"));
     }
@@ -290,14 +335,34 @@ async fn generate_loops(
 ) -> Result<([(header::HeaderName, &'static str); 1], Json<Value>), ApiError> {
     no_graph(&g)?;
     let Json(req) = body.map_err(|_| unprocessable("invalid request body"))?;
-    let _permit = permits().acquire().await.expect("semaphore never closed");
-    let v = tokio::task::spawn_blocking(move || compute_loops(&g, req))
+    let cancel = Arc::new(AtomicBool::new(false));
+    let _guard = CancelGuard(cancel.clone());
+    let permit = permits()
+        .clone()
+        .acquire_owned()
         .await
-        .map_err(|_| api_err(StatusCode::INTERNAL_SERVER_ERROR, "generation failed"))??;
+        .expect("semaphore never closed");
+    let v = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        compute_loops_cancellable(&g, req, &cancel)
+    })
+    .await
+    .map_err(|_| api_err(StatusCode::INTERNAL_SERVER_ERROR, "generation failed"))??;
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(v)))
 }
 
 fn compute_loops(world: &World, b: GenerateBody) -> Result<Value, ApiError> {
+    compute_loops_cancellable(world, b, &AtomicBool::new(false))
+}
+
+fn compute_loops_cancellable(
+    world: &World,
+    b: GenerateBody,
+    cancel: &AtomicBool,
+) -> Result<Value, ApiError> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(cancelled_err());
+    }
     if b.stops.len() > MAX_STOPS {
         return Err(unprocessable("too many stops"));
     }
@@ -321,12 +386,11 @@ fn compute_loops(world: &World, b: GenerateBody) -> Result<Value, ApiError> {
     check_profile(&b.profile)?;
     let g = &if b.stops.is_empty() {
         world
-            .graph_for_loop(b.start, b.distance_m)
-            .map_err(WorldError::Io)
+            .graph_for_loop_cancellable(b.start, b.distance_m, cancel)
             .map_err(world_err)?
     } else {
         world
-            .graph_for_ab(b.start, &b.stops, b.distance_m)
+            .graph_for_ab_cancellable(b.start, &b.stops, b.distance_m, cancel)
             .map_err(world_err)?
     }
     .ok_or_else(|| unprocessable("no trail near the start"))?;
@@ -341,8 +405,9 @@ fn compute_loops(world: &World, b: GenerateBody) -> Result<Value, ApiError> {
         profile: b.profile,
         count: b.count,
     };
-    let routes = generate(g, &req).map_err(|e| {
-        unprocessable(&match e {
+    let routes = generate_cancellable(g, &req, cancel).map_err(|e| match e {
+        GenerateError::Cancelled => cancelled_err(),
+        other => unprocessable(&match other {
             GenerateError::StartOffNetwork => "no trail near the start".into(),
             GenerateError::StartBlocked => "start is blocked".into(),
             GenerateError::MustPassUnreachable => "a must-pass area has no reachable trail".into(),
@@ -373,27 +438,29 @@ fn compute_loops(world: &World, b: GenerateBody) -> Result<Value, ApiError> {
                     (min_m / 100.0).ceil() / 10.0
                 )
             }
-        })
+            GenerateError::Cancelled => unreachable!(),
+        }),
     })?;
     if routes.is_empty() {
         return Err(unprocessable("no loop found from this start"));
     }
     let target = req.climb.and_then(|c| c.target_m).filter(|m| *m > 0.0);
-    let routes: Vec<_> = routes
-        .iter()
-        .map(|r| {
-            route_json(
-                g,
-                &r.route,
-                &r.waypoints,
-                &r.profile,
-                target,
-                "",
-                r.distance_met,
-            )
-        })
-        .collect();
-    Ok(json!({ "routes": best_first(routes) }))
+    let mut out = Vec::with_capacity(routes.len());
+    for r in &routes {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(cancelled_err());
+        }
+        out.push(route_json(
+            g,
+            &r.route,
+            &r.waypoints,
+            &r.profile,
+            target,
+            "",
+            r.distance_met,
+        ));
+    }
+    Ok(json!({ "routes": best_first(out) }))
 }
 
 /// Loops ordered by score, best first, then named `loop-0`, `loop-1`â¦ in that order (D79).
@@ -585,8 +652,13 @@ async fn travel(
         }
         origins.push((p, o.minutes));
     }
-    let _permit = permits().acquire().await.expect("semaphore never closed");
+    let permit = permits()
+        .clone()
+        .acquire_owned()
+        .await
+        .expect("semaphore never closed");
     let lists = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
         // 5 decimals is about 1 m; keeps the payload small.
         let r = |v: f64| (v * 1e5).round() / 1e5;
         origins
@@ -679,8 +751,13 @@ async fn preview(st: &ShareState, q: &HashMap<String, String>, raw: &str) -> Opt
     }
     let world = st.world.clone();
     let s = crate::share::decode(q)?;
-    let _permit = permits().acquire().await.expect("semaphore never closed");
+    let permit = permits()
+        .clone()
+        .acquire_owned()
+        .await
+        .expect("semaphore never closed");
     let p = tokio::task::spawn_blocking(move || -> Option<Preview> {
+        let _permit = permit;
         let mut profile = s.generate["profile"].clone();
         let ab = s.generate["stops"]
             .as_array()
@@ -832,5 +909,97 @@ mod tests {
                 ("loop-2".into(), 70.0)
             ]
         );
+    }
+
+    #[test]
+    fn cancel_guard_sets_flag_on_drop() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let guard = CancelGuard(flag.clone());
+        assert!(!flag.load(Ordering::Relaxed));
+        drop(guard);
+        assert!(flag.load(Ordering::Relaxed));
+    }
+
+    #[tokio::test]
+    async fn dropped_handler_cancels_and_holds_permit_until_unwind() {
+        let sem = Arc::new(tokio::sync::Semaphore::new(1));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let unwound = Arc::new(AtomicBool::new(false));
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+
+        let fut = {
+            let sem = sem.clone();
+            let cancel = cancel.clone();
+            let unwound = unwound.clone();
+            async move {
+                let _guard = CancelGuard(cancel.clone());
+                let permit = sem.acquire_owned().await.unwrap();
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _permit = permit;
+                    let _ = started_tx.send(());
+                    while !cancel.load(Ordering::Relaxed) {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                    unwound.store(true, Ordering::Release);
+                })
+                .await;
+            }
+        };
+
+        {
+            tokio::pin!(fut);
+            tokio::select! {
+                _ = &mut fut => panic!("should not finish before signal"),
+                _ = started_rx => {}
+            }
+            // Dropping `fut` at block exit triggers CancelGuard while spawn_blocking still holds the permit.
+        }
+        assert!(cancel.load(Ordering::Relaxed));
+
+        // Next request cannot acquire the permit until the cancelled blocking task unwinds.
+        let _next = sem.acquire_owned().await.unwrap();
+        assert!(unwound.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn compute_route_and_loops_respect_cancel_flag() {
+        let world = World {
+            cells: PathBuf::new(),
+            countries: vec![],
+        };
+        let cancel = AtomicBool::new(true);
+        let route_req = RouteRequest {
+            waypoints: vec![
+                LatLon {
+                    lat: 46.9,
+                    lon: 7.4,
+                },
+                LatLon {
+                    lat: 46.9,
+                    lon: 7.41,
+                },
+            ],
+            profile: Profile::default(),
+            climb_target_m: None,
+        };
+        let err = compute_route_cancellable(&world, route_req, &cancel).unwrap_err();
+        assert_eq!(err.0, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(err.1["error"], "cancelled");
+
+        let gen_req = GenerateBody {
+            start: LatLon {
+                lat: 46.9,
+                lon: 7.4,
+            },
+            stops: vec![],
+            distance_m: 5000.0,
+            climb: None,
+            profile: Profile::default(),
+            count: 3,
+        };
+        let err = compute_loops_cancellable(&world, gen_req, &cancel).unwrap_err();
+        assert_eq!(err.0, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(err.1["error"], "cancelled");
     }
 }

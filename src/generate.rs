@@ -4,6 +4,7 @@
 //! user's score and deduplicated.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use rayon::prelude::*;
 
@@ -12,7 +13,8 @@ use crate::geodesy::{haversine_m, LocalProjection};
 use crate::graph::{Graph, LatLon};
 use crate::region::Region;
 use crate::route::{
-    drop_backtracks, route, route_geometry, route_legs_with, route_stats, Route, Visited,
+    drop_backtracks, route_cancellable, route_geometry, route_legs_with_cancellable, route_stats,
+    Cancelled, Route, Visited,
 };
 use crate::snap::{Snap, SNAP_LIMIT_M};
 
@@ -92,6 +94,8 @@ pub enum GenerateError {
     TooShort {
         min_m: f64,
     },
+    /// Cooperative cancellation requested before generation finished.
+    Cancelled,
 }
 
 struct Candidate {
@@ -111,6 +115,17 @@ impl Candidate {
 }
 
 pub fn generate(g: &Graph, req: &GenerateRequest) -> Result<Vec<GeneratedRoute>, GenerateError> {
+    generate_cancellable(g, req, &AtomicBool::new(false))
+}
+
+pub fn generate_cancellable(
+    g: &Graph,
+    req: &GenerateRequest,
+    cancel: &AtomicBool,
+) -> Result<Vec<GeneratedRoute>, GenerateError> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(GenerateError::Cancelled);
+    }
     let p = &req.profile;
     let ok = |e: u32| traversable(g, e, p);
     let start = match g.snap_start(req.start, SNAP_LIMIT_M, p.access(), ok) {
@@ -119,20 +134,32 @@ pub fn generate(g: &Graph, req: &GenerateRequest) -> Result<Vec<GeneratedRoute>,
         None => return Err(GenerateError::StartOffNetwork),
     };
     if !req.stops.is_empty() {
-        return generate_path(g, req, start);
+        return generate_path(g, req, start, cancel);
     }
     let target = req.distance_m;
-    let region = Region::new(g, p, start, REGION_RADIUS * target);
+    let region = Region::new_cancellable(g, p, start, REGION_RADIUS * target, cancel)
+        .map_err(|_| GenerateError::Cancelled)?;
     let musts = must_passes(g, p, start)?;
     let musts = if musts.is_empty() {
         musts
     } else {
-        order_musts(g, &region, p, start, &musts).ok_or(GenerateError::MustPassUnreachable)?
+        order_musts(g, &region, p, start, &musts, cancel)
+            .map_err(|_| GenerateError::Cancelled)?
+            .ok_or(GenerateError::MustPassUnreachable)?
     };
     let stem = Some(start.pos);
     if !musts.is_empty() {
-        let shortest = route_seq(g, &region, p, &loop_seq(start, &musts, &[]), &musts, stem)
-            .ok_or(GenerateError::MustPassUnreachable)?;
+        let shortest = route_seq(
+            g,
+            &region,
+            p,
+            &loop_seq(start, &musts, &[]),
+            &musts,
+            stem,
+            cancel,
+        )
+        .map_err(|_| GenerateError::Cancelled)?
+        .ok_or(GenerateError::MustPassUnreachable)?;
         if shortest.distance_m > target * (1.0 + TOLERANCE) {
             return Err(GenerateError::MustPassTooFar {
                 min_m: shortest.distance_m,
@@ -156,7 +183,10 @@ pub fn generate(g: &Graph, req: &GenerateRequest) -> Result<Vec<GeneratedRoute>,
     let o = proj.project(start.pos);
     let cands: Vec<Candidate> = (0..HEADINGS * SHAPES.len())
         .into_par_iter()
-        .filter_map(|i| {
+        .map(|i| -> Result<Option<Candidate>, Cancelled> {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(Cancelled);
+            }
             let heading = (i % HEADINGS) as f64 * 360.0 / HEADINGS as f64;
             let bearings = SHAPES[i / HEADINGS];
             // Perimeter of the seed polygon in units of r: two spokes plus the chords between vias.
@@ -174,11 +204,14 @@ pub fn generate(g: &Graph, req: &GenerateRequest) -> Result<Vec<GeneratedRoute>,
                     })
                     .collect()
             };
-            let assemble = |p: &Profile, vias: &[Snap]| {
-                let seq = loop_seq(start, &musts, vias);
-                let route = route_seq(g, &region, p, &seq, &musts, stem)?;
-                Some((seq[1..seq.len() - 1].to_vec(), route))
-            };
+            let assemble =
+                |p: &Profile, vias: &[Snap]| -> Result<Option<(Vec<Snap>, Route)>, Cancelled> {
+                    let seq = loop_seq(start, &musts, vias);
+                    let Some(route) = route_seq(g, &region, p, &seq, &musts, stem, cancel)? else {
+                        return Ok(None);
+                    };
+                    Ok(Some((seq[1..seq.len() - 1].to_vec(), route)))
+                };
             seed(
                 g,
                 &region,
@@ -187,9 +220,17 @@ pub fn generate(g: &Graph, req: &GenerateRequest) -> Result<Vec<GeneratedRoute>,
                 ideal,
                 target / (perimeter * DETOUR),
                 assemble,
+                cancel,
             )
         })
+        .collect::<Result<Vec<Option<Candidate>>, Cancelled>>()
+        .map_err(|_| GenerateError::Cancelled)?
+        .into_iter()
+        .flatten()
         .collect();
+    if cancel.load(Ordering::Relaxed) {
+        return Err(GenerateError::Cancelled);
+    }
     if cands.is_empty() {
         return Err(GenerateError::NoLoop);
     }
@@ -205,11 +246,18 @@ fn generate_path(
     g: &Graph,
     req: &GenerateRequest,
     start: Snap,
+    cancel: &AtomicBool,
 ) -> Result<Vec<GeneratedRoute>, GenerateError> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(GenerateError::Cancelled);
+    }
     let p = &req.profile;
     let home = g.edge_component(start.edge, p.access());
     let mut fixed = vec![start];
     for (i, &s) in req.stops.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(GenerateError::Cancelled);
+        }
         fixed.push(
             g.snap_filtered(s, SNAP_LIMIT_M, |e| {
                 g.edge_component(e, p.access()) == home && traversable(g, e, p)
@@ -225,13 +273,23 @@ fn generate_path(
         .iter()
         .map(|s| haversine_m(start.pos, s.pos))
         .fold(0.0, f64::max);
-    let region = Region::new(g, p, start, (target + reach) / 2.0);
-    let Some(direct) = route_seq(g, &region, p, &seq, inner, None) else {
+    let region = Region::new_cancellable(g, p, start, (target + reach) / 2.0, cancel)
+        .map_err(|_| GenerateError::Cancelled)?;
+    let Some(direct) = route_seq(g, &region, p, &seq, inner, None, cancel)
+        .map_err(|_| GenerateError::Cancelled)?
+    else {
         // Legs fail alone exactly when the whole fails: name the first unreachable point.
-        let end = seq
-            .windows(2)
-            .position(|w| route_seq(g, &region, p, w, &[], None).is_none())
-            .map_or(seq[seq.len() - 1], |i| seq[i + 1]);
+        let mut bad = None;
+        for (i, w) in seq.windows(2).enumerate() {
+            if route_seq(g, &region, p, w, &[], None, cancel)
+                .map_err(|_| GenerateError::Cancelled)?
+                .is_none()
+            {
+                bad = Some(i);
+                break;
+            }
+        }
+        let end = bad.map_or(seq[seq.len() - 1], |i| seq[i + 1]);
         return Err(match fixed[1..].iter().position(|s| *s == end) {
             Some(i) => GenerateError::StopUnreachable { index: i + 1 },
             None => GenerateError::MustPassUnreachable,
@@ -268,7 +326,10 @@ fn generate_path(
     let per_leg = 2 * DETOUR_SHAPES.len();
     let mut cands: Vec<Candidate> = (0..legs.len() * per_leg)
         .into_par_iter()
-        .filter_map(|k| {
+        .map(|k| -> Result<Option<Candidate>, Cancelled> {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(Cancelled);
+            }
             let leg = legs[k / per_leg];
             let side = if k % per_leg < DETOUR_SHAPES.len() {
                 1.0
@@ -298,17 +359,27 @@ fn generate_path(
                     })
                     .collect()
             };
-            let assemble = |p: &Profile, vias: &[Snap]| {
-                let mut s = seq.clone();
-                s.splice(leg + 1..leg + 1, vias.iter().copied());
-                let route = route_seq(g, &region, p, &s, inner, None)?;
-                Some((s[1..s.len() - 1].to_vec(), route))
-            };
+            let assemble =
+                |p: &Profile, vias: &[Snap]| -> Result<Option<(Vec<Snap>, Route)>, Cancelled> {
+                    let mut s = seq.clone();
+                    s.splice(leg + 1..leg + 1, vias.iter().copied());
+                    let Some(route) = route_seq(g, &region, p, &s, inner, None, cancel)? else {
+                        return Ok(None);
+                    };
+                    Ok(Some((s[1..s.len() - 1].to_vec(), route)))
+                };
             // shortcut: seed's via_near measures its spoke band from the start, not the leg, so it
             // only roughly biases detour vias; search leg-relative if detours look poor.
-            seed(g, &region, req, start, ideal, r0, assemble)
+            seed(g, &region, req, start, ideal, r0, assemble, cancel)
         })
+        .collect::<Result<Vec<Option<Candidate>>, Cancelled>>()
+        .map_err(|_| GenerateError::Cancelled)?
+        .into_iter()
+        .flatten()
         .collect();
+    if cancel.load(Ordering::Relaxed) {
+        return Err(GenerateError::Cancelled);
+    }
     // The direct route as a fallback: when no detour works, D87 returns it as the closest.
     let (err, _, rank) = judge(g, req, p, &direct);
     cands.push(Candidate {
@@ -392,6 +463,7 @@ fn with_pressure(p: &Profile, pressure: f32) -> Profile {
 /// One seed: the best route over a few radius and climb-pressure corrections. `ideal(r)` gives
 /// the via positions at scale `r` (from `r0`); `assemble` routes the snapped free vias and
 /// returns every point between start and finish with the route.
+#[allow(clippy::too_many_arguments)]
 fn seed(
     g: &Graph,
     region: &Region,
@@ -399,8 +471,9 @@ fn seed(
     start: Snap,
     ideal: impl Fn(f64) -> Vec<LatLon>,
     r0: f64,
-    assemble: impl Fn(&Profile, &[Snap]) -> Option<(Vec<Snap>, Route)>,
-) -> Option<Candidate> {
+    assemble: impl Fn(&Profile, &[Snap]) -> Result<Option<(Vec<Snap>, Route)>, Cancelled>,
+    cancel: &AtomicBool,
+) -> Result<Option<Candidate>, Cancelled> {
     let target = req.distance_m;
     let sac = req.profile.access();
     let home = g.edge_component(start.edge, sac);
@@ -411,26 +484,33 @@ fn seed(
     let mut pressure = goal.map_or(0.0, |c| c.strictness * 0.5);
     let mut best: Option<Candidate> = None;
     for _ in 0..ATTEMPTS {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Cancelled);
+        }
         let pp = with_pressure(&req.profile, pressure);
         let p = &pp;
-        let vias: Option<Vec<Snap>> = ideal(r)
-            .into_iter()
-            .map(|ideal| {
-                // D82, D92: the via goes where the user's costs are low; peaks don't pull it.
-                let pt = region
-                    .via_near(pressure, ideal, r * VIA_SEARCH, r * DETOUR)
-                    .unwrap_or(ideal);
-                g.snap_filtered(pt, VIA_SNAP_M, |e| {
-                    g.edge_component(e, sac) == home && traversable(g, e, p)
-                })
-            })
-            .collect();
+        let mut vias: Option<Vec<Snap>> = Some(Vec::new());
+        for pt_ideal in ideal(r) {
+            // D82, D92: the via goes where the user's costs are low; peaks don't pull it.
+            let pt = region
+                .via_near_cancellable(pressure, pt_ideal, r * VIA_SEARCH, r * DETOUR, cancel)?
+                .unwrap_or(pt_ideal);
+            let Some(snapped) = g.snap_filtered(pt, VIA_SNAP_M, |e| {
+                g.edge_component(e, sac) == home && traversable(g, e, p)
+            }) else {
+                vias = None;
+                break;
+            };
+            if let Some(v) = vias.as_mut() {
+                v.push(snapped);
+            }
+        }
         let Some(vias) = vias else {
             // Off the network (lake, graph edge, tiny village): pull the triangle in.
             r *= 0.7;
             continue;
         };
-        let Some((vias, route)) = assemble(p, &vias) else {
+        let Some((vias, route)) = assemble(p, &vias)? else {
             r *= 0.7;
             continue;
         };
@@ -478,7 +558,7 @@ fn seed(
         }
         r *= scale;
     }
-    best
+    Ok(best)
 }
 
 /// Must-pass areas snapped onto a reachable trail inside them (D97). Reachability past hard
@@ -509,23 +589,34 @@ fn order_musts(
     p: &Profile,
     start: Snap,
     musts: &[Snap],
-) -> Option<Vec<Snap>> {
+    cancel: &AtomicBool,
+) -> Result<Option<Vec<Snap>>, Cancelled> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(Cancelled);
+    }
     let pts: Vec<Snap> = std::iter::once(start)
         .chain(musts.iter().copied())
         .collect();
     let empty = Visited::new(g.edge_count());
-    let leg = |a: Snap, b: Snap| {
-        region
-            .leg(p, a, b, &empty)
-            .or_else(|| route(g, p, a, b, &empty))
-            .map(|r| r.cost)
+    let leg = |a: Snap, b: Snap| -> Result<Option<f64>, Cancelled> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Cancelled);
+        }
+        let r = match region.leg_cancellable(p, a, b, &empty, cancel)? {
+            Some(r) => Some(r),
+            None => route_cancellable(g, p, a, b, &empty, cancel)?,
+        };
+        Ok(r.map(|r| r.cost))
     };
     let n = musts.len();
     let mut c = vec![vec![0.0; n + 1]; n + 1];
     for i in 0..=n {
         for j in 0..=n {
             if i != j {
-                c[i][j] = leg(pts[i], pts[j])?;
+                let Some(cost) = leg(pts[i], pts[j])? else {
+                    return Ok(None);
+                };
+                c[i][j] = cost;
             }
         }
     }
@@ -552,9 +643,11 @@ fn order_musts(
             }
         }
     }
-    let mut j = (0..n).min_by(|&a, &b| {
+    let Some(mut j) = (0..n).min_by(|&a, &b| {
         (best[full][a].0 + c[a + 1][0]).total_cmp(&(best[full][b].0 + c[b + 1][0]))
-    })?;
+    }) else {
+        return Ok(None);
+    };
     let mut mask = full;
     let mut order = Vec::with_capacity(n);
     while j != usize::MAX {
@@ -564,7 +657,7 @@ fn order_musts(
         j = prev;
     }
     order.reverse();
-    Some(order)
+    Ok(Some(order))
 }
 
 /// Start → vias → start; with must-pass points the vias go where each adds the least detour.
@@ -609,7 +702,11 @@ fn route_seq(
     snaps: &[Snap],
     fixed: &[Snap],
     stem_from: Option<LatLon>,
-) -> Option<Route> {
+    cancel: &AtomicBool,
+) -> Result<Option<Route>, Cancelled> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(Cancelled);
+    }
     let mark = |e: u32| {
         stem_from.is_none_or(|s| {
             haversine_m(g.node(g.edge_from(e)), s) > p.stem_m
@@ -617,19 +714,30 @@ fn route_seq(
         })
     };
     let mut visited = Visited::new(g.edge_count());
-    let leg = |a, b, v: &Visited| region.leg(p, a, b, v).or_else(|| route(g, p, a, b, v));
+    let leg = |a, b, v: &Visited| -> Result<Option<Route>, Cancelled> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Cancelled);
+        }
+        match region.leg_cancellable(p, a, b, v, cancel)? {
+            Some(r) => Ok(Some(r)),
+            None => route_cancellable(g, p, a, b, v, cancel),
+        }
+    };
     // D110: the way straight back from a fixed point (a summit, a stop) is free of the repeat
     // penalty, and its out-and-back is not cut.
     let hold = |i: usize| i < snaps.len() - 1 && fixed.contains(&snaps[i]);
-    let route = route_legs_with(g, snaps, &mut visited, mark, leg, hold)?;
+    let Some(route) = route_legs_with_cancellable(g, snaps, &mut visited, mark, leg, hold, cancel)?
+    else {
+        return Ok(None);
+    };
     // A via point on a dead end would leave an out-and-back spur; cut it. Where the
     // network allows only out-and-backs (trimming removes most of it), keep the original.
     let trimmed = drop_backtracks(g, route.clone(), fixed);
-    Some(if trimmed.distance_m >= 0.5 * route.distance_m {
+    Ok(Some(if trimmed.distance_m >= 0.5 * route.distance_m {
         trimmed
     } else {
         route
-    })
+    }))
 }
 
 /// Distance error, signed climb error (None without a target) and rank of a loop: distance and
@@ -703,5 +811,53 @@ mod tests {
         let start = snap(46.0, 7.0);
         let vias = [snap(46.01, 7.0), snap(46.0, 7.01)];
         assert_eq!(loop_seq(start, &[], &vias)[1..3], vias);
+    }
+
+    #[test]
+    fn generate_cancellable_returns_cancelled_when_flagged() {
+        use crate::graph::{EdgeAttrs, GraphWriter, Surface};
+        let mut w = GraphWriter::new(0);
+        let a = w.add_node(
+            LatLon {
+                lat: 46.0,
+                lon: 7.0,
+            },
+            500.0,
+        );
+        let b = w.add_node(
+            LatLon {
+                lat: 46.005,
+                lon: 7.0,
+            },
+            500.0,
+        );
+        w.add_edge(
+            a,
+            b,
+            EdgeAttrs {
+                length_m: 550.0,
+                surface: Surface::Gravel,
+                sac: 1,
+                ..Default::default()
+            },
+            &[(46.0, 7.0, 500.0), (46.005, 7.0, 500.0)],
+        );
+        let g = Graph::from_bytes(w.finish()).unwrap();
+        let req = GenerateRequest {
+            start: LatLon {
+                lat: 46.0,
+                lon: 7.0,
+            },
+            stops: vec![],
+            distance_m: 1000.0,
+            climb: None,
+            profile: Profile::default(),
+            count: 3,
+        };
+        let cancel = std::sync::atomic::AtomicBool::new(true);
+        assert_eq!(
+            generate_cancellable(&g, &req, &cancel).err(),
+            Some(GenerateError::Cancelled)
+        );
     }
 }

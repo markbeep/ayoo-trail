@@ -3,11 +3,12 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use geo::Contains;
 
-use crate::assemble::{assemble_around, assemble_cells};
+use crate::assemble::{assemble_around_cancellable, assemble_cells_cancellable, AssembleError};
 use crate::cells::cells_covering;
 use crate::geodesy::LocalProjection;
 use crate::graph::{Bbox, Graph, LatLon};
@@ -43,6 +44,17 @@ pub enum WorldError {
     TooWide,
     #[error("world I/O: {0}")]
     Io(#[from] io::Error),
+    #[error("cancelled")]
+    Cancelled,
+}
+
+impl From<AssembleError> for WorldError {
+    fn from(e: AssembleError) -> Self {
+        match e {
+            AssembleError::Io(e) => WorldError::Io(e),
+            AssembleError::Cancelled => WorldError::Cancelled,
+        }
+    }
 }
 
 fn check_span(
@@ -121,11 +133,29 @@ impl World {
     }
 
     pub fn graph_for_loop(&self, start: LatLon, distance_m: f64) -> io::Result<Option<Graph>> {
+        match self.graph_for_loop_cancellable(start, distance_m, &AtomicBool::new(false)) {
+            Ok(g) => Ok(g),
+            Err(WorldError::Io(e)) => Err(e),
+            Err(WorldError::Cancelled | WorldError::TooWide) => unreachable!(),
+        }
+    }
+
+    pub fn graph_for_loop_cancellable(
+        &self,
+        start: LatLon,
+        distance_m: f64,
+        cancel: &AtomicBool,
+    ) -> Result<Option<Graph>, WorldError> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(WorldError::Cancelled);
+        }
         let radius = MARGIN * 0.5 * distance_m;
-        let Some(g) = assemble_around(&self.cells, start, radius)? else {
+        let Some(g) = assemble_around_cancellable(&self.cells, start, radius, cancel)? else {
             return Ok(None);
         };
-        g.set_view(&self.view_grids());
+        if cancel.load(Ordering::Relaxed) || !g.try_set_view(&self.view_grids(), cancel) {
+            return Err(WorldError::Cancelled);
+        }
         Ok(Some(g))
     }
 
@@ -135,10 +165,21 @@ impl World {
         stops: &[LatLon],
         distance_m: f64,
     ) -> Result<Option<Graph>, WorldError> {
+        self.graph_for_ab_cancellable(start, stops, distance_m, &AtomicBool::new(false))
+    }
+
+    pub fn graph_for_ab_cancellable(
+        &self,
+        start: LatLon,
+        stops: &[LatLon],
+        distance_m: f64,
+        cancel: &AtomicBool,
+    ) -> Result<Option<Graph>, WorldError> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(WorldError::Cancelled);
+        }
         if stops.is_empty() {
-            return self
-                .graph_for_loop(start, distance_m)
-                .map_err(WorldError::Io);
+            return self.graph_for_loop_cancellable(start, distance_m, cancel);
         }
         let pts: Vec<LatLon> = std::iter::once(start)
             .chain(stops.iter().copied())
@@ -147,6 +188,9 @@ impl World {
         let budget = MARGIN * distance_m;
         let mut cells = Vec::new();
         for w in pts.windows(2) {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(WorldError::Cancelled);
+            }
             let (p0, p1) = (w[0], w[1]);
             let proj = LocalProjection::new(0.5 * (p0.lat + p1.lat));
             let q0 = proj.project(p0);
@@ -180,14 +224,27 @@ impl World {
         }
         cells.sort_unstable();
         cells.dedup();
-        let Some(g) = assemble_cells(&self.cells, &cells)? else {
+        let Some(g) = assemble_cells_cancellable(&self.cells, &cells, cancel)? else {
             return Ok(None);
         };
-        g.set_view(&self.view_grids());
+        if cancel.load(Ordering::Relaxed) || !g.try_set_view(&self.view_grids(), cancel) {
+            return Err(WorldError::Cancelled);
+        }
         Ok(Some(g))
     }
 
     pub fn graph_for_route(&self, waypoints: &[LatLon]) -> Result<Option<Graph>, WorldError> {
+        self.graph_for_route_cancellable(waypoints, &AtomicBool::new(false))
+    }
+
+    pub fn graph_for_route_cancellable(
+        &self,
+        waypoints: &[LatLon],
+        cancel: &AtomicBool,
+    ) -> Result<Option<Graph>, WorldError> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(WorldError::Cancelled);
+        }
         if waypoints.is_empty() {
             return Ok(None);
         }
@@ -201,10 +258,12 @@ impl World {
             proj.unproject([x0, y1]),
         ];
         let cells = cells_covering(&ring);
-        let Some(g) = assemble_cells(&self.cells, &cells)? else {
+        let Some(g) = assemble_cells_cancellable(&self.cells, &cells, cancel)? else {
             return Ok(None);
         };
-        g.set_view(&self.view_grids());
+        if cancel.load(Ordering::Relaxed) || !g.try_set_view(&self.view_grids(), cancel) {
+            return Err(WorldError::Cancelled);
+        }
         Ok(Some(g))
     }
 
@@ -218,5 +277,39 @@ impl World {
 
     pub fn has_transit(&self) -> bool {
         self.countries.iter().any(|c| c.transit.is_present())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn graph_for_cancellable_returns_cancelled_when_flagged() {
+        let w = World {
+            cells: PathBuf::new(),
+            countries: vec![],
+        };
+        let cancel = AtomicBool::new(true);
+        let p = LatLon {
+            lat: 46.9,
+            lon: 7.4,
+        };
+        let q = LatLon {
+            lat: 46.91,
+            lon: 7.41,
+        };
+        assert!(matches!(
+            w.graph_for_loop_cancellable(p, 5000.0, &cancel),
+            Err(WorldError::Cancelled)
+        ));
+        assert!(matches!(
+            w.graph_for_ab_cancellable(p, &[q], 5000.0, &cancel),
+            Err(WorldError::Cancelled)
+        ));
+        assert!(matches!(
+            w.graph_for_route_cancellable(&[p, q], &cancel),
+            Err(WorldError::Cancelled)
+        ));
     }
 }

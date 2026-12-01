@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
 
@@ -98,12 +99,36 @@ fn key(x: f64) -> u64 {
     x.max(0.0).to_bits()
 }
 
+/// Cooperative cancellation marker returned by `*_cancellable` routing functions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cancelled;
+
 /// Forward A* between two snaps. Edges in `visited` cost ×`p.repeat`. None if unreachable
 /// or if a snapped edge is not traversable under the profile.
 pub fn route(g: &Graph, p: &Profile, start: Snap, end: Snap, visited: &Visited) -> Option<Route> {
+    route_cancellable(g, p, start, end, visited, &AtomicBool::new(false))
+        .ok()
+        .flatten()
+}
+
+/// Cancellable variant of [`route`]; checks `cancel` at entry and every 4096 A* heap pops.
+pub fn route_cancellable(
+    g: &Graph,
+    p: &Profile,
+    start: Snap,
+    end: Snap,
+    visited: &Visited,
+    cancel: &AtomicBool,
+) -> Result<Option<Route>, Cancelled> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(Cancelled);
+    }
     let m = g.edge_count() as u32;
     if start.edge >= m || end.edge >= m {
-        return None;
+        return Ok(None);
+    }
+    if !g.init_hot(cancel) {
+        return Err(Cancelled);
     }
     // Full-edge cost in a direction, with the repetition penalty.
     let table = FactorTable::new(&p.weights);
@@ -120,14 +145,18 @@ pub fn route(g: &Graph, p: &Profile, start: Snap, end: Snap, visited: &Visited) 
             .then(|| a.len_cm as f64 / 100.0 * table.hot_breakdown(a, dir).product() * pen)
     };
     let step = |edge, from_t, to_t| RouteStep { edge, from_t, to_t };
-    let (s_fwd, s_bwd) = (
-        full(start.edge, Direction::Forward)?,
-        full(start.edge, Direction::Backward)?,
-    );
-    let (e_fwd, e_bwd) = (
-        full(end.edge, Direction::Forward)?,
-        full(end.edge, Direction::Backward)?,
-    );
+    let Some(s_fwd) = full(start.edge, Direction::Forward) else {
+        return Ok(None);
+    };
+    let Some(s_bwd) = full(start.edge, Direction::Backward) else {
+        return Ok(None);
+    };
+    let Some(e_fwd) = full(end.edge, Direction::Forward) else {
+        return Ok(None);
+    };
+    let Some(e_bwd) = full(end.edge, Direction::Backward) else {
+        return Ok(None);
+    };
 
     // Best GOAL: (cost, node the final step leaves from or None for the direct partial, final step).
     let mut best: Option<(f64, Option<u32>, RouteStep)> = None;
@@ -190,7 +219,12 @@ pub fn route(g: &Graph, p: &Profile, start: Snap, end: Snap, visited: &Visited) 
             (step(start.edge, start.t, 0.0), true),
         );
 
+        let mut pops = 0u32;
         while let Some(Reverse((f, d, u))) = heap.pop() {
+            pops = pops.wrapping_add(1);
+            if (pops & 4095) == 0 && cancel.load(Ordering::Relaxed) {
+                return Err(Cancelled);
+            }
             if best.is_some_and(|(c, _, _)| f >= key(c)) {
                 break;
             }
@@ -218,7 +252,9 @@ pub fn route(g: &Graph, p: &Profile, start: Snap, end: Snap, visited: &Visited) 
             }
         }
 
-        let (cost, mut node, last) = best?;
+        let Some((cost, mut node, last)) = best else {
+            return Ok(None);
+        };
         let mut steps = vec![last];
         while let Some(v) = node {
             let (st, seed) = s.pred[v as usize];
@@ -229,7 +265,7 @@ pub fn route(g: &Graph, p: &Profile, start: Snap, end: Snap, visited: &Visited) 
             });
         }
         steps.reverse();
-        Some(assemble(g, steps, cost))
+        Ok(Some(assemble(g, steps, cost)))
     })
 }
 
@@ -237,47 +273,57 @@ pub fn route(g: &Graph, p: &Profile, start: Snap, end: Snap, visited: &Visited) 
 /// Concatenates steps; merges a step into the previous one when it is the same edge, same direction,
 /// and contiguous (prev.to_t == next.from_t). None if any leg fails or fewer than 2 snaps.
 pub fn route_via(g: &Graph, p: &Profile, snaps: &[Snap]) -> Option<Route> {
-    route_legs(g, p, snaps, &mut Visited::new(g.edge_count()), |_| false)
+    route_via_cancellable(g, p, snaps, &AtomicBool::new(false))
+        .ok()
+        .flatten()
 }
 
-/// Like `route_via`, but after each leg the edges for which `mark` holds go into `visited`,
-/// so later legs pay the repetition penalty on them (loop generation).
-pub(crate) fn route_legs(
+/// Cancellable variant of [`route_via`].
+pub fn route_via_cancellable(
     g: &Graph,
     p: &Profile,
     snaps: &[Snap],
-    visited: &mut Visited,
-    mark: impl Fn(u32) -> bool,
-) -> Option<Route> {
-    route_legs_with(
+    cancel: &AtomicBool,
+) -> Result<Option<Route>, Cancelled> {
+    route_legs_with_cancellable(
         g,
         snaps,
-        visited,
-        mark,
-        |a, b, v| route(g, p, a, b, v),
+        &mut Visited::new(g.edge_count()),
         |_| false,
+        |a, b, v| route_cancellable(g, p, a, b, v, cancel),
+        |_| false,
+        cancel,
     )
 }
 
-/// `route_legs` with each leg routed by `leg(from, to, visited)`. When `hold(i)`, the edges of
-/// the leg ending at `snaps[i]` count as visited only from the leg after next, so the way
-/// straight back from that point (a summit) pays no repeat penalty (D110).
-pub(crate) fn route_legs_with(
+/// Routes consecutive legs via `leg(from, to, visited)`, marking traversed edges with `mark`
+/// into `visited` (loop generation). When `hold(i)` holds, edges of the leg ending at `snaps[i]`
+/// count as visited only from the leg after next (D110).
+pub(crate) fn route_legs_with_cancellable(
     g: &Graph,
     snaps: &[Snap],
     visited: &mut Visited,
     mark: impl Fn(u32) -> bool,
-    leg: impl Fn(Snap, Snap, &Visited) -> Option<Route>,
+    leg: impl Fn(Snap, Snap, &Visited) -> Result<Option<Route>, Cancelled>,
     hold: impl Fn(usize) -> bool,
-) -> Option<Route> {
+    cancel: &AtomicBool,
+) -> Result<Option<Route>, Cancelled> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(Cancelled);
+    }
     if snaps.len() < 2 {
-        return None;
+        return Ok(None);
     }
     let mut steps: Vec<RouteStep> = Vec::new();
     let mut cost = 0.0;
     let mut held: Vec<u32> = Vec::new();
     for (i, w) in snaps.windows(2).enumerate() {
-        let leg = leg(w[0], w[1], visited)?;
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Cancelled);
+        }
+        let Some(leg) = leg(w[0], w[1], visited)? else {
+            return Ok(None);
+        };
         cost += leg.cost;
         for e in held.drain(..) {
             visited.insert(e);
@@ -303,7 +349,7 @@ pub(crate) fn route_legs_with(
             }
         }
     }
-    Some(assemble(g, steps, cost))
+    Ok(Some(assemble(g, steps, cost)))
 }
 
 /// Cancels immediate out-and-backs (along an edge, then straight back along it), so a via point
@@ -661,4 +707,69 @@ pub fn term_values(st: &RouteStats, p: &Profile) -> [(&'static str, f64); 8] {
         ("traffic", v(best.traffic, m.traffic)),
         ("view", v(best.view, m.view)),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::{EdgeAttrs, GraphWriter, Surface};
+
+    #[test]
+    fn route_cancellable_stops_when_flagged() {
+        let mut w = GraphWriter::new(0);
+        let a = w.add_node(
+            LatLon {
+                lat: 46.0,
+                lon: 7.0,
+            },
+            500.0,
+        );
+        let b = w.add_node(
+            LatLon {
+                lat: 46.002,
+                lon: 7.0,
+            },
+            500.0,
+        );
+        w.add_edge(
+            a,
+            b,
+            EdgeAttrs {
+                length_m: 222.0,
+                surface: Surface::Gravel,
+                sac: 1,
+                ..Default::default()
+            },
+            &[(46.0, 7.0, 500.0), (46.002, 7.0, 500.0)],
+        );
+        let g = Graph::from_bytes(w.finish()).unwrap();
+        let sa = g
+            .snap(LatLon {
+                lat: 46.0,
+                lon: 7.0,
+            })
+            .unwrap();
+        let sb = g
+            .snap(LatLon {
+                lat: 46.002,
+                lon: 7.0,
+            })
+            .unwrap();
+        let cancel = std::sync::atomic::AtomicBool::new(true);
+        assert_eq!(
+            route_cancellable(
+                &g,
+                &Profile::default(),
+                sa,
+                sb,
+                &Visited::new(g.edge_count()),
+                &cancel
+            ),
+            Err(Cancelled)
+        );
+        assert_eq!(
+            route_via_cancellable(&g, &Profile::default(), &[sa, sb], &cancel),
+            Err(Cancelled)
+        );
+    }
 }

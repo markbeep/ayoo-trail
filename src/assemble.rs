@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use h3o::CellIndex;
 
@@ -10,10 +11,30 @@ use crate::cellfile::{open_cell, Cell};
 use crate::cells::{cells_covering, cells_within};
 use crate::graph::{Graph, GraphWriter, LatLon};
 
+#[derive(Debug, thiserror::Error)]
+pub enum AssembleError {
+    #[error("assemble I/O: {0}")]
+    Io(#[from] io::Error),
+    #[error("cancelled")]
+    Cancelled,
+}
+
 pub fn assemble(cells: &[Cell]) -> Option<Graph> {
+    assemble_cancellable(cells, &AtomicBool::new(false))
+        .ok()
+        .flatten()
+}
+
+pub fn assemble_cancellable(
+    cells: &[Cell],
+    cancel: &AtomicBool,
+) -> Result<Option<Graph>, AssembleError> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(AssembleError::Cancelled);
+    }
     let total_edges: usize = cells.iter().map(|c| c.graph.edge_count()).sum();
     if total_edges == 0 {
-        return None;
+        return Ok(None);
     }
 
     let max_osm_date = cells.iter().map(|c| c.graph.osm_date()).max().unwrap_or(0);
@@ -26,6 +47,9 @@ pub fn assemble(cells: &[Cell]) -> Option<Graph> {
     let mut geom_buf: Vec<(f64, f64, f32)> = Vec::new();
 
     for cell in cells {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(AssembleError::Cancelled);
+        }
         let g = &cell.graph;
         let mut node_map = vec![u32::MAX; g.node_count()];
 
@@ -42,6 +66,9 @@ pub fn assemble(cells: &[Cell]) -> Option<Graph> {
         }
 
         for e in 0..g.edge_count() as u32 {
+            if (e & 4095) == 0 && cancel.load(Ordering::Relaxed) {
+                return Err(AssembleError::Cancelled);
+            }
             let from = node_map[g.edge_from(e) as usize];
             let to = node_map[g.edge_to(e) as usize];
             geom_buf.clear();
@@ -54,16 +81,42 @@ pub fn assemble(cells: &[Cell]) -> Option<Graph> {
         }
     }
 
+    if cancel.load(Ordering::Relaxed) {
+        return Err(AssembleError::Cancelled);
+    }
     let bytes = w.finish();
     // Free the writer before allocating the packed graph so both do not coexist on the heap.
     drop(w);
-    Some(Graph::from_bytes(bytes).expect("assembled graph is valid"))
+    if cancel.load(Ordering::Relaxed) {
+        return Err(AssembleError::Cancelled);
+    }
+    Ok(Some(
+        Graph::from_bytes(bytes).expect("assembled graph is valid"),
+    ))
 }
 
 pub fn assemble_cells(dir: &Path, ids: &[CellIndex]) -> io::Result<Option<Graph>> {
+    match assemble_cells_cancellable(dir, ids, &AtomicBool::new(false)) {
+        Ok(g) => Ok(g),
+        Err(AssembleError::Io(e)) => Err(e),
+        Err(AssembleError::Cancelled) => unreachable!("cancellation flag is false"),
+    }
+}
+
+pub fn assemble_cells_cancellable(
+    dir: &Path,
+    ids: &[CellIndex],
+    cancel: &AtomicBool,
+) -> Result<Option<Graph>, AssembleError> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(AssembleError::Cancelled);
+    }
     let mut seen = HashSet::with_capacity(ids.len());
     let mut cells = Vec::new();
     for &id in ids {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(AssembleError::Cancelled);
+        }
         if !seen.insert(id) {
             continue;
         }
@@ -71,12 +124,28 @@ pub fn assemble_cells(dir: &Path, ids: &[CellIndex]) -> io::Result<Option<Graph>
             cells.push(cell);
         }
     }
-    Ok(assemble(&cells))
+    assemble_cancellable(&cells, cancel)
 }
 
 pub fn assemble_around(dir: &Path, center: LatLon, radius_m: f64) -> io::Result<Option<Graph>> {
+    match assemble_around_cancellable(dir, center, radius_m, &AtomicBool::new(false)) {
+        Ok(g) => Ok(g),
+        Err(AssembleError::Io(e)) => Err(e),
+        Err(AssembleError::Cancelled) => unreachable!("cancellation flag is false"),
+    }
+}
+
+pub fn assemble_around_cancellable(
+    dir: &Path,
+    center: LatLon,
+    radius_m: f64,
+    cancel: &AtomicBool,
+) -> Result<Option<Graph>, AssembleError> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(AssembleError::Cancelled);
+    }
     let ids = cells_within(center, radius_m);
-    assemble_cells(dir, &ids)
+    assemble_cells_cancellable(dir, &ids, cancel)
 }
 
 pub fn assemble_covering(dir: &Path, ring: &[LatLon]) -> io::Result<Option<Graph>> {
@@ -156,5 +225,11 @@ mod tests {
         assert_eq!(g.osm_date(), 150);
         assert_eq!(g.node_elev(0), first_boundary_elev);
         assert!(assemble(&[]).is_none());
+
+        let cancel = std::sync::atomic::AtomicBool::new(true);
+        assert!(matches!(
+            assemble_cells_cancellable(tmp.path(), &ids, &cancel),
+            Err(AssembleError::Cancelled)
+        ));
     }
 }

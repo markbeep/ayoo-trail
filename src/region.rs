@@ -10,12 +10,13 @@
 use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use crate::cost::{climb_discount, edge_cost_split, node_view_factor, FactorTable, Profile};
 use crate::geodesy::LocalProjection;
 use crate::graph::{Direction, Graph, LatLon};
-use crate::route::{assemble, Route, RouteStep, Visited};
+use crate::route::{assemble, Cancelled, Route, RouteStep, Visited};
 use crate::snap::Snap;
 
 /// One directed hop out of a region node: the far node, the edge, and both directions'
@@ -42,6 +43,8 @@ struct Trees {
     to_len: Vec<f32>,
 }
 
+type TreeSlot = Arc<Mutex<Option<Arc<Trees>>>>;
+
 pub(crate) struct Region<'g> {
     g: &'g Graph,
     profile: Profile,
@@ -56,7 +59,7 @@ pub(crate) struct Region<'g> {
     first: Vec<u32>,
     hops: Vec<Hop>,
     proj: LocalProjection,
-    trees: Mutex<HashMap<u32, Arc<OnceLock<Trees>>>>,
+    trees: Mutex<HashMap<u32, TreeSlot>>,
 }
 
 #[derive(Default)]
@@ -99,7 +102,22 @@ fn step(edge: u32, from_t: f32, to_t: f32) -> RouteStep {
 impl<'g> Region<'g> {
     /// Nodes within `radius_m` (straight line) of the start, plus the start edge's ends.
     /// `p` gives the hard filters and weights; its climb pressure is ignored.
+    #[cfg(test)]
     pub(crate) fn new(g: &'g Graph, p: &Profile, start: Snap, radius_m: f64) -> Region<'g> {
+        Self::new_cancellable(g, p, start, radius_m, &AtomicBool::new(false))
+            .expect("uncancellable")
+    }
+
+    pub(crate) fn new_cancellable(
+        g: &'g Graph,
+        p: &Profile,
+        start: Snap,
+        radius_m: f64,
+        cancel: &AtomicBool,
+    ) -> Result<Region<'g>, Cancelled> {
+        if cancel.load(Ordering::Relaxed) || !g.init_hot(cancel) {
+            return Err(Cancelled);
+        }
         let mut p0 = p.clone();
         p0.weights.climb_pressure = 0.0;
         let table = FactorTable::new(&p0.weights);
@@ -123,6 +141,9 @@ impl<'g> Region<'g> {
         // Breadth-first: nodes get ids in discovery order, so neighbors sit close in memory.
         let mut i = 0;
         while i < global.len() {
+            if (i & 4095) == 0 && cancel.load(Ordering::Relaxed) {
+                return Err(Cancelled);
+            }
             let u = global[i];
             first.push(hops.len() as u32);
             for (e, dir) in g.neighbors(u) {
@@ -162,7 +183,7 @@ impl<'g> Region<'g> {
         for (i, q) in xy.iter().enumerate() {
             cells.entry(cell(*q)).or_default().push(i as u32);
         }
-        Region {
+        Ok(Region {
             g,
             profile: p0,
             start,
@@ -174,7 +195,7 @@ impl<'g> Region<'g> {
             hops,
             proj,
             trees: Mutex::new(HashMap::new()),
-        }
+        })
     }
 
     pub(crate) fn node_count(&self) -> usize {
@@ -204,19 +225,40 @@ impl<'g> Region<'g> {
         ))
     }
 
-    fn trees(&self, pressure: f32) -> Arc<OnceLock<Trees>> {
-        let cell = self
+    #[cfg(test)]
+    fn trees(&self, pressure: f32) -> Arc<Trees> {
+        self.trees_cancellable(pressure, &AtomicBool::new(false))
+            .expect("uncancellable")
+    }
+
+    fn trees_cancellable(
+        &self,
+        pressure: f32,
+        cancel: &AtomicBool,
+    ) -> Result<Arc<Trees>, Cancelled> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Cancelled);
+        }
+        let slot = self
             .trees
             .lock()
             .expect("trees lock")
             .entry(pressure.to_bits())
             .or_default()
             .clone();
-        cell.get_or_init(|| self.build_trees(climb_discount(pressure)));
-        cell
+        let mut guard = slot.lock().expect("tree build lock");
+        if let Some(tr) = guard.as_ref() {
+            return Ok(tr.clone());
+        }
+        let tr = Arc::new(self.build_trees_cancellable(climb_discount(pressure), cancel)?);
+        *guard = Some(tr.clone());
+        Ok(tr)
     }
 
-    fn build_trees(&self, d: f64) -> Trees {
+    fn build_trees_cancellable(&self, d: f64, cancel: &AtomicBool) -> Result<Trees, Cancelled> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Cancelled);
+        }
         let n = self.node_count();
         let s = self.start;
         let (a, b) = self.ends(&s).expect("start edge is in the region");
@@ -246,7 +288,12 @@ impl<'g> Region<'g> {
                 heap.push(Reverse((key(c), v)));
             }
         }
+        let mut pops = 0u32;
         while let Some(Reverse((k, u))) = heap.pop() {
+            pops = pops.wrapping_add(1);
+            if (pops & 4095) == 0 && cancel.load(Ordering::Relaxed) {
+                return Err(Cancelled);
+            }
             let du = f64::from_bits(k);
             if du > from[u as usize] {
                 continue;
@@ -282,7 +329,12 @@ impl<'g> Region<'g> {
                 heap.push(Reverse((key(c), v)));
             }
         }
+        let mut pops = 0u32;
         while let Some(Reverse((k, u))) = heap.pop() {
+            pops = pops.wrapping_add(1);
+            if (pops & 4095) == 0 && cancel.load(Ordering::Relaxed) {
+                return Err(Cancelled);
+            }
             let du = f64::from_bits(k);
             if du > to[u as usize] {
                 continue;
@@ -296,13 +348,13 @@ impl<'g> Region<'g> {
                 }
             }
         }
-        Trees {
+        Ok(Trees {
             from,
             pred,
             to,
             from_len,
             to_len,
-        }
+        })
     }
 
     /// Where to put a via point near `pt` (D82): the region node within `radius_m` whose
@@ -310,6 +362,7 @@ impl<'g> Region<'g> {
     /// pressure, so the via sits where the user's preferred terrain leads. Nodes whose path from
     /// the start is about `spoke_m` long win, so the loop length fits sooner (D94). Peaks and
     /// viewpoints don't pull it (D92). None when no reachable node is near.
+    #[cfg(test)]
     pub(crate) fn via_near(
         &self,
         pressure: f32,
@@ -317,8 +370,19 @@ impl<'g> Region<'g> {
         radius_m: f64,
         spoke_m: f64,
     ) -> Option<LatLon> {
-        let cell_ = self.trees(pressure);
-        let tr = cell_.get().expect("built");
+        self.via_near_cancellable(pressure, pt, radius_m, spoke_m, &AtomicBool::new(false))
+            .expect("uncancellable")
+    }
+
+    pub(crate) fn via_near_cancellable(
+        &self,
+        pressure: f32,
+        pt: LatLon,
+        radius_m: f64,
+        spoke_m: f64,
+        cancel: &AtomicBool,
+    ) -> Result<Option<LatLon>, Cancelled> {
+        let tr = self.trees_cancellable(pressure, cancel)?;
         let c = self.proj.project(pt);
         let ratio = |v: usize| {
             let l = (tr.from_len[v] + tr.to_len[v]) as f64;
@@ -354,12 +418,15 @@ impl<'g> Region<'g> {
                 }
             }
         }
-        let (_, v) = in_band.or(best)?;
-        Some(self.g.node(self.global[v as usize]))
+        let Some((_, v)) = in_band.or(best) else {
+            return Ok(None);
+        };
+        Ok(Some(self.g.node(self.global[v as usize])))
     }
 
     /// One leg as `route::route` would route it, or None to leave it to the full graph (an
     /// end outside the region, or no path inside it).
+    #[cfg(test)]
     pub(crate) fn leg(
         &self,
         p: &Profile,
@@ -367,12 +434,35 @@ impl<'g> Region<'g> {
         end: Snap,
         visited: &Visited,
     ) -> Option<Route> {
-        let (sa, sb) = self.ends(&from)?;
-        let (ea, eb) = self.ends(&end)?;
+        self.leg_cancellable(p, from, end, visited, &AtomicBool::new(false))
+            .expect("uncancellable")
+    }
+
+    pub(crate) fn leg_cancellable(
+        &self,
+        p: &Profile,
+        from: Snap,
+        end: Snap,
+        visited: &Visited,
+        cancel: &AtomicBool,
+    ) -> Result<Option<Route>, Cancelled> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Cancelled);
+        }
+        let Some((sa, sb)) = self.ends(&from) else {
+            return Ok(None);
+        };
+        let Some((ea, eb)) = self.ends(&end) else {
+            return Ok(None);
+        };
         let d = climb_discount(p.weights.climb_pressure);
-        let cell = self.trees(p.weights.climb_pressure);
-        let tr = cell.get().expect("built");
-        let (s_c, e_c) = (self.edge_costs(from.edge)?, self.edge_costs(end.edge)?);
+        let tr = self.trees_cancellable(p.weights.climb_pressure, cancel)?;
+        let Some(s_c) = self.edge_costs(from.edge) else {
+            return Ok(None);
+        };
+        let Some(e_c) = self.edge_costs(end.edge) else {
+            return Ok(None);
+        };
         let pen = |e: u32| {
             if visited.contains(e) {
                 p.repeat
@@ -384,7 +474,9 @@ impl<'g> Region<'g> {
         let (e_fwd, e_bwd) = (at(e_c.0, d) * pen(end.edge), at(e_c.1, d) * pen(end.edge));
         // Exact distances start → end and end → start (no repeat penalty), for the bound.
         let start = self.start;
-        let st_c = self.edge_costs(start.edge)?;
+        let Some(st_c) = self.edge_costs(start.edge) else {
+            return Ok(None);
+        };
         let direct = |a: &Snap, b: &Snap| {
             (a.edge == b.edge).then(|| {
                 let c = if b.t >= a.t { st_c.0 } else { st_c.1 };
@@ -400,7 +492,7 @@ impl<'g> Region<'g> {
             .min(tr.to[ea as usize] + eb_ * et)
             .min(direct(&end, &start).unwrap_or(f64::INFINITY));
         if !f_end.is_finite() || !t_end.is_finite() {
-            return None;
+            return Ok(None);
         }
 
         // Best GOAL: (cost, local node the final step leaves from or None, final step).
@@ -426,8 +518,10 @@ impl<'g> Region<'g> {
                     best = Some((total, Some(node), st));
                 }
             }
-            let (cost, node, last) = best?;
-            return Some(self.unwind(cost, node, last, |v| tr.pred[v as usize]));
+            let Some((cost, node, last)) = best else {
+                return Ok(None);
+            };
+            return Ok(Some(self.unwind(cost, node, last, |v| tr.pred[v as usize])));
         }
 
         let h_per_m = p.min_cost_per_m() * 0.99;
@@ -486,7 +580,12 @@ impl<'g> Region<'g> {
                 s_bwd * t,
                 (step(from.edge, from.t, 0.0), true),
             );
+            let mut pops = 0u32;
             while let Some(Reverse((f, du, u))) = heap.pop() {
+                pops = pops.wrapping_add(1);
+                if (pops & 4095) == 0 && cancel.load(Ordering::Relaxed) {
+                    return Err(Cancelled);
+                }
                 if best.is_some_and(|(c, _, _)| f >= key(c)) {
                     break;
                 }
@@ -509,8 +608,10 @@ impl<'g> Region<'g> {
                     relax(s, &mut heap, hp.to, c, (st, false));
                 }
             }
-            let (cost, node, last) = best?;
-            Some(self.unwind(cost, node, last, |v| s.pred[v as usize]))
+            let Some((cost, node, last)) = best else {
+                return Ok(None);
+            };
+            Ok(Some(self.unwind(cost, node, last, |v| s.pred[v as usize])))
         })
     }
 
@@ -642,8 +743,7 @@ mod tests {
         };
         let start = g.snap(ll(0.0, 0.0)).unwrap();
         let region = Region::new(&g, &Profile::default(), start, 5000.0);
-        let cell = region.trees(0.0);
-        let tr = cell.get().unwrap();
+        let tr = region.trees(0.0);
         for spoke in [600.0, 1200.0, 1800.0] {
             let v = region
                 .via_near(0.0, ll(600.0, 600.0), 1000.0, spoke)
@@ -712,5 +812,33 @@ mod tests {
             near(pick(4.0)),
             "weight 4 should pull the via to the viewpoint"
         );
+    }
+
+    #[test]
+    fn region_cancellable_stops_when_flagged() {
+        let g = graph();
+        let p = Profile::default();
+        let start = g
+            .snap(LatLon {
+                lat: 46.004,
+                lon: 7.004,
+            })
+            .unwrap();
+        let end = g
+            .snap(LatLon {
+                lat: 46.008,
+                lon: 7.008,
+            })
+            .unwrap();
+        let cancel = std::sync::atomic::AtomicBool::new(true);
+        assert!(Region::new_cancellable(&g, &p, start, 5000.0, &cancel).is_err());
+
+        cancel.store(false, std::sync::atomic::Ordering::Relaxed);
+        let region = Region::new_cancellable(&g, &p, start, 5000.0, &cancel).unwrap();
+        cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(region.trees_cancellable(0.0, &cancel).is_err());
+        assert!(region
+            .leg_cancellable(&p, start, end, &Visited::new(g.edge_count()), &cancel)
+            .is_err());
     }
 }

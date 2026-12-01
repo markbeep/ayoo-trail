@@ -8,6 +8,7 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::mem::size_of;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 use crate::snap::{build_snap_index, SnapGrid};
@@ -1016,36 +1017,57 @@ impl Graph {
     /// using the first grid with data at each sample. Empty `grids` is a no-op so `has_view()`
     /// stays `false`. Call before the first `hot_edge`; later calls are ignored.
     pub fn set_view(&self, grids: &[&crate::view::ViewGrid]) {
+        let _ = self.try_set_view(grids, &AtomicBool::new(false));
+    }
+
+    /// Cancellable variant of [`Graph::set_view`]; returns `false` if cancelled before completion.
+    pub fn try_set_view(&self, grids: &[&crate::view::ViewGrid], cancel: &AtomicBool) -> bool {
         if grids.is_empty() {
-            return;
+            return true;
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return false;
         }
         use rayon::prelude::*;
         let at = |lat: f64, lon: f64| grids.iter().find_map(|g| g.at_wgs84(lat, lon));
-        let edges = (0..self.edge_count() as u32)
+        let Ok(edges) = (0..self.edge_count() as u32)
             .into_par_iter()
             .map(|e| {
+                if (e & 1023) == 0 && cancel.load(Ordering::Relaxed) {
+                    return Err(());
+                }
                 let (mut sum, mut n) = (0u32, 0u32);
                 for (lat, lon, _) in self.edge_geometry(e) {
                     if let Some(v) = at(lat, lon) {
                         (sum, n) = (sum + v as u32, n + 1);
                     }
                 }
-                if n == 0 {
+                Ok(if n == 0 {
                     0
                 } else {
                     (sum as f32 / n as f32).round() as u8
-                }
+                })
             })
-            .collect();
-        let nodes = (0..self.node_count() as u32)
+            .collect::<Result<Vec<u8>, ()>>()
+        else {
+            return false;
+        };
+        let Ok(nodes) = (0..self.node_count() as u32)
             .into_par_iter()
             .map(|v| {
+                if (v & 1023) == 0 && cancel.load(Ordering::Relaxed) {
+                    return Err(());
+                }
                 let p = self.node(v);
-                at(p.lat, p.lon).unwrap_or(0)
+                Ok(at(p.lat, p.lon).unwrap_or(0))
             })
-            .collect();
+            .collect::<Result<Vec<u8>, ()>>()
+        else {
+            return false;
+        };
         let _ = self.edge_view.set(edges);
         let _ = self.node_view.set(nodes);
+        true
     }
 
     /// True once `set_view` attached view scores.
@@ -1056,6 +1078,45 @@ impl Graph {
     /// View score of a node's cell, 0 without data (D100).
     pub fn node_view(&self, n: u32) -> u8 {
         self.node_view.get().map_or(0, |v| v[n as usize])
+    }
+
+    /// Pre-build `hot_edge` records cooperatively; returns `false` if cancelled.
+    pub fn init_hot(&self, cancel: &AtomicBool) -> bool {
+        if self.hot.get().is_some() {
+            return true;
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return false;
+        }
+        use rayon::prelude::*;
+        let Ok(hot) = (0..self.edge_count() as u32)
+            .into_par_iter()
+            .map(|e| {
+                if (e & 4095) == 0 && cancel.load(Ordering::Relaxed) {
+                    return Err(());
+                }
+                let a = self.edge_attrs(e);
+                Ok(HotEdge {
+                    from: self.edge_from(e),
+                    to: self.edge_to(e),
+                    len_cm: self.edge_col(self.layout.edge_len_cm, e),
+                    grade: a.grade,
+                    surface: a.surface as u8,
+                    sac: a.sac,
+                    forest_pct: a.forest_pct,
+                    urban: a.urban,
+                    official_category: a.official_category,
+                    flags: a.flags,
+                    highway: a.highway as u8,
+                    view: self.edge_view.get().map_or(0, |v| v[e as usize]),
+                })
+            })
+            .collect::<Result<Vec<HotEdge>, ()>>()
+        else {
+            return false;
+        };
+        let _ = self.hot.set(hot);
+        true
     }
 
     /// The edge's routing attributes in one record (~100 MB on the CH graph, built on first use).
