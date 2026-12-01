@@ -245,8 +245,8 @@ Preferences are signed sliders (ADR 0012, 0013). A 28px stone well (40px on touc
 ### Three-way segmented control
 The Segments style with three cells for the swisstopo check (ADR 0009). The middle cell, "OSM, show gaps", is the default. In that mode the route card carries a legend line: a 12×4 blue key for "on swisstopo's map" and a red one for "OSM only, may not exist", matching the loop's blue and red.
 
-### Edit route and Done
-"Edit route" is a link button with a pencil in the route card; it turns on map edit mode (ADR 0011). While editing, a square "Done" button sits top centre of the map, clear of the brand, map tools and sheet, so it stays reachable when the phone sheet is down at peek.
+### Edit / Done and the edit bar
+The route card header has an Edit button (pencil and label) after its link button; it turns on map edit mode (ADR 0011, 0032). In edit mode it reads Done, inverted (ink fill, paper text) with `aria-pressed`. The map top then shows an ink bar, "Editing <loop> · <hint>", with its own Done button, so Done stays reachable when the phone sheet is down at peek. The bar leaves the map tools column free on the right and on phones sits below the brand and attribution. Esc also exits (not from a form field or with a map menu open), and the Layers card closes when edit mode starts.
 
 ### Scrub field
 A right-aligned 800 tabular value on a stone well, now only for the query card's climb fields and the travel budget. Drag left or right to change it; click to type. Hover draws an ink border, the cursor is ew-resize; editing swaps to a paper input with an ink border. Disabled drops to 45% opacity.

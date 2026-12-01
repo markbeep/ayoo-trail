@@ -103,8 +103,8 @@ License conclusions checked on this date:
   Then three box-blur passes, radius 2 cells for towns (reach ~600 m) and 1 for
   roads (~300 m), scaled so deep inside a big town, or a motorway's centreline,
   reads 255. Written as `town.bin` and `roads.bin` in the `view.bin` format.
-- **Use**: map overlays only, served as `/api/tiles/{town,roads}/{z}/{x}/{y}`.
-  They don't change routing.
+- **Use**: map tiles served as `/api/tiles/{town,roads}/{z}/{x}/{y}`. They don't
+  change routing. Town tiles no longer have a client overlay (ADR 0033).
 - **Cost**: seconds for the demo region; one rasterization pass over CH.
 - **Status**: built. Weights, reach and colours are starting points to tune.
 

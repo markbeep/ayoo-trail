@@ -15,7 +15,7 @@ Routing on every OSM way, with the loop drawn blue where a way is on swisstopo's
 _Avoid_: verify, validate
 
 **Edit mode**:
-The state where the selected loop's vias can be added, moved or removed on the map. Entered with "Edit route", left with "Done" (ADR 0011).
+The state where the selected loop's vias can be added, moved or removed on the map. Entered with Edit in the route card header, left with Done there or on the map's edit bar, or Esc (ADR 0011, 0032).
 _Avoid_: drag mode
 
 **Signed strength**:

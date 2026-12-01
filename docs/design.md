@@ -403,9 +403,10 @@ link (D91) reproduces the loop until the graph is rebuilt.
   (ADR 0005). Pointing at an origin's list row shows only its reach.
 - Home-screen install (D113): apple-touch-icon and a manifest, no service worker.
 - The selected loop is drag-editable with Undo/Reset and an optional
-  color-by-cost view (D54). Vias change only in map edit mode (ADR 0011): "Edit route"
-  in the route card turns it on, "Done" (on the map) ends it, and it ends when the
-  loops are cleared or none is selected.
+  color-by-cost view (D54). Vias change only in map edit mode (ADR 0011, 0032): the
+  Edit/Done toggle in the route card header turns it on and off; while editing, an ink
+  edit bar at the map top shows the hint and a Done button, Esc exits, and the Layers
+  card closes. It also ends when the loops are cleared or none is selected.
 - Base map: swisstopo WMTS fetched directly by the browser from
   `wmts.geo.admin.ch` (CORS `*`, CDN-cached, `©swisstopo` attribution):
   `pixelkarte-farbe` (JPEG, maxzoom 18) by default, `swissimage` satellite
@@ -440,9 +441,9 @@ link (D91) reproduces the loop until the graph is rebuilt.
 - Export: GPX download from the selected route. Checkpoints (D98) are written
   as `<wpt>` before the track, each on the track point nearest it (within
   100 m, else left out), in route order; COROS shows them as checkpoints.
-- Avoid and prefer areas (D90, D97): long-press or right-click the map, "Avoid
-  area here" or "Prefer area here", then drag the circle's center or edge.
-  Right-click an area for "Make hard" / "Make soft". Soft edges are dashed,
+- Avoid and prefer areas (D90, D97, ADR 0035): long-press or right-click the map,
+  "Must pass here" or "Must not pass here" (hard by default), then drag the circle's
+  center or edge. Right-click an area for "Make soft" / "Make hard". Soft edges are dashed,
   hard ones solid; avoid in the costly end of the cost ramp, prefer in the cheap end.
 - Checkpoints (D98): with a loop selected, "Checkpoint here" snaps one to the
   loop. Right-click it to rename or remove it.
