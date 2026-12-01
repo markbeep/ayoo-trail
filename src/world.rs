@@ -125,13 +125,6 @@ impl World {
         Ok(World { cells, countries })
     }
 
-    pub fn view_grids(&self) -> Vec<&ViewGrid> {
-        self.countries
-            .iter()
-            .filter_map(|c| c.view.as_deref())
-            .collect()
-    }
-
     pub fn graph_for_loop(&self, start: LatLon, distance_m: f64) -> io::Result<Option<Graph>> {
         match self.graph_for_loop_cancellable(start, distance_m, &AtomicBool::new(false)) {
             Ok(g) => Ok(g),
@@ -153,9 +146,6 @@ impl World {
         let Some(g) = assemble_around_cancellable(&self.cells, start, radius, cancel)? else {
             return Ok(None);
         };
-        if cancel.load(Ordering::Relaxed) || !g.try_set_view(&self.view_grids(), cancel) {
-            return Err(WorldError::Cancelled);
-        }
         Ok(Some(g))
     }
 
@@ -227,9 +217,6 @@ impl World {
         let Some(g) = assemble_cells_cancellable(&self.cells, &cells, cancel)? else {
             return Ok(None);
         };
-        if cancel.load(Ordering::Relaxed) || !g.try_set_view(&self.view_grids(), cancel) {
-            return Err(WorldError::Cancelled);
-        }
         Ok(Some(g))
     }
 
@@ -261,9 +248,6 @@ impl World {
         let Some(g) = assemble_cells_cancellable(&self.cells, &cells, cancel)? else {
             return Ok(None);
         };
-        if cancel.load(Ordering::Relaxed) || !g.try_set_view(&self.view_grids(), cancel) {
-            return Err(WorldError::Cancelled);
-        }
         Ok(Some(g))
     }
 

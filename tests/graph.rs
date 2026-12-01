@@ -24,7 +24,9 @@ fn writer_open_round_trip() {
         urban: 1,
         official_category: 3,
         flags: flags::BRIDGE | flags::SURFACE_INFERRED,
+        view: 177,
     };
+    w.set_node_view(b, 99);
     let e = w.add_edge(a, b, attrs, &[(46.0, 7.0, 100.0), (46.001, 7.001, 120.0)]);
     assert_eq!(e, 0);
 
@@ -49,6 +51,7 @@ fn writer_open_round_trip() {
     assert_eq!(got.forest_pct, 80);
     assert_eq!(got.urban, 1);
     assert_eq!(got.official_category, 3);
+    assert_eq!((got.view, g.node_view(b), g.node_view(a)), (177, 99, 0));
 }
 
 #[test]
@@ -225,7 +228,7 @@ fn empty_graph_round_trips() {
 }
 
 #[test]
-fn set_view_empty_leaves_has_view_false() {
+fn apply_view_without_grids_leaves_has_view_false() {
     let mut w = GraphWriter::new(0);
     let a = w.add_node(ll(46.0, 7.0), 0.0);
     let b = w.add_node(ll(46.0, 7.001), 0.0);
@@ -235,28 +238,35 @@ fn set_view_empty_leaves_has_view_false() {
         EdgeAttrs::default(),
         &[(46.0, 7.0, 0.0), (46.0, 7.001, 0.0)],
     );
+    trail_calc::view::apply_view(&mut w, &[], |_| None);
     let g = Graph::from_bytes(w.finish()).unwrap();
-    g.set_view(&[]);
     assert!(!g.has_view());
+    assert_eq!(g.node_view(a), 0);
 }
 
 #[test]
-fn set_view_uses_first_grid_with_data() {
+fn apply_view_prefers_the_edge_country_grid_then_the_first_with_data() {
     use trail_calc::crs::Crs;
     use trail_calc::import::ch1903::wgs84_to_lv95;
-    use trail_calc::view::{GridBytes, ViewGrid};
+    use trail_calc::view::{apply_view, GridBytes, ViewGrid};
 
     let p = ll(46.5, 7.5);
     let mut w = GraphWriter::new(0);
     let a = w.add_node(p, 0.0);
     let b = w.add_node(ll(46.501, 7.501), 0.0);
+    let c = w.add_node(ll(46.502, 7.502), 0.0);
     w.add_edge(
         a,
         b,
         EdgeAttrs::default(),
         &[(p.lat, p.lon, 0.0), (46.501, 7.501, 0.0)],
     );
-    let g = Graph::from_bytes(w.finish()).unwrap();
+    w.add_edge(
+        b,
+        c,
+        EdgeAttrs::default(),
+        &[(46.501, 7.501, 0.0), (46.502, 7.502, 0.0)],
+    );
 
     let (e, n) = wgs84_to_lv95(p.lat, p.lon);
     let make = |score| ViewGrid {
@@ -268,11 +278,18 @@ fn set_view_uses_first_grid_with_data() {
         h: 1,
         v: GridBytes::Owned(vec![score]),
     };
-    let g_zero = make(0);
-    let g_first = make(111);
-    let g_second = make(222);
-    g.set_view(&[&g_zero, &g_first, &g_second]);
+    let (g_zero, g_first, g_own) = (make(0), make(111), make(222));
+    // Edge 1 belongs to the country of grid 2; edge 0 has no own grid.
+    apply_view(&mut w, &[&g_zero, &g_first, &g_own], |e| {
+        (e == 1).then_some(2)
+    });
+    let g = Graph::from_bytes(w.finish()).unwrap();
     assert!(g.has_view());
-    assert_eq!(g.node_view(a), 111);
-    assert_eq!(g.hot_edge(0).view, 111);
+    assert_eq!((g.hot_edge(0).view, g.edge_attrs(0).view), (111, 111));
+    assert_eq!(g.hot_edge(1).view, 222);
+    // A node takes the grid order of its first edge.
+    assert_eq!(
+        (g.node_view(a), g.node_view(b), g.node_view(c)),
+        (111, 111, 222)
+    );
 }

@@ -16,7 +16,7 @@ use std::time::{Instant, UNIX_EPOCH};
 
 use h3o::CellIndex;
 use rstar::{PointDistance, RTreeObject, AABB};
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::cellfile::{cell_path, partition, remove_cell, write_cell};
 use crate::cells::{cell_of, cells_covering, cells_covering_multipolygon, cut_at_cells, edge_cell};
@@ -24,6 +24,7 @@ use crate::crs::Crs;
 use crate::geodesy::{closest_on_segment, haversine_m, polyline_length_m};
 use crate::graph::{AnchorKind, Bbox, GraphWriter, LatLon, StagedEdge};
 use crate::heat;
+use crate::view::{apply_view, ViewGrid};
 
 use self::alti3d::Alti3dTiles;
 use self::countries::Countries;
@@ -576,6 +577,29 @@ pub fn import_region(cfg: &ImportConfig) -> Result<ImportSummary, ImportError> {
         elapsed = ?t.elapsed(),
         "landcover"
     );
+
+    // View scores (D100, ADR 0026) come from each covered country's `view.bin`, so
+    // `trail-calc-view` runs before the import. Each edge reads its own country's grid first.
+    let t = Instant::now();
+    let mut grids: Vec<(&[[u8; 2]], ViewGrid)> = Vec::new();
+    for spec in std::iter::once(&cfg.region).chain(cfg.regions.iter()) {
+        let fresh = grids.iter().all(|(l, _)| *l != spec.labels.as_slice());
+        if !fresh || !spec.labels.iter().any(|l| covered_labels.contains(l)) {
+            continue;
+        }
+        let path = cfg.data_dir.join(&spec.code).join("view.bin");
+        match ViewGrid::open(&path) {
+            Ok(g) => grids.push((&spec.labels, g)),
+            Err(e) => warn!(path = %path.display(), error = %e, "no view scores for {}", spec.code),
+        }
+    }
+    let refs: Vec<&ViewGrid> = grids.iter().map(|(_, g)| g).collect();
+    apply_view(&mut w, &refs, |e| {
+        grids
+            .iter()
+            .position(|(l, _)| l.contains(&kept_labels[e as usize]))
+    });
+    info!(grids = refs.len(), elapsed = ?t.elapsed(), "view");
 
     for &(pos, ele) in &extras.peaks {
         if rebuild_set.contains(&cell_of(pos))

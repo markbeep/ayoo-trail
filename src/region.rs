@@ -652,6 +652,10 @@ mod tests {
     /// 12×12 grid, 100 m spacing, with mixed surfaces and grades so costs differ by
     /// direction and climb pressure.
     fn graph() -> Graph {
+        Graph::from_bytes(writer().finish()).unwrap()
+    }
+
+    fn writer() -> GraphWriter {
         let at = |i: usize, j: usize| LatLon {
             lat: 46.0 + j as f64 * 100.0 / 111_195.0,
             lon: 7.0 + i as f64 * 100.0 / (111_195.0 * 46f64.to_radians().cos()),
@@ -692,7 +696,7 @@ mod tests {
                 }
             }
         }
-        Graph::from_bytes(w.finish()).unwrap()
+        w
     }
 
     #[test]
@@ -787,16 +791,21 @@ mod tests {
             })
             .collect();
         let pick = |view: f32| {
-            let g = graph();
-            g.set_view(&[&ViewGrid {
-                crs: crate::crs::Crs::Lv95,
-                e0,
-                n0,
-                cell,
-                w,
-                h,
-                v: GridBytes::Owned(v.clone()),
-            }]);
+            let mut wr = writer();
+            crate::view::apply_view(
+                &mut wr,
+                &[&ViewGrid {
+                    crs: crate::crs::Crs::Lv95,
+                    e0,
+                    n0,
+                    cell,
+                    w,
+                    h,
+                    v: GridBytes::Owned(v.clone()),
+                }],
+                |_| None,
+            );
+            let g = Graph::from_bytes(wr.finish()).unwrap();
             let mut p = Profile::default();
             p.weights.view = view;
             let start = g.snap(ll(0.0, 0.0)).unwrap();

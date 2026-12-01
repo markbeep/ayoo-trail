@@ -254,3 +254,56 @@ fn refresh_leaves_other_cells_untouched() {
         before.keys().collect::<Vec<_>>()
     );
 }
+
+/// One 100 km LV95 cell of `score` over the whole fixture area, as `<code>/view.bin`.
+fn write_view(data: &Path, code: &str, score: u8) {
+    use trail_calc::view::{GridBytes, ViewGrid};
+    let dir = data.join(code);
+    std::fs::create_dir_all(&dir).unwrap();
+    ViewGrid {
+        crs: Crs::Lv95,
+        e0: 2_650_000.0,
+        n0: 1_300_000.0,
+        cell: 100_000.0,
+        w: 1,
+        h: 1,
+        v: GridBytes::Owned(vec![score]),
+    }
+    .write(&dir.join("view.bin"))
+    .unwrap();
+}
+
+#[test]
+fn import_bakes_each_country_view_into_its_edges() {
+    let w = World::new();
+    write_view(&w.data, "aa", 40);
+    write_view(&w.data, "bb", 200);
+    w.import(aa());
+    w.import(bb());
+    let countries = Countries::open(Path::new(COUNTRIES)).unwrap();
+
+    let g = open_cell(&w.cells(), cell_of(border()))
+        .unwrap()
+        .unwrap()
+        .graph;
+    assert!(g.has_view());
+    for (e, l) in labels(&g, &countries).into_iter().enumerate() {
+        let want = match l {
+            Some(l) if &l == b"AA" => 40,
+            Some(l) if &l == b"BB" => 200,
+            _ => continue,
+        };
+        assert_eq!(g.edge_attrs(e as u32).view, want, "edge {e} {l:?}");
+    }
+    assert!((0..g.node_count() as u32).all(|n| g.node_view(n) != 0));
+}
+
+#[test]
+fn import_without_view_bin_leaves_views_empty() {
+    let w = World::new();
+    w.import(aa());
+    let g = assemble_around(&w.cells(), at(47.300, 9.083), 3000.0)
+        .unwrap()
+        .unwrap();
+    assert!(!g.has_view());
+}

@@ -47,6 +47,7 @@ impl CellPart {
         let pos = w.node_pos(global);
         let elev = w.node_elev(global);
         let local = self.writer.add_node(pos, elev);
+        self.writer.set_node_view(local, w.node_view(global));
         self.node_map.insert(global, local);
         if is_boundary {
             self.boundary.push((local, stitch_key(pos)));

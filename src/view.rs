@@ -277,6 +277,61 @@ pub fn view_scores(z: &[f32], w: usize, h: usize, cell: f64) -> Vec<u8> {
         .collect()
 }
 
+/// Bakes view scores into an import (D100, ADR 0026): each edge gets the mean score over its
+/// vertices, each node its cell's score. A sample tries grid `own(edge)` first (the edge's
+/// country), then every grid in order until one has data; a node follows its first edge.
+pub fn apply_view(
+    w: &mut crate::graph::GraphWriter,
+    grids: &[&ViewGrid],
+    own: impl Fn(u32) -> Option<usize> + Sync,
+) {
+    if grids.is_empty() {
+        return;
+    }
+    let at = |first: Option<usize>, lat: f64, lon: f64| {
+        first
+            .and_then(|i| grids[i].at_wgs84(lat, lon))
+            .or_else(|| grids.iter().find_map(|g| g.at_wgs84(lat, lon)))
+    };
+    let edges: Vec<u8> = (0..w.edge_count() as u32)
+        .into_par_iter()
+        .map(|e| {
+            let first = own(e);
+            let (mut sum, mut n) = (0u32, 0u32);
+            for &(lat, lon, _) in w.edge_geometry(e) {
+                if let Some(v) = at(first, lat, lon) {
+                    (sum, n) = (sum + v as u32, n + 1);
+                }
+            }
+            if n == 0 {
+                0
+            } else {
+                (sum as f32 / n as f32).round() as u8
+            }
+        })
+        .collect();
+    let mut node_own: Vec<Option<Option<usize>>> = vec![None; w.node_count()];
+    for e in 0..w.edge_count() as u32 {
+        let (a, b) = w.edge_endpoints(e);
+        for u in [a, b] {
+            node_own[u as usize].get_or_insert_with(|| own(e));
+        }
+    }
+    let nodes: Vec<u8> = (0..w.node_count() as u32)
+        .into_par_iter()
+        .map(|v| {
+            let p = w.node_pos(v);
+            at(node_own[v as usize].flatten(), p.lat, p.lon).unwrap_or(0)
+        })
+        .collect();
+    for (e, v) in edges.into_iter().enumerate() {
+        w.edge_attrs_mut(e as u32).view = v;
+    }
+    for (n, v) in nodes.into_iter().enumerate() {
+        w.set_node_view(n as u32, v);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

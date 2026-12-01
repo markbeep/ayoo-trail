@@ -139,9 +139,9 @@ Sections are struct-of-arrays, each 8-byte aligned, read zero-copy.
 
 | Section | Fields |
 |---|---|
-| Node | `f32 lat`, `f32 lon`, `i16 elev_m` |
+| Node | `f32 lat`, `f32 lon`, `i16 elev_m`, `u8 view` |
 | Adjacency (CSR) | `u32 node_first[n+1]`, `u32 adj[2m]` = `edge << 1 \| reversed` |
-| Edge | `u32 from`, `u32 to`, `u32 length_cm`, `i16 gain_m`, `i16 loss_m`, `u8 grade[9]`, `u8 surface`, `u8 sac`, `u8 highway`, `u8 forest_pct`, `u8 urban`, `u8 official_category`, `u8 flags`, `u32 geom_start`, `u32 geom_len` |
+| Edge | `u32 from`, `u32 to`, `u32 length_cm`, `i16 gain_m`, `i16 loss_m`, `u8 grade[9]`, `u8 surface`, `u8 sac`, `u8 highway`, `u8 forest_pct`, `u8 urban`, `u8 official_category`, `u8 flags`, `u8 view`, `u32 geom_start`, `u32 geom_len` |
 | Geometry | `f32 lat`, `f32 lon` pairs, referenced by edges |
 | Geometry Z | `i16 elev_m` per geometry vertex, parallel to Geometry |
 | Anchors | `f32 lat`, `f32 lon`, `u8 kind`, `f32 weight` |
@@ -303,7 +303,10 @@ validated to `0..=4`; anything outside is a `422`.
 | `GET /api/webcams` | `?bbox=north,east,south,west` (sides ≤ 3°) | GeoJSON webcams from Windy, cached 5 min (D102); 503 without `WINDY_API_KEY` |
 | `GET /` | | static client |
 
-The profile's `weights.view` (default 0) adds the 360° view term. With `view.bin` loaded,
+The profile's `weights.view` (default 0) adds the 360° view term. The importer bakes the
+scores from `view.bin` into the cells (graph format v4, ADR 0026): each edge holds the mean
+over its vertices, each node its 100 m cell, read from the edge's own country's grid first.
+When the cells carry scores,
 routes carry a `view` score bar ("km with a wide view") and a `view` entry in `terms`.
 Editing a loop in the client makes an `A*` copy that keeps its own waypoints across setting
 changes; generated loops are re-picked (D101). SchweizMobil route popups call geo.admin.ch
@@ -449,14 +452,19 @@ link (D91) reproduces the loop until the graph is rebuilt.
   H3 cells a request needs (ADR 0023).
 - Cell files live in `$DATA_DIR/cells/<res2 parent>/<cell>.bin`; per-region
   outputs go to `$DATA_DIR/<region>/`: `meta.json`, `town.bin`, `roads.bin`,
-  `view.bin`, `transit.bin`. Regions: `demo`, `ch`, `de`. Raw inputs stay
+  `view.bin`, `transit.bin`. Regions: `demo`, `ch`, `de`, `hu`. Raw inputs stay
   shared in `data/raw`.
 - `just data` fetches the sources: Natural Earth admin-0 GeoJSON, the Geofabrik
   CH PBF, swissALTI3D 2 m tiles for the region bbox (STAC API) or DHM25, and
   the swissTLM3D Wanderwege GPKG. Only curl, jq and unzip; no GDAL (D37).
   `just data de` fetches Natural Earth admin-0 GeoJSON, the Geofabrik Germany
   PBF, GLO-30 tiles N47–N55 × E005–E015 into `raw/glo30`, and the gtfs.de free
-  Germany feed into `raw/gtfs-de` (ADR 0022).
+  Germany feed into `raw/gtfs-de` (ADR 0022). `just data hu` fetches the Geofabrik
+  Hungary PBF and GLO-30 tiles N45–N48 × E016–E022 (ADR 0025).
+- `just view <region>` builds `data/<region>/view.bin`. Run it **before**
+  `just import <region>`: the import bakes the scores into the cells (ADR 0026), so a
+  view rebuild needs a re-import. An import without `view.bin` logs a warning and
+  writes cells without view scores.
 - `just transit [REGION]` (default `ch`) fetches the Swiss GTFS feed and builds
   `data/<region>/transit.bin` for the Travel time overlay (optional; without it
   `/api/travel` answers 503). `de` reads `raw/gtfs-de`.
@@ -465,9 +473,9 @@ link (D91) reproduces the loop until the graph is rebuilt.
   all cells touching DE (reading CH's extract for shared border cells when CH is
   covered). The DEM source is configurable (D33); it defaults to alti3d for
   CH/LI edges, glo30 otherwise.
-- `docker compose up` is the full-stack path: an `import` service that exits
-  immediately if `data/<REGION>/meta.json` exists (otherwise builds `REGION`,
-  default `demo`), a `view` service, and a `server` service that serves `/data`.
+- `docker compose up` is the full-stack path: a `view` service, then an `import`
+  service that exits immediately if `data/<REGION>/meta.json` exists (otherwise
+  builds `REGION`, default `demo`), and a `server` service that serves `/data`.
 - `Dockerfile` (D64): multi-stage. `node:26.13.1-slim` builds the client
   (glibc, because the Solid compiler ships per-libc native binaries),
   `rust:1.100.0-alpine` builds static musl binaries, and the final stage is

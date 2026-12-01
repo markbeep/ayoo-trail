@@ -215,13 +215,16 @@ mod tests {
             let g = &cell.graph;
             let mut map = vec![u32::MAX; g.node_count()];
             for &(local, key) in &cell.boundary {
-                map[local as usize] = *stitch
-                    .entry(key)
-                    .or_insert_with(|| w.add_node(g.node(local), g.node_elev(local)));
+                map[local as usize] = *stitch.entry(key).or_insert_with(|| {
+                    let n = w.add_node(g.node(local), g.node_elev(local));
+                    w.set_node_view(n, g.node_view(local));
+                    n
+                });
             }
             for (n, slot) in map.iter_mut().enumerate() {
                 if *slot == u32::MAX {
                     *slot = w.add_node(g.node(n as u32), g.node_elev(n as u32));
+                    w.set_node_view(*slot, g.node_view(n as u32));
                 }
             }
             for e in 0..g.edge_count() as u32 {
@@ -253,7 +256,8 @@ mod tests {
                     lat: lat0 + i as f64 * d,
                     lon: lon0 + j as f64 * d * 1.4,
                 };
-                w.add_node(p, 400.0 + (i * 7 + j * 3) as f32);
+                let n = w.add_node(p, 400.0 + (i * 7 + j * 3) as f32);
+                w.set_node_view(n, (1 + i * 3 + j) as u8);
             }
         }
         for i in 0..k {
@@ -279,6 +283,7 @@ mod tests {
                         },
                         sac: ((i + j) % 4) as u8,
                         gain: (i * 3) as i16,
+                        view: (10 + i + 2 * j) as u8,
                         ..Default::default()
                     };
                     w.add_edge(
@@ -337,8 +342,8 @@ mod tests {
         );
         for n in 0..want.node_count() as u32 {
             assert_eq!(
-                (got.node(n), got.node_elev(n)),
-                (want.node(n), want.node_elev(n)),
+                (got.node(n), got.node_elev(n), got.node_view(n)),
+                (want.node(n), want.node_elev(n), want.node_view(n)),
                 "node {n}"
             );
             assert_eq!(
@@ -361,6 +366,8 @@ mod tests {
             );
         }
         assert_eq!(got.anchors(), want.anchors());
+        assert!(got.has_view());
+        assert!((0..got.node_count() as u32).any(|n| got.node_view(n) > 0));
 
         let bb = want.bbox();
         let mut hits = 0;

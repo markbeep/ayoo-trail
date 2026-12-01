@@ -21,7 +21,7 @@ compile_error!(
 );
 
 const MAGIC: [u8; 4] = *b"TRGR";
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 const HEADER_LEN: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -159,6 +159,8 @@ pub struct EdgeAttrs {
     /// 0 none, 1..=3.
     pub official_category: u8,
     pub flags: u8,
+    /// 360° view score 1..=255 baked in at import from `view.bin` (D100, ADR 0026); 0 = no data.
+    pub view: u8,
 }
 
 /// What A* reads per edge, packed into one record: the SoA columns cost ~10 cache misses
@@ -195,6 +197,7 @@ impl Default for EdgeAttrs {
             urban: 0,
             official_category: 0,
             flags: 0,
+            view: 0,
         }
     }
 }
@@ -266,6 +269,7 @@ struct Layout {
     node_lat: usize,
     node_lon: usize,
     node_elev: usize,
+    node_view: usize,
     node_first: usize,
     adj: usize,
     edge_from: usize,
@@ -281,6 +285,7 @@ struct Layout {
     edge_urban: usize,
     edge_official: usize,
     edge_flags: usize,
+    edge_view: usize,
     edge_geom_start: usize,
     edge_geom_len: usize,
     geom_lat: usize,
@@ -308,6 +313,7 @@ fn layout(c: Counts) -> Layout {
     let node_lat = sec(4, n);
     let node_lon = sec(4, n);
     let node_elev = sec(2, n);
+    let node_view = sec(1, n);
     let node_first = sec(4, n + 1);
     let adj = sec(4, 2 * m);
     let edge_from = sec(4, m);
@@ -323,6 +329,7 @@ fn layout(c: Counts) -> Layout {
     let edge_urban = sec(1, m);
     let edge_official = sec(1, m);
     let edge_flags = sec(1, m);
+    let edge_view = sec(1, m);
     let edge_geom_start = sec(4, m);
     let edge_geom_len = sec(4, m);
     let geom_lat = sec(4, g);
@@ -339,6 +346,7 @@ fn layout(c: Counts) -> Layout {
         node_lat,
         node_lon,
         node_elev,
+        node_view,
         node_first,
         adj,
         edge_from,
@@ -354,6 +362,7 @@ fn layout(c: Counts) -> Layout {
         edge_urban,
         edge_official,
         edge_flags,
+        edge_view,
         edge_geom_start,
         edge_geom_len,
         geom_lat,
@@ -385,6 +394,8 @@ pub struct GraphWriter {
     osm_date: i64,
     dem_source: u8,
     nodes: Vec<(LatLon, f32)>,
+    /// View score per node, set by `view::apply_view`; 0 = no data.
+    node_view: Vec<u8>,
     edges: Vec<StagedEdge>,
     anchors: Vec<Anchor>,
 }
@@ -399,6 +410,7 @@ impl GraphWriter {
             osm_date,
             dem_source: 0,
             nodes: Vec::new(),
+            node_view: Vec::new(),
             edges: Vec::new(),
             anchors: Vec::new(),
         }
@@ -406,6 +418,7 @@ impl GraphWriter {
 
     pub fn add_node(&mut self, pos: LatLon, elev_m: f32) -> u32 {
         self.nodes.push((pos, elev_m));
+        self.node_view.push(0);
         (self.nodes.len() - 1) as u32
     }
 
@@ -457,6 +470,14 @@ impl GraphWriter {
 
     pub fn set_node_elev(&mut self, n: u32, elev_m: f32) {
         self.nodes[n as usize].1 = elev_m;
+    }
+
+    pub fn node_view(&self, n: u32) -> u8 {
+        self.node_view[n as usize]
+    }
+
+    pub fn set_node_view(&mut self, n: u32, view: u8) {
+        self.node_view[n as usize] = view;
     }
 
     pub fn anchors(&self) -> &[Anchor] {
@@ -582,6 +603,7 @@ impl GraphWriter {
         out.put(l.node_lon, bytemuck::cast_slice(&lon))?;
         let elev: Vec<i16> = self.nodes.iter().map(|x| round_i16(x.1)).collect();
         out.put(l.node_elev, bytemuck::cast_slice(&elev))?;
+        out.put(l.node_view, &self.node_view)?;
 
         let from: Vec<u32> = self.edges.iter().map(|e| e.from).collect();
         let to: Vec<u32> = self.edges.iter().map(|e| e.to).collect();
@@ -612,6 +634,7 @@ impl GraphWriter {
         out.put(l.edge_urban, &bytes(|a| a.urban))?;
         out.put(l.edge_official, &bytes(|a| a.official_category))?;
         out.put(l.edge_flags, &bytes(|a| a.flags))?;
+        out.put(l.edge_view, &bytes(|a| a.view))?;
 
         let mut start = 0u32;
         let mut geom_start = Vec::with_capacity(m);
@@ -736,9 +759,8 @@ pub struct Graph {
     /// per node over the edges it allows, and the id of the largest component.
     components: [OnceLock<(Vec<u32>, u32)>; 14],
     hot: OnceLock<Vec<HotEdge>>,
-    /// Per edge and per node, from `view.bin` (D100); unset leaves every view at 0.
-    edge_view: OnceLock<Vec<u8>>,
-    node_view: OnceLock<Vec<u8>>,
+    /// Whether any edge has a view score, computed on first use.
+    has_view: OnceLock<bool>,
     snap_grid: SnapGrid,
     /// Set by `concat`: each cell with its first global geometry index. Snapping reads their
     /// indexes, so an assembled graph carries no snap index of its own (ADR 0023).
@@ -924,6 +946,7 @@ impl Graph {
             scatter::<f32>(buf, l.node_lat, nodes, &cells, maps, |l| l.node_lat);
             scatter::<f32>(buf, l.node_lon, nodes, &cells, maps, |l| l.node_lon);
             scatter::<i16>(buf, l.node_elev, nodes, &cells, maps, |l| l.node_elev);
+            scatter::<u8>(buf, l.node_view, nodes, &cells, maps, |l| l.node_view);
             section::<u32>(buf, l.node_first, nodes + 1).copy_from_slice(&first);
             section::<u32>(buf, l.adj, 2 * m).copy_from_slice(&adj);
             section::<u32>(buf, l.edge_from, m).copy_from_slice(&from);
@@ -947,6 +970,7 @@ impl Graph {
             concat_col::<u8>(buf, l.edge_urban, &cells, |l| l.edge_urban, edges);
             concat_col::<u8>(buf, l.edge_official, &cells, |l| l.edge_official, edges);
             concat_col::<u8>(buf, l.edge_flags, &cells, |l| l.edge_flags, edges);
+            concat_col::<u8>(buf, l.edge_view, &cells, |l| l.edge_view, edges);
             concat_col::<u32>(buf, l.edge_geom_len, &cells, |l| l.edge_geom_len, edges);
             let geom = |c: &Counts| c.geom;
             concat_col::<f32>(buf, l.geom_lat, &cells, |l| l.geom_lat, geom);
@@ -1016,8 +1040,7 @@ impl Graph {
             anchors: OnceLock::new(),
             components: Default::default(),
             hot: OnceLock::new(),
-            edge_view: OnceLock::new(),
-            node_view: OnceLock::new(),
+            has_view: OnceLock::new(),
             snap_grid,
             snap_parts: Vec::new(),
         };
@@ -1173,6 +1196,7 @@ impl Graph {
             urban: self.edge_col(l.edge_urban, e),
             official_category: self.edge_col(l.edge_official, e),
             flags: self.edge_col(l.edge_flags, e),
+            view: self.edge_col(l.edge_view, e),
         }
     }
 
@@ -1207,71 +1231,18 @@ impl Graph {
         })
     }
 
-    /// Attach view scores (D100): each edge gets the mean over its vertices, each node its cell,
-    /// using the first grid with data at each sample. Empty `grids` is a no-op so `has_view()`
-    /// stays `false`. Call before the first `hot_edge`; later calls are ignored.
-    pub fn set_view(&self, grids: &[&crate::view::ViewGrid]) {
-        let _ = self.try_set_view(grids, &AtomicBool::new(false));
-    }
-
-    /// Cancellable variant of [`Graph::set_view`]; returns `false` if cancelled before completion.
-    pub fn try_set_view(&self, grids: &[&crate::view::ViewGrid], cancel: &AtomicBool) -> bool {
-        if grids.is_empty() {
-            return true;
-        }
-        if cancel.load(Ordering::Relaxed) {
-            return false;
-        }
-        use rayon::prelude::*;
-        let at = |lat: f64, lon: f64| grids.iter().find_map(|g| g.at_wgs84(lat, lon));
-        let Ok(edges) = (0..self.edge_count() as u32)
-            .into_par_iter()
-            .map(|e| {
-                if (e & 1023) == 0 && cancel.load(Ordering::Relaxed) {
-                    return Err(());
-                }
-                let (mut sum, mut n) = (0u32, 0u32);
-                for (lat, lon, _) in self.edge_geometry(e) {
-                    if let Some(v) = at(lat, lon) {
-                        (sum, n) = (sum + v as u32, n + 1);
-                    }
-                }
-                Ok(if n == 0 {
-                    0
-                } else {
-                    (sum as f32 / n as f32).round() as u8
-                })
-            })
-            .collect::<Result<Vec<u8>, ()>>()
-        else {
-            return false;
-        };
-        let Ok(nodes) = (0..self.node_count() as u32)
-            .into_par_iter()
-            .map(|v| {
-                if (v & 1023) == 0 && cancel.load(Ordering::Relaxed) {
-                    return Err(());
-                }
-                let p = self.node(v);
-                Ok(at(p.lat, p.lon).unwrap_or(0))
-            })
-            .collect::<Result<Vec<u8>, ()>>()
-        else {
-            return false;
-        };
-        let _ = self.edge_view.set(edges);
-        let _ = self.node_view.set(nodes);
-        true
-    }
-
-    /// True once `set_view` attached view scores.
+    /// True when the cells carried view scores (`view.bin` existed at import, ADR 0026).
     pub fn has_view(&self) -> bool {
-        self.node_view.get().is_some()
+        *self.has_view.get_or_init(|| {
+            self.col::<u8>(self.layout.edge_view, self.counts.edges)
+                .iter()
+                .any(|&v| v != 0)
+        })
     }
 
     /// View score of a node's cell, 0 without data (D100).
     pub fn node_view(&self, n: u32) -> u8 {
-        self.node_view.get().map_or(0, |v| v[n as usize])
+        self.col::<u8>(self.layout.node_view, self.counts.nodes)[n as usize]
     }
 
     /// Pre-build `hot_edge` records cooperatively; returns `false` if cancelled.
@@ -1302,7 +1273,7 @@ impl Graph {
                     official_category: a.official_category,
                     flags: a.flags,
                     highway: a.highway as u8,
-                    view: self.edge_view.get().map_or(0, |v| v[e as usize]),
+                    view: a.view,
                 })
             })
             .collect::<Result<Vec<HotEdge>, ()>>()
@@ -1333,7 +1304,7 @@ impl Graph {
                         official_category: a.official_category,
                         flags: a.flags,
                         highway: a.highway as u8,
-                        view: self.edge_view.get().map_or(0, |v| v[e as usize]),
+                        view: a.view,
                     }
                 })
                 .collect()
