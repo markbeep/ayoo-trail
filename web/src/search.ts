@@ -22,7 +22,14 @@ export function toPlace(f: PhotonFeature): Place {
   };
 }
 
-export async function searchPlaces(text: string, signal?: AbortSignal, bbox?: Bbox | null): Promise<Place[]> {
+/** Photon country codes the loaded shards serve: two-letter shard names (not `demo`), plus LI with CH, whose extract covers it. */
+export function coveredCountries(shards: string[]): string[] {
+  const cc = shards.filter((s) => /^[a-z]{2}$/i.test(s)).map((s) => s.toUpperCase());
+  return cc.includes("CH") ? [...cc, "LI"] : cc;
+}
+
+/** `countries` empty: no country filter (e.g. the demo shard alone). */
+export async function searchPlaces(text: string, signal?: AbortSignal, bbox?: Bbox | null, countries: string[] = []): Promise<Place[]> {
   const q = new URLSearchParams({ q: text, limit: "6" });
   if (bbox) q.set("bbox", [bbox.min_lon, bbox.min_lat, bbox.max_lon, bbox.max_lat].join(","));
   const lang = globalThis.navigator?.language?.slice(0, 2);
@@ -30,5 +37,7 @@ export async function searchPlaces(text: string, signal?: AbortSignal, bbox?: Bb
   const res = await fetch(`${URL_BASE}?${q}`, { signal });
   if (!res.ok) throw new Error(`search failed (${res.status})`);
   const body = (await res.json()) as { features?: PhotonFeature[] };
-  return (body.features ?? []).map(toPlace).filter((p) => p.name && Number.isFinite(p.pos.lat) && Number.isFinite(p.pos.lon));
+  // The union bbox also spans neighbours (AT, FR, ...), whose starts would get a 422.
+  const feats = (body.features ?? []).filter((f) => !countries.length || countries.includes(f.properties.countrycode?.toUpperCase() ?? ""));
+  return feats.map(toPlace).filter((p) => p.name && Number.isFinite(p.pos.lat) && Number.isFinite(p.pos.lon));
 }

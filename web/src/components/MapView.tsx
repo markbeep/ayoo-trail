@@ -4,7 +4,8 @@ import { DEV_ROUTE, addWaypoint, devHealth, devWaypoints } from "../dev/routeDeb
 import { MapController } from "../map/controller";
 import { overlayChanges } from "../map/basemaps";
 import { getHealth } from "../api";
-import { setCoverage } from "../state";
+import { setCountries, setCoverage } from "../state";
+import { coveredCountries } from "../search";
 import { nearestIndex } from "../routes/geo";
 import type { LatLon } from "../routes/types";
 import {
@@ -109,6 +110,7 @@ export function MapView(props: { padding: () => { left: number; right: number; t
     if (s0) c.flyTo(s0, 12);
     void getHealth().then((h) => {
       setCoverage(h.bbox);
+      setCountries(coveredCountries(h.shards.map((s) => s.name)));
       if (!h.bbox) return;
       c.setCoverage(h.bbox);
       if (!s0) c.fitBounds(h.bbox, props.padding());

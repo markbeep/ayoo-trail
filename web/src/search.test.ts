@@ -1,7 +1,7 @@
 // Run with `node --test web/src/search.test.ts`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { searchPlaces, toPlace } from "./search.ts";
+import { coveredCountries, searchPlaces, toPlace } from "./search.ts";
 
 const f = (properties: Record<string, string | undefined>) => ({ geometry: { coordinates: [8.004, 47.874] }, properties });
 
@@ -23,4 +23,19 @@ test("the search is bounded to the coverage box", async () => {
   assert.match(url, /^https:\/\/photon\.komoot\.io\/api\/\?/);
   assert.match(url, /bbox=5%2C45%2C15%2C55/);
   assert.match(url, /limit=6/);
+});
+
+test("covered countries are the two-letter shards, plus LI with CH", () => {
+  assert.deepEqual(coveredCountries(["ch", "de", "demo"]), ["CH", "DE", "LI"]);
+  assert.deepEqual(coveredCountries(["de"]), ["DE"]);
+  assert.deepEqual(coveredCountries(["demo"]), []);
+});
+
+test("results outside the covered countries are dropped", async () => {
+  const feat = (name: string, countrycode?: string) => ({ geometry: { coordinates: [11.4, 47.3] }, properties: { name, countrycode } });
+  const features = [feat("Innsbruck", "AT"), feat("Freiburg", "DE"), feat("Vaduz", "LI"), feat("Basel", "ch"), feat("Nowhere")];
+  globalThis.fetch = (async () => ({ ok: true, json: async () => ({ features }) })) as unknown as typeof fetch;
+  const names = async (cc: string[]) => (await searchPlaces("x", undefined, null, cc)).map((p) => p.name);
+  assert.deepEqual(await names(["CH", "DE", "LI"]), ["Freiburg", "Vaduz", "Basel"]);
+  assert.deepEqual(await names([]), ["Innsbruck", "Freiburg", "Vaduz", "Basel", "Nowhere"]);
 });
