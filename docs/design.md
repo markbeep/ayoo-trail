@@ -298,7 +298,7 @@ validated to `0..=4`; anything outside is a `422`.
 | `POST /api/generate` | `{start, stops?: [{lat, lon}], distance_m, climb?: {target_m: number \| null, strictness: 0–1}, profile, count}` | `{routes: [...]}` |
 | `POST /api/route` | `{waypoints, profile}` | `{route}` |
 | `GET /api/health` | | `{status, graph_date}` |
-| `GET /api/coverage` | | GeoJSON FeatureCollection, one MultiPolygon per country with data (`properties.code`), from `meta.json`; the client dims everything outside them |
+| `GET /api/coverage` | | GeoJSON Feature: the countries with data merged into one MultiPolygon (`unary_union` of the `meta.json` borders, so no inner borders; holes are uncovered enclaves); the client dims everything outside it |
 | `GET /api/tiles/{layer}/{z}/{x}/{y}` | | 256 px PNG of a grid overlay: `view` from `view.bin` (D100), `town` / `roads` from `town.bin` / `roads.bin` (ADR 0019); 204 without data, 404 for an unknown layer or a missing file |
 | `POST /api/travel` | `{origins: [{lat, lon, minutes}]}` (1–8 origins, 10–240 min) | `{origins: [[[lon, lat, secs], …], …]}`: per origin, itself (0 s) and each station it reaches within its budget (ADR 0002, 0005); gzipped; 503 without `transit.bin` |
 | `GET /api/webcams` | `?bbox=north,east,south,west` (sides ≤ 3°) | GeoJSON webcams from Windy, cached 5 min (D102); 503 without `WINDY_API_KEY` |

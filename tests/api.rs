@@ -1022,17 +1022,21 @@ async fn dropped_generate_and_route_requests_unwind_and_allow_next_request() {
 }
 
 #[tokio::test]
-async fn coverage_lists_each_country_border_as_geojson() {
+async fn coverage_merges_the_countries_into_one_shape_without_inner_borders() {
     use geo::{polygon, MultiPolygon};
-    let square =
-        polygon![(x: 7.0, y: 46.0), (x: 8.0, y: 46.0), (x: 8.0, y: 47.0), (x: 7.0, y: 47.0)];
+    // Two squares sharing the edge lon 8; the first has a hole (an uncovered enclave).
+    let west = polygon!(
+        exterior: [(x: 7.0, y: 46.0), (x: 8.0, y: 46.0), (x: 8.0, y: 47.0), (x: 7.0, y: 47.0)],
+        interiors: [[(x: 7.4, y: 46.4), (x: 7.6, y: 46.4), (x: 7.6, y: 46.6), (x: 7.4, y: 46.6)]],
+    );
+    let east = polygon![(x: 8.0, y: 46.0), (x: 9.0, y: 46.0), (x: 9.0, y: 47.0), (x: 8.0, y: 47.0)];
     let country = |code: &str, polygons| Country {
         code: code.into(),
         bbox: Bbox {
             min_lat: 46.0,
             min_lon: 7.0,
             max_lat: 47.0,
-            max_lon: 8.0,
+            max_lon: 9.0,
         },
         osm_date: 0,
         polygons,
@@ -1046,8 +1050,9 @@ async fn coverage_lists_each_country_border_as_geojson() {
         world: Arc::new(World {
             cells: std::env::temp_dir().join("cells"),
             countries: vec![
-                country("aa", MultiPolygon(vec![square])),
-                country("bb", MultiPolygon(vec![])),
+                country("aa", MultiPolygon(vec![west])),
+                country("bb", MultiPolygon(vec![east])),
+                country("cc", MultiPolygon(vec![])),
             ],
         }),
         windy_key: None,
@@ -1058,12 +1063,26 @@ async fn coverage_lists_each_country_border_as_geojson() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(v["type"], "FeatureCollection");
-    let f = &v["features"][0];
-    assert_eq!(f["properties"]["code"], "aa");
-    assert_eq!(f["geometry"]["type"], "MultiPolygon");
-    let ring = &f["geometry"]["coordinates"][0][0];
-    assert_eq!(ring[0], json!([7.0, 46.0]));
-    assert_eq!(ring.as_array().unwrap().len(), 5, "closed ring");
-    assert_eq!(v["features"][1]["geometry"]["coordinates"], json!([]));
+    assert_eq!(v["type"], "Feature");
+    assert_eq!(v["geometry"]["type"], "MultiPolygon");
+    let polys = v["geometry"]["coordinates"].as_array().unwrap();
+    assert_eq!(polys.len(), 1, "adjacent countries merge into one polygon");
+    let rings = polys[0].as_array().unwrap();
+    assert_eq!(rings.len(), 2, "outer ring plus the enclave");
+    let xs: Vec<f64> = rings[0]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c[0].as_f64().unwrap())
+        .collect();
+    let (lo, hi) = xs
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(a, b), &x| (a.min(x), b.max(x)));
+    assert_eq!((lo, hi), (7.0, 9.0));
+    // The shared edge is gone: no outer-ring vertex lies on lon 8 strictly inside the square.
+    let inner = rings[0].as_array().unwrap().iter().any(|c| {
+        let (x, y) = (c[0].as_f64().unwrap(), c[1].as_f64().unwrap());
+        (x - 8.0).abs() < 1e-9 && y > 46.0 && y < 47.0
+    });
+    assert!(!inner);
 }

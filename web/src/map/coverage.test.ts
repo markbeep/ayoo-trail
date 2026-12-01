@@ -3,23 +3,23 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { maskOf } from "./coverage.ts";
 
-const square = (x: number, y: number) => [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1], [x, y]];
+const square = (x: number, y: number, d = 1) => [[x, y], [x + d, y], [x + d, y + d], [x, y + d], [x, y]];
+const WORLD = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
 
-test("the mask is the world with each covered country's outer ring cut out", () => {
+test("the mask is the world minus the covered area, plus the area's own holes", () => {
   const mask = maskOf({
-    type: "FeatureCollection",
-    features: [
-      { type: "Feature", properties: { code: "aa" }, geometry: { type: "MultiPolygon", coordinates: [[square(7, 46), square(7.2, 46.2)], [square(9, 46)]] } },
-      { type: "Feature", properties: { code: "bb" }, geometry: { type: "MultiPolygon", coordinates: [] } },
-    ],
+    type: "Feature",
+    properties: {},
+    geometry: { type: "MultiPolygon", coordinates: [[square(7, 46), square(7.4, 46.4, 0.2)], [square(9, 46)]] },
   });
-  assert.equal(mask.geometry.type, "Polygon");
-  const [world, ...holes] = mask.geometry.coordinates;
-  assert.deepEqual(world, [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]]);
-  // Only outer rings: an enclave inside a covered country is not dimmed (shortcut in maskOf).
-  assert.deepEqual(holes, [square(7, 46), square(9, 46)]);
+  assert.equal(mask.geometry.type, "MultiPolygon");
+  const [world, ...enclaves] = mask.geometry.coordinates;
+  assert.deepEqual(world, [WORLD, square(7, 46), square(9, 46)]);
+  // An uncovered enclave inside the covered area is dimmed too.
+  assert.deepEqual(enclaves, [[square(7.4, 46.4, 0.2)]]);
 });
 
-test("no countries masks everything", () => {
-  assert.equal(maskOf({ type: "FeatureCollection", features: [] }).geometry.coordinates.length, 1);
+test("no coverage masks everything", () => {
+  const mask = maskOf({ type: "Feature", properties: {}, geometry: { type: "MultiPolygon", coordinates: [] } });
+  assert.deepEqual(mask.geometry.coordinates, [[WORLD]]);
 });

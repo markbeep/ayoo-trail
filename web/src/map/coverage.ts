@@ -1,21 +1,24 @@
 // Dims the map outside the countries with routing data (`/api/coverage`).
 
 type Ring = number[][];
+/** The covered countries merged into one shape; its holes are uncovered enclaves. */
 export interface Coverage {
-  type: "FeatureCollection";
-  features: { type: "Feature"; properties: { code: string }; geometry: { type: "MultiPolygon"; coordinates: Ring[][] } }[];
+  type: "Feature";
+  properties: Record<string, never>;
+  geometry: { type: "MultiPolygon"; coordinates: Ring[][] };
 }
 
 const WORLD: Ring = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
 
-/** The world with each covered country's outer rings as holes.
- * shortcut: an uncovered enclave inside a covered country (Campione d'Italia in CH) stays undimmed;
- * add the countries' inner rings as extra mask polygons if that matters. */
+/** The world with the covered area's outer rings cut out, plus each uncovered enclave inside it. */
 export function maskOf(c: Coverage) {
-  const holes = c.features.flatMap((f) => f.geometry.coordinates.map((poly) => poly[0]!));
+  const polys = c.geometry.coordinates;
   return {
     type: "Feature" as const,
     properties: {},
-    geometry: { type: "Polygon" as const, coordinates: [WORLD, ...holes] },
+    geometry: {
+      type: "MultiPolygon" as const,
+      coordinates: [[WORLD, ...polys.map((p) => p[0]!)], ...polys.flatMap((p) => p.slice(1).map((r) => [r]))],
+    },
   };
 }
