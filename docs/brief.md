@@ -153,4 +153,5 @@ Answered questions are recorded as ADRs in `docs/adr/` (D1–D116 in `docs/decis
 | Q27 | Hikr.org reports on the map. No public API, so it means scraping (points or tracks) after checking hikr's terms and robots.txt | open — deferred by the owner, 2026-11-22 |
 | Q30 | Should edit mode end when another loop is selected or new loops are found? Today it stays on (ADR 0011) | open |
 | Q31 | On phones, should "Done" put the sheet back where it was before editing? Today it stays at peek (ADR 0011) | open |
+| Q32 | Which GTFS feed(s) for Hungary's Travel time layer (MÁV-Volán national, BKK Budapest, or none)? ADR 0025 ships `hu` without `transit.bin` | open |
 | Q25 | Generation speed target: low ms for ~20 km on 1–2 vCPU / ≤2 GB, cities too; 50–100 km may be slower. After D94, one thread, 15 km: Wattwil ~40 ms, Bichelsee ~30 ms, Geneva ~130 ms, Zürich HB ~190 ms (2–4× that with a climb target). Remaining idea: (4) bidirectional A* for the via-to-via legs. Hierarchies (CH/CCH) don't fit per-request weights and the 2 GB box | in progress — steps 1–3 done (D70, D94); 4 open; 5 dropped |

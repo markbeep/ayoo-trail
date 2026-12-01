@@ -61,7 +61,7 @@ pub struct Region {
     pub osm: &'static str,
 }
 
-/// "demo" → Wattwil–Ziegelbrücke (D34); "ch" → all of Switzerland; "de" → Germany.
+/// "demo" → Wattwil–Ziegelbrücke (D34); "ch" → all of Switzerland; "de" → Germany; "hu" → Hungary.
 pub fn region(name: &str) -> Option<Region> {
     let (name, min_lat, max_lat, min_lon, max_lon, crs, swiss, labels, osm) = match name {
         "demo" => (
@@ -96,6 +96,17 @@ pub fn region(name: &str) -> Option<Region> {
             false,
             &["DE"][..],
             "germany-latest.osm.pbf",
+        ),
+        "hu" => (
+            "hu",
+            45.6,
+            48.7,
+            16.0,
+            23.0,
+            Crs::Utm34,
+            false,
+            &["HU"][..],
+            "hungary-latest.osm.pbf",
         ),
         _ => return None,
     };
@@ -781,6 +792,26 @@ mod tests {
         assert_eq!(r.crs, Crs::Utm32);
         assert!(!r.swiss);
         for (lat, lon) in [(52.52, 13.405), (47.874, 8.004)] {
+            let b = r.bbox;
+            assert!(
+                (b.min_lat..=b.max_lat).contains(&lat) && (b.min_lon..=b.max_lon).contains(&lon)
+            );
+        }
+    }
+
+    #[test]
+    fn hu_region_is_utm34_and_not_swiss() {
+        let r = region("hu").unwrap();
+        assert_eq!((r.crs, r.swiss, r.labels), (Crs::Utm34, false, &["HU"][..]));
+        assert_eq!(r.osm, "hungary-latest.osm.pbf");
+        // Budapest, Sopron (west), Záhony (east), Szeged (south), Hollóháza (north).
+        for (lat, lon) in [
+            (47.4979, 19.04),
+            (47.685, 16.59),
+            (48.41, 22.17),
+            (46.253, 20.141),
+            (48.54, 21.41),
+        ] {
             let b = r.bbox;
             assert!(
                 (b.min_lat..=b.max_lat).contains(&lat) && (b.min_lon..=b.max_lon).contains(&lon)

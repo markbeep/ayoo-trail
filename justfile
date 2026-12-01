@@ -67,8 +67,8 @@ transit REGION="ch" *ARGS:
     fi
     cargo run --release --bin trail-calc-transit -- --region {{ REGION }} {{ ARGS }}
 
-# Fetch inputs into data/raw (`just data REGION=demo|ch|de`): OSM, swissALTI3D 2 m tiles and
-# Wanderwege for demo|ch; OSM, Copernicus GLO-30 tiles and DELFI GTFS (gtfs.de) for de.
+# Fetch inputs into data/raw (`just data REGION=demo|ch|de|hu`): OSM, swissALTI3D 2 m tiles and
+# Wanderwege for demo|ch; OSM and Copernicus GLO-30 tiles for de|hu, plus DELFI GTFS (gtfs.de) for de.
 data REGION="demo":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -76,21 +76,23 @@ data REGION="demo":
     case "$region" in
       demo) bbox=8.95,47.10,9.22,47.34 ;;
       ch) bbox=5.9,45.8,10.6,47.9 ;;
-      de) ;;
-      *) echo "unknown region '$region' (demo|ch|de)" >&2; exit 1 ;;
+      # GLO-30 1° tiles covering the region bbox (ADR 0022).
+      de) osm=germany-latest.osm.pbf; lats="47 55"; lons="5 15" ;;
+      hu) osm=hungary-latest.osm.pbf; lats="45 48"; lons="16 22" ;;
+      *) echo "unknown region '$region' (demo|ch|de|hu)" >&2; exit 1 ;;
     esac
     raw=data/raw
     mkdir -p "$raw"
     # Download to .part first so an interrupted fetch is not mistaken for a finished one.
     fetch() { [ -f "$2" ] || { curl -fL --retry 3 -o "$2.part" "$1" && mv "$2.part" "$2"; }; }
     fetch https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_0_countries.geojson "$raw/ne_10m_admin_0_countries.geojson"
-    if [ "$region" = de ]; then
-      fetch https://download.geofabrik.de/europe/germany-latest.osm.pbf "$raw/germany-latest.osm.pbf"
-      # GLO-30 1° tiles N47–N55 × E005–E015 (ADR 0022). Sea-only tiles do not exist (S3 answers
-      # 403/404); skip those, abort on any other status or curl error.
+    if [ -n "${osm:-}" ]; then
+      fetch "https://download.geofabrik.de/europe/$osm" "$raw/$osm"
+      # Sea-only GLO-30 tiles do not exist (S3 answers 403/404); skip those, abort on any other
+      # status or curl error.
       mkdir -p "$raw/glo30"
-      for lat in $(seq 47 55); do
-        for lon in $(seq 5 15); do
+      for lat in $(seq $lats); do
+        for lon in $(seq $lons); do
           n=$(printf 'Copernicus_DSM_COG_10_N%02d_00_E%03d_00_DEM' "$lat" "$lon")
           f="$raw/glo30/$n.tif"
           [ -f "$f" ] && continue
@@ -103,7 +105,7 @@ data REGION="demo":
           esac
         done
       done
-      if [ ! -f "$raw/gtfs-de/stop_times.txt" ]; then
+      if [ "$region" = de ] && [ ! -f "$raw/gtfs-de/stop_times.txt" ]; then
         mkdir -p "$raw/gtfs-de"
         fetch https://download.gtfs.de/germany/free/latest.zip "$raw/gtfs-de.zip"
         unzip -o -q -d "$raw/gtfs-de" "$raw/gtfs-de.zip"

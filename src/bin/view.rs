@@ -16,7 +16,7 @@ use trail_calc::view::{sample_dem, view_scores, GridBytes, ViewGrid, CELL_M};
 /// Paths default to `$DATA_DIR` (default `./data`).
 #[derive(Parser)]
 struct Args {
-    #[arg(long, env = "REGION", default_value = "demo", value_parser = ["demo", "ch", "de"])]
+    #[arg(long, env = "REGION", default_value = "demo", value_parser = ["demo", "ch", "de", "hu"])]
     region: String,
     /// Default `$DATA_DIR/raw/alti3d`, or `raw/glo30` outside Switzerland.
     #[arg(long)]

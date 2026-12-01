@@ -18,7 +18,7 @@ enum DemSource {
 /// Paths default to `$DATA_DIR` (default `./data`).
 #[derive(Parser)]
 struct Args {
-    #[arg(long, env = "REGION", default_value = "demo", value_parser = ["demo", "ch", "de"])]
+    #[arg(long, env = "REGION", default_value = "demo", value_parser = ["demo", "ch", "de", "hu"])]
     region: String,
     /// Default `$DATA_DIR/raw/<region.osm>`.
     #[arg(long)]
@@ -124,7 +124,7 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
         .unwrap_or_else(|| data.join("raw/ne_10m_admin_0_countries.geojson"));
 
     let spec = spec_for(r, &data, args.osm);
-    let regions = ["ch", "de"]
+    let regions = ["ch", "de", "hu"]
         .into_iter()
         .filter_map(region)
         .map(|reg| spec_for(reg, &data, None))

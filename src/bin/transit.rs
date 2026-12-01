@@ -13,7 +13,7 @@ use trail_calc::transit::Transit;
 #[derive(Parser)]
 struct Args {
     /// Shard the output belongs to; only picks the defaults below.
-    #[arg(long, env = "REGION", default_value = "ch", value_parser = ["demo", "ch", "de"])]
+    #[arg(long, env = "REGION", default_value = "ch", value_parser = ["demo", "ch", "de", "hu"])]
     region: String,
     /// Unzipped GTFS feed. Default `$DATA_DIR/raw/gtfs` for Swiss regions, `raw/gtfs-<region>` otherwise.
     #[arg(long)]

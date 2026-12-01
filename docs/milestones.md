@@ -36,6 +36,7 @@ Built on the same 24-core, 61 GB machine (peak RSS from Python `resource.getrusa
 |------|----------|----------|--------|
 | `trail-calc-import --region ch --force` | 197.0 s | 5.46 GiB | 214 cells, 2.78 M nodes, 3.48 M edges (273,013 km), 13,119 anchors; `town.bin` / `roads.bin` 7.4 MiB each |
 | `trail-calc-import --region de --force` | 894.8 s | 18.13 GiB | 1,729 cells (2 inputs incl. CH border), 21.75 M nodes, 27.84 M edges (2,500,471 km), 72,291 anchors; `town.bin` / `roads.bin` 53.1 MiB each |
+| `just import hu` (ADR 0025, 2026-12-01) | 70.2 s | not measured | 418 cells, 1.51 M nodes, 1.97 M edges (314,736 km), 7,461 anchors, DEM missing 0.00 %; `town.bin` / `roads.bin` 15.4 MiB each; `just view hu` 56.7 s; `just data hu` 8.5 min (316 MB PBF, 28 GLO-30 tiles) |
 
 - `data/cells/`: 1,929 cell files, 3,713,670,832 bytes total (3.46 GiB; avg 1,880.1 KiB, max 23.44 MiB).
 - Server (`DATA_DIR=data`, `RAYON_NUM_THREADS=2`, `/proc/<pid>/status`):

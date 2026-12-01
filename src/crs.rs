@@ -1,4 +1,5 @@
-//! Grid coordinate systems: LV95 (CH) and ETRS89 / UTM 32N, EPSG:25832 (DE).
+//! Grid coordinate systems: LV95 (CH), ETRS89 / UTM 32N, EPSG:25832 (DE) and
+//! ETRS89 / UTM 34N, EPSG:25834 (HU).
 
 use crate::import::ch1903::{lv95_to_wgs84, wgs84_to_lv95};
 
@@ -7,6 +8,7 @@ use crate::import::ch1903::{lv95_to_wgs84, wgs84_to_lv95};
 pub enum Crs {
     Lv95 = 0,
     Utm32 = 1,
+    Utm34 = 2,
 }
 
 impl Crs {
@@ -14,6 +16,7 @@ impl Crs {
         match v {
             0 => Some(Crs::Lv95),
             1 => Some(Crs::Utm32),
+            2 => Some(Crs::Utm34),
             _ => None,
         }
     }
@@ -22,7 +25,8 @@ impl Crs {
     pub fn fwd(self, lat: f64, lon: f64) -> (f64, f64) {
         match self {
             Crs::Lv95 => wgs84_to_lv95(lat, lon),
-            Crs::Utm32 => utm_fwd(lat, lon),
+            Crs::Utm32 => utm_fwd(lat, lon, 9.0),
+            Crs::Utm34 => utm_fwd(lat, lon, 21.0),
         }
     }
 
@@ -30,7 +34,8 @@ impl Crs {
     pub fn inv(self, e: f64, n: f64) -> (f64, f64) {
         match self {
             Crs::Lv95 => lv95_to_wgs84(e, n),
-            Crs::Utm32 => utm_inv(e, n),
+            Crs::Utm32 => utm_inv(e, n, 9.0),
+            Crs::Utm34 => utm_inv(e, n, 21.0),
         }
     }
 }
@@ -38,9 +43,8 @@ impl Crs {
 const F: f64 = 1.0 / 298.257222101; // GRS80
 const K0: f64 = 0.9996;
 const E0: f64 = 500_000.0;
-const LON0: f64 = 9.0;
 
-/// Krüger series: 3 trig terms, coefficients to n^4 (meets 1 cm / 1e-8 deg across 5-16E).
+/// Krüger series: 3 trig terms, coefficients to n^4 (meets 1 cm / 1e-8 deg within 7 deg of `lon0`).
 struct K {
     a: f64,
     n: f64,
@@ -73,9 +77,9 @@ fn k() -> K {
     }
 }
 
-fn utm_fwd(lat: f64, lon: f64) -> (f64, f64) {
+fn utm_fwd(lat: f64, lon: f64, lon0: f64) -> (f64, f64) {
     let k = k();
-    let (phi, lam) = (lat.to_radians(), (lon - LON0).to_radians());
+    let (phi, lam) = (lat.to_radians(), (lon - lon0).to_radians());
     let c = 2.0 * k.n.sqrt() / (1.0 + k.n);
     let s = phi.sin();
     let t = (s.atanh() - c * (c * s).atanh()).sinh();
@@ -90,7 +94,7 @@ fn utm_fwd(lat: f64, lon: f64) -> (f64, f64) {
     (E0 + K0 * k.a * eta, K0 * k.a * xi)
 }
 
-fn utm_inv(e: f64, n: f64) -> (f64, f64) {
+fn utm_inv(e: f64, n: f64, lon0: f64) -> (f64, f64) {
     let k = k();
     let (xi, eta) = (n / (K0 * k.a), (e - E0) / (K0 * k.a));
     let (mut xi0, mut eta0) = (xi, eta);
@@ -106,7 +110,7 @@ fn utm_inv(e: f64, n: f64) -> (f64, f64) {
     }
     (
         phi.to_degrees(),
-        LON0 + eta0.sinh().atan2(xi0.cos()).to_degrees(),
+        lon0 + eta0.sinh().atan2(xi0.cos()).to_degrees(),
     )
 }
 
@@ -130,6 +134,25 @@ mod tests {
             let (la, lo) = Crs::Utm32.inv(e, n);
             assert!((la - lat).abs() < 1e-8 && (lo - lon).abs() < 1e-8);
         }
+    }
+
+    #[test]
+    fn utm34_matches_pyproj() {
+        for (lon, lat, e, n) in [
+            (21.0, 47.0, 500000.000, 5205164.110),
+            (19.04, 47.4979, 352382.263, 5262358.176),
+            (16.11, 46.86, 127294.175, 5201225.670),
+            (22.9, 48.4, 640629.347, 5362504.078),
+        ] {
+            let (ge, gn) = Crs::Utm34.fwd(lat, lon);
+            assert!(
+                (ge - e).abs() < 0.01 && (gn - n).abs() < 0.01,
+                "{lat},{lon}: {ge},{gn}"
+            );
+            let (la, lo) = Crs::Utm34.inv(e, n);
+            assert!((la - lat).abs() < 1e-8 && (lo - lon).abs() < 1e-8);
+        }
+        assert_eq!(Crs::from_u8(2), Some(Crs::Utm34));
     }
 
     #[test]
