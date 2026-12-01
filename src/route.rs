@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
@@ -118,6 +118,67 @@ pub fn route_cancellable(
     start: Snap,
     end: Snap,
     visited: &Visited,
+    cancel: &AtomicBool,
+) -> Result<Option<Route>, Cancelled> {
+    astar(g, p, start, end, visited, None, cancel)
+}
+
+/// [`route_cancellable`] with no repeat penalty that only uses edges in `allowed` (plus the
+/// start and end snap edges): reproduces a kept leg (ADR 0030).
+pub fn route_within_cancellable(
+    g: &Graph,
+    p: &Profile,
+    start: Snap,
+    end: Snap,
+    allowed: &Visited,
+    cancel: &AtomicBool,
+) -> Result<Option<Route>, Cancelled> {
+    let none = Visited::new(0);
+    astar(g, p, start, end, &none, Some(allowed), cancel)
+}
+
+/// Per leg, the edges whose every vertex is on that leg's [lon, lat] polyline, compared at the
+/// 1e-6 rounding `route_json` emits. One pass over all edges.
+pub fn leg_corridors(g: &Graph, legs: &[Option<&[[f64; 2]]>]) -> Vec<Option<Visited>> {
+    let k = |lon: f64, lat: f64| ((lon * 1e6).round() as i64, (lat * 1e6).round() as i64);
+    // Vertex key -> bitmask of the legs through it.
+    let mut on: HashMap<(i64, i64), u128> = HashMap::new();
+    for (i, line) in legs.iter().enumerate() {
+        assert!(i < 128, "at most 128 legs");
+        for &[lon, lat] in line.iter().flat_map(|l| l.iter()) {
+            *on.entry(k(lon, lat)).or_default() |= 1 << i;
+        }
+    }
+    let mut out: Vec<Option<Visited>> = legs
+        .iter()
+        .map(|l| l.map(|_| Visited::new(g.edge_count())))
+        .collect();
+    for e in 0..g.edge_count() as u32 {
+        let mut mask = u128::MAX;
+        for (lat, lon, _) in g.edge_geometry(e) {
+            mask &= on.get(&k(lon, lat)).copied().unwrap_or(0);
+            if mask == 0 {
+                break;
+            }
+        }
+        while mask != 0 {
+            let i = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            if let Some(Some(v)) = out.get_mut(i) {
+                v.insert(e);
+            }
+        }
+    }
+    out
+}
+
+fn astar(
+    g: &Graph,
+    p: &Profile,
+    start: Snap,
+    end: Snap,
+    visited: &Visited,
+    allowed: Option<&Visited>,
     cancel: &AtomicBool,
 ) -> Result<Option<Route>, Cancelled> {
     if cancel.load(Ordering::Relaxed) {
@@ -242,6 +303,9 @@ pub fn route_cancellable(
                 }
             }
             for (e, dir) in g.neighbors(u) {
+                if allowed.is_some_and(|a| !a.contains(e) && e != start.edge && e != end.edge) {
+                    continue;
+                }
                 let Some(c) = full(e, dir) else { continue };
                 let a = g.hot_edge(e);
                 let (v, st) = match dir {
@@ -771,5 +835,127 @@ mod tests {
             route_via_cancellable(&g, &Profile::default(), &[sa, sb], &cancel),
             Err(Cancelled)
         );
+    }
+
+    /// Ring A–P–X (long) and A–Q–X (short); returns the graph, snaps at A on A–P and at X on
+    /// P–X, and edges [ap, px, aq, qx].
+    fn ring() -> (Graph, Snap, Snap, [u32; 4]) {
+        let mut w = GraphWriter::new(0);
+        let pts = [
+            (46.9, 7.4),
+            (46.9, 7.402),
+            (46.902, 7.401),
+            (46.8995, 7.401),
+        ];
+        let n: Vec<u32> = pts
+            .iter()
+            .map(|&(lat, lon)| w.add_node(LatLon { lat, lon }, 500.0))
+            .collect();
+        let mut edge = |a: usize, b: usize| {
+            let (pa, pb) = (pts[a], pts[b]);
+            let len = haversine_m(
+                LatLon {
+                    lat: pa.0,
+                    lon: pa.1,
+                },
+                LatLon {
+                    lat: pb.0,
+                    lon: pb.1,
+                },
+            );
+            w.add_edge(
+                n[a],
+                n[b],
+                EdgeAttrs {
+                    length_m: len as f32,
+                    surface: Surface::Gravel,
+                    sac: 1,
+                    ..Default::default()
+                },
+                &[(pa.0, pa.1, 500.0), (pb.0, pb.1, 500.0)],
+            )
+        };
+        let es = [edge(0, 2), edge(2, 1), edge(0, 3), edge(3, 1)];
+        let g = Graph::from_bytes(w.finish()).unwrap();
+        let snap = |edge, t, (lat, lon): (f64, f64)| Snap {
+            edge,
+            t,
+            pos: LatLon { lat, lon },
+            dist_m: 0.0,
+        };
+        let (a, x) = (snap(es[0], 0.0, pts[0]), snap(es[1], 1.0, pts[1]));
+        (g, a, x, es)
+    }
+
+    fn edges(r: &Route) -> Vec<u32> {
+        r.steps.iter().map(|s| s.edge).collect()
+    }
+
+    /// `route_geometry` as the client sends it back: [lon, lat] rounded to 1e-6.
+    fn polyline(g: &Graph, r: &Route) -> Vec<[f64; 2]> {
+        let r6 = |x: f64| (x * 1e6).round() / 1e6;
+        route_geometry(g, r)
+            .into_iter()
+            .map(|(la, lo, _)| [r6(lo), r6(la)])
+            .collect()
+    }
+
+    #[test]
+    fn route_within_follows_corridor() {
+        let (g, a, x, [ap, px, aq, qx]) = ring();
+        let p = Profile::default();
+        let none = Visited::new(g.edge_count());
+        let plain = route(&g, &p, a, x, &none).unwrap();
+        assert_eq!(edges(&plain), [aq, qx], "the short side is cheapest");
+        let mut allowed = Visited::new(g.edge_count());
+        allowed.insert(ap);
+        allowed.insert(px);
+        let r = route_within_cancellable(&g, &p, a, x, &allowed, &AtomicBool::new(false))
+            .unwrap()
+            .unwrap();
+        assert_eq!(edges(&r), [ap, px]);
+    }
+
+    #[test]
+    fn kept_leg_ignores_other_legs_edges() {
+        let (g, a, x, [ap, px, aq, qx]) = ring();
+        let p = Profile::default();
+        let none = Visited::new(g.edge_count());
+        // A loop A→X over P, back X→A over Q: the legs share A and X.
+        let mut over_p = Visited::new(g.edge_count());
+        over_p.insert(ap);
+        let there = route_within_cancellable(&g, &p, a, x, &over_p, &AtomicBool::new(false))
+            .unwrap()
+            .unwrap();
+        let back = route(&g, &p, x, a, &none).unwrap();
+        let (l0, l1) = (polyline(&g, &there), polyline(&g, &back));
+        assert_eq!(edges(&back), [qx, aq]);
+        let c = leg_corridors(&g, &[Some(&l0), Some(&l1)]);
+        let r = route_within_cancellable(
+            &g,
+            &p,
+            a,
+            x,
+            c[0].as_ref().unwrap(),
+            &AtomicBool::new(false),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(edges(&r), [ap, px]);
+    }
+
+    #[test]
+    fn leg_corridors_matches_route_geometry() {
+        let (g, a, x, [_, _, aq, qx]) = ring();
+        let r = route(&g, &Profile::default(), a, x, &Visited::new(g.edge_count())).unwrap();
+        assert_eq!(edges(&r), [aq, qx]);
+        let line = polyline(&g, &r);
+        let c = leg_corridors(&g, &[None, Some(&line)]);
+        assert!(c[0].is_none());
+        let c1 = c[1].as_ref().unwrap();
+        let got: Vec<u32> = (0..g.edge_count() as u32)
+            .filter(|&e| c1.contains(e))
+            .collect();
+        assert_eq!(got, [aq, qx]);
     }
 }

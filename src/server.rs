@@ -11,6 +11,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,8 +24,9 @@ use crate::cost::{climb_match, traversable, ExclusionMode, Profile, ProfileError
 use crate::generate::{generate_cancellable, ClimbGoal, GenerateError, GenerateRequest, MAX_STOPS};
 use crate::graph::{Bbox, Graph, LatLon};
 use crate::route::{
-    route_cost_per_m, route_geometry, route_in_tlm, route_stats, route_surface, route_term_steps,
-    route_via_cancellable, term_values, Route, RouteStats,
+    leg_corridors, route_cancellable, route_cost_per_m, route_geometry, route_in_tlm,
+    route_legs_with_cancellable, route_stats, route_surface, route_term_steps,
+    route_within_cancellable, term_values, Route, RouteStats, Visited,
 };
 use crate::snap::{Snap, SNAP_LIMIT_M};
 use crate::transit::{MAX_BUDGET_MIN, MAX_ORIGINS, MIN_BUDGET_MIN};
@@ -135,6 +137,10 @@ struct RouteRequest {
     profile: Profile,
     /// The climb the user asked for; adds the Elevation bar and counts in the score (D63).
     climb_target_m: Option<f64>,
+    /// Per leg, the [lon, lat] polyline to keep, or null to route it; empty routes every leg
+    /// (ADR 0030).
+    #[serde(default)]
+    keep: Vec<Option<Vec<[f64; 2]>>>,
 }
 
 struct CancelGuard(Arc<AtomicBool>);
@@ -222,6 +228,7 @@ fn compute_route_cancellable(
         waypoints,
         profile,
         climb_target_m,
+        keep,
     } = req;
     if climb_target_m.is_some_and(|m| !(1.0..=20_000.0).contains(&m)) {
         return Err(unprocessable("climb_target_m out of range"));
@@ -231,6 +238,12 @@ fn compute_route_cancellable(
     }
     if !waypoints.iter().all(valid_point) {
         return Err(unprocessable("invalid coordinates"));
+    }
+    if !keep.is_empty() && keep.len() != waypoints.len() - 1 {
+        return Err(unprocessable("keep must have one entry per leg"));
+    }
+    if keep.iter().flatten().map(Vec::len).sum::<usize>() > 50_000 {
+        return Err(unprocessable("keep too large"));
     }
     check_profile(&profile)?;
     let g = &world
@@ -273,9 +286,28 @@ fn compute_route_cancellable(
     }) {
         return Err(no_path());
     }
-    let r = route_via_cancellable(g, &profile, &snaps, cancel)
-        .map_err(|_| cancelled_err())?
-        .ok_or_else(no_path)?;
+    let lines: Vec<_> = keep.iter().map(|l| l.as_deref()).collect();
+    let corridors = leg_corridors(g, &lines);
+    let i = Cell::new(0);
+    let r = route_legs_with_cancellable(
+        g,
+        &snaps,
+        &mut Visited::new(g.edge_count()),
+        |_| false,
+        |a, b, v| {
+            let leg = i.replace(i.get() + 1);
+            if let Some(Some(c)) = corridors.get(leg) {
+                if let Some(r) = route_within_cancellable(g, &profile, a, b, c, cancel)? {
+                    return Ok(Some(r));
+                }
+            }
+            route_cancellable(g, &profile, a, b, v, cancel)
+        },
+        |_| false,
+        cancel,
+    )
+    .map_err(|_| cancelled_err())?
+    .ok_or_else(no_path)?;
     if cancel.load(Ordering::Relaxed) {
         return Err(cancelled_err());
     }
@@ -1016,6 +1048,7 @@ mod tests {
             ],
             profile: Profile::default(),
             climb_target_m: None,
+            keep: vec![],
         };
         let err = compute_route_cancellable(&world, route_req, &cancel).unwrap_err();
         assert_eq!(err.0, StatusCode::SERVICE_UNAVAILABLE);

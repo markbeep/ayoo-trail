@@ -296,7 +296,7 @@ validated to `0..=4`; anything outside is a `422`.
 | Endpoint | Body / query | Returns |
 |---|---|---|
 | `POST /api/generate` | `{start, stops?: [{lat, lon}], distance_m, climb?: {target_m: number \| null, strictness: 0–1}, profile, count}` | `{routes: [...]}` |
-| `POST /api/route` | `{waypoints, profile}` | `{route}` |
+| `POST /api/route` | `{waypoints, profile, keep?}` | `{route}` |
 | `GET /api/health` | | `{status, graph_date}` |
 | `GET /api/coverage` | | GeoJSON FeatureCollection of two merged areas (`unary_union` of the `meta.json` borders, so no inner borders; holes are uncovered enclaves): `kind: routing` (every country with data; the client dims everything outside it) and `kind: transit` (countries with `transit.bin`; outside it the map menu greys out "Travel time from here") |
 | `GET /api/tiles/{layer}/{z}/{x}/{y}` | | 256 px PNG of a grid overlay: `view` from `view.bin` (D100), `town` / `roads` from `town.bin` / `roads.bin` (ADR 0019); 204 without data, 404 for an unknown layer or a missing file |
@@ -346,7 +346,10 @@ opens in A→B mode.
 
 `POST /api/route` never applies the repetition penalty: a manual drag may
 legitimately produce an out-and-back. It requires 2–20 waypoints and snaps
-within 150 m, else `422`.
+within 150 m, else `422`. `keep` (ADR 0030) holds one entry per leg, the leg's
+`[lon, lat]` polyline to reproduce or `null` to route it (else `422` "keep must have one
+entry per leg"; over 50 000 points `422` "keep too large"). A kept leg is routed only over
+edges whose every vertex is on its polyline, and normally when those don't connect it.
 
 No response cache (D39). Generation is deterministic for one graph, so a share
 link (D91) reproduces the loop until the graph is rebuilt.

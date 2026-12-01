@@ -274,6 +274,119 @@ async fn route_without_graph_is_503() {
     assert_eq!(err(&v), "no graph loaded");
 }
 
+/// A–B–(bent shortcut | detour over D)–C–E along `LAT`: the shortcut is cheaper.
+fn detour_graph() -> GraphWriter {
+    let mut w = GraphWriter::new(1_700_000_000);
+    let pts = [
+        (LAT, 7.4),
+        (LAT, 7.401),
+        (46.901, 7.4015),
+        (LAT, 7.402),
+        (LAT, 7.403),
+    ];
+    let n: Vec<u32> = pts
+        .iter()
+        .map(|&(la, lo)| w.add_node(ll(la, lo), 500.0))
+        .collect();
+    let mut edge = |a: usize, b: usize, via: &[(f64, f64)], len: f32| {
+        let line: Vec<_> = std::iter::once(pts[a])
+            .chain(via.iter().copied())
+            .chain([pts[b]])
+            .map(|(la, lo)| (la, lo, 500.0))
+            .collect();
+        w.add_edge(n[a], n[b], attrs(len, 1), &line);
+    };
+    edge(0, 1, &[], 76.0);
+    edge(1, 3, &[(46.8999, 7.4015)], 78.0);
+    edge(1, 2, &[], 117.0);
+    edge(2, 3, &[], 117.0);
+    edge(3, 4, &[], 76.0);
+    w
+}
+
+fn pts(ps: &[(f64, f64)]) -> Value {
+    json!(ps
+        .iter()
+        .map(|&(lat, lon)| json!({"lat": lat, "lon": lon}))
+        .collect::<Vec<_>>())
+}
+
+fn coords(v: &Value) -> Vec<Value> {
+    v["geometry"]["coordinates"].as_array().unwrap().clone()
+}
+
+#[tokio::test]
+async fn keep_reuses_given_leg() {
+    let (w1, d, w2) = ((LAT, 7.4008), (46.901, 7.4015), (LAT, 7.4025));
+    let (s, old) = post(
+        Some(detour_graph()),
+        json!({"waypoints": pts(&[w1, d, w2])}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{old}");
+    let old = coords(&old);
+    let kept: Vec<_> = old.iter().map(|c| json!([c[0], c[1]])).collect();
+    let moved = pts(&[(LAT, 7.4003), w1, w2]);
+    // Past W1: legs 0 and 1 merge on the A–B edge, so W1 itself is not a vertex.
+    let old = old[1..].to_vec();
+    let tail = |v: &Value| coords(v).split_off(coords(v).len() - old.len());
+
+    let (s, plain) = post(
+        Some(detour_graph()),
+        json!({"waypoints": moved, "keep": [null, null]}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{plain}");
+    assert_ne!(tail(&plain), old, "without keep the shortcut wins");
+
+    let (s, v) = post(
+        Some(detour_graph()),
+        json!({"waypoints": moved, "keep": [null, kept]}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(tail(&v), old);
+}
+
+#[tokio::test]
+async fn keep_falls_back_when_polyline_off_graph() {
+    let wps = pts(&[(LAT, 7.4003), (LAT, 7.4008), (LAT, 7.4025)]);
+    let (_, plain) = post(Some(detour_graph()), json!({"waypoints": wps})).await;
+    let far = json!([[7.42, LAT], [7.421, LAT]]);
+    let (s, v) = post(
+        Some(detour_graph()),
+        json!({"waypoints": wps, "keep": [null, far]}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v, plain);
+}
+
+#[tokio::test]
+async fn keep_wrong_length_is_422() {
+    let wps = pts(&[(LAT, 7.4003), (LAT, 7.4008), (LAT, 7.4025)]);
+    let (s, v) = post(
+        Some(detour_graph()),
+        json!({"waypoints": wps, "keep": [null]}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err(&v), "keep must have one entry per leg");
+}
+
+#[tokio::test]
+async fn keep_too_many_points_is_422() {
+    let wps = pts(&[(LAT, 7.4003), (LAT, 7.4008), (LAT, 7.4025)]);
+    let half = json!(vec![[7.4, LAT]; 25_001]);
+    let (s, v) = post(
+        Some(detour_graph()),
+        json!({"waypoints": wps, "keep": [half, half]}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err(&v), "keep too large");
+}
+
 #[tokio::test]
 async fn generate_returns_loops_with_waypoints() {
     let body = json!({"start":{"lat":LAT,"lon":7.4005},"distance_m":500,"profile":{},"count":3,
