@@ -60,6 +60,12 @@ export function RouteCard(props: { route: Route; label: { name: string; star: st
         <button class="icon-btn" aria-label={copied() ? "Link copied" : `Copy a link to ${name()}`} title={copied() ? "Copied" : "Copy link"} onClick={share}>
           <Show when={copied()} fallback={<Link size={18} />}><Check size={18} /></Show>
         </button>
+        <Show when={!DEV_ROUTE}>
+          <button class={["rc-edit", { on: editMode() }]} aria-pressed={`${editMode()}`}
+            onClick={() => { const on = !editMode(); setEditMode(on); if (on && narrow()) setSnap("peek"); }}>
+            <Show when={editMode()} fallback={<><Pencil size={16} />Edit</>}><Check size={16} />Done</Show>
+          </button>
+        </Show>
         <span class="score" title="Score out of 100">{score(r().score)}</span>
       </header>
       <p class="meta">
@@ -69,12 +75,6 @@ export function RouteCard(props: { route: Route; label: { name: string; star: st
 
       <ElevationProfile route={r()} colors={segmentColors(r(), colorBy(), CSS_PALETTE)} label={(i) => segmentLabel(r(), colorBy(), i)} />
 
-      {/* Vias are edited only in map edit mode (ADR 0011); edited copies stay editable. */}
-      <Show when={editMode()} fallback={
-        <Show when={!DEV_ROUTE}><button class="link-btn edit-btn" onClick={() => { setEditMode(true); if (narrow()) setSnap("peek"); }}><Pencil size={14} />Edit route</button></Show>
-      }>
-        <p class="hint edit-hint">{narrow() ? "Tap the line to add a point, drag a point to move it, tap it to remove it." : "Click the line to add a point, drag a point to move it, click it to remove it."}</p>
-      </Show>
       <Show when={r().copyOf}>
         <div class="edited">
           <span>Edited</span>

@@ -372,13 +372,21 @@ input { caret-color: var(--signal); }
 .updating { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; color: var(--ink); }
 
 /* ---------- drag editing and cost view (D54) ---------- */
-.edit-hint { margin-top: 4px; }
-.edit-btn { margin-top: 8px; }
 /* Ends map edit mode (ADR 0011); top centre, clear of the brand, map tools and sheet. */
-.edit-done {
-  position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); top: calc(var(--edge) + env(safe-area-inset-top));
-  min-height: 36px; padding: 0 18px; background: var(--ink); color: var(--paper); font-weight: 800; font-size: 14px;
+.rc-edit {
+  height: 30px; flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px;
+  border: 1px solid var(--line); color: var(--ink); font-weight: 700; font-size: 13px; transition: background-color .12s, border-color .12s;
 }
+.rc-edit:hover { border-color: var(--ink); background: var(--well); }
+.rc-edit.on, .rc-edit.on:hover { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+/* Clear of the map tools column (36px) on the right; under the brand and attribution on phones. */
+.edit-bar {
+  position: absolute; z-index: 1; left: var(--edge); right: calc(var(--edge) + 36px + 8px); top: var(--edge);
+  display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 10px; background: var(--ink); color: var(--paper); font-size: 13px;
+}
+.edit-bar span { flex: 1; }
+.edit-bar button { flex: none; min-height: 30px; padding: 0 14px; background: var(--paper); color: var(--ink); font-weight: 800; font-size: 13px; }
+@media (max-width: 760px) { .edit-bar { top: calc(82px + env(safe-area-inset-top)); } }
 .edited { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 5px 8px; border: 1px solid var(--ink); font-weight: 700; font-size: 13px; }
 .edited span { margin-right: auto; }
 .color-by-title { margin: 8px 0 4px; font-size: 12px; font-weight: 700; color: var(--muted); }

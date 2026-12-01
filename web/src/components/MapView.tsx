@@ -15,6 +15,8 @@ import {
   mode, stops, addStop, moveStop, pickingStop, setPickingStop, stopPickIndex,
 } from "../state";
 import { reachImage, timeTo } from "../routes/travel";
+import { loopLabel } from "../routes/copies";
+import { narrow } from "../layout";
 
 /** Old legs to keep through a via edit, so the far side of a loop stays put (ADR 0030). */
 const keepFor = (r: { geometry: { coordinates: number[][] }; waypoints: LatLon[] }, e: ViaEdit) => keepAfter(legSlices(r.geometry.coordinates, r.waypoints), e);
@@ -186,6 +188,14 @@ export function MapView(props: { padding: () => { left: number; right: number; t
   if (!DEV_ROUTE) createEffect(() => selected()?.waypoints ?? ([] as LatLon[]), (w) => void ctl?.setHandles(w), { defer: true });
   if (!DEV_ROUTE) createEffect(editMode, (on) => void ctl?.setEditMode(on), { defer: true });
   createEffect(selectedId, (id) => { if (id === null) setEditMode(false); }, { defer: true });
+  onSettled(() => {
+    const esc = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.key === "Escape" && editMode() && !menu() && !t?.closest("input, textarea, select")) setEditMode(false);
+    };
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  });
   createEffect(colorBy, (by) => void ctl?.setColoring(by), { defer: true });
   createEffect(slopeMax, (d) => void ctl?.setSlopeMax(d), { defer: true });
   createEffect(picking, (p) => { el.classList.toggle("picking", p); }, { defer: true });
@@ -203,8 +213,17 @@ export function MapView(props: { padding: () => { left: number; right: number; t
       <Show when={!tipLines() && outside()}>
         {(o) => <div class="travel-tip" role="status" style={{ left: `${o().x}px`, top: `${o().y}px` }}>Trail finding isn't available here yet</div>}
       </Show>
-      {/* On the map, so it stays reachable with the sheet at peek (ADR 0011). */}
-      <Show when={editMode()}><button class="edit-done" onClick={() => setEditMode(false)}>Done</button></Show>
+      {/* On the map, so Done stays reachable with the sheet at peek (ADR 0032). */}
+      <Show when={editMode() && selected()}>
+        {(r) => (
+          <div class="edit-bar" role="status">
+            <span>Editing <strong>{(() => { const l = loopLabel(routes(), r(), mode() === "ab"); return l.name + l.star; })()}</strong> · {narrow()
+              ? "Tap the line to add a point, drag a point to move it, tap it to remove it."
+              : "Click the line to add a point, drag a point to move it, click it to remove it."}</span>
+            <button onClick={() => setEditMode(false)}>Done</button>
+          </div>
+        )}
+      </Show>
       <Show when={menu()}>{(m) => <MapMenu menu={m()} onClose={() => setMenu(null)} />}</Show>
     </>
   );
