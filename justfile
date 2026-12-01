@@ -45,9 +45,9 @@ view REGION="demo" *ARGS:
     cargo run --release --bin trail-calc-view -- --region {{REGION}} {{ARGS}}
 
 # Fetches next year's timetable if published, else this year's. After the December
-# timetable change: delete data/raw/gtfs, then `just transit --force`.
+# timetable change: delete data/raw/gtfs, then `just transit ch --force`.
 # Build data/<region>/transit.bin for the Travel time layer (ADR 0002; ~10 s for ch). de reads
-# data/raw/gtfs-de from `just data de`.
+# data/raw/gtfs-de from `just data de`: `just transit de`.
 transit REGION="ch" *ARGS:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -84,13 +84,14 @@ data REGION="demo":
     fetch() { [ -f "$2" ] || { curl -fL --retry 3 -o "$2.part" "$1" && mv "$2.part" "$2"; }; }
     if [ "$region" = de ]; then
       fetch https://download.geofabrik.de/europe/germany-latest.osm.pbf "$raw/germany-latest.osm.pbf"
-      # GLO-30 1° tiles N47–N54 × E005–E015 (ADR 0022). Sea-only tiles do not exist; skip them.
+      # GLO-30 1° tiles N47–N55 × E005–E015 (ADR 0022). Sea-only tiles do not exist (S3 answers 4xx,
+      # curl exit 22); skip those, abort on any other failure.
       mkdir -p "$raw/glo30"
-      for lat in $(seq 47 54); do
+      for lat in $(seq 47 55); do
         for lon in $(seq 5 15); do
           n=$(printf 'Copernicus_DSM_COG_10_N%02d_00_E%03d_00_DEM' "$lat" "$lon")
           fetch "https://copernicus-dem-30m.s3.amazonaws.com/$n/$n.tif" "$raw/glo30/$n.tif" \
-            || { rm -f "$raw/glo30/$n.tif.part"; echo "GLO-30: no tile $n, skipped" >&2; }
+            || { rc=$?; rm -f "$raw/glo30/$n.tif.part"; [ "$rc" -eq 22 ] || exit "$rc"; echo "GLO-30: no tile $n, skipped" >&2; }
         done
       done
       if [ ! -f "$raw/gtfs-de/stop_times.txt" ]; then

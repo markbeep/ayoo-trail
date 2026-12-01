@@ -437,7 +437,7 @@ link (D91) reproduces the loop until the graph is rebuilt.
 - `just data` fetches the sources: the Geofabrik CH PBF, swissALTI3D 2 m
   tiles for the region bbox (STAC API) or DHM25, and the swissTLM3D Wanderwege
   GPKG. Only curl, jq and unzip; no GDAL (D37). `just data de` fetches the
-  Geofabrik Germany PBF, GLO-30 tiles N47–N54 × E005–E015 into `raw/glo30`, and
+  Geofabrik Germany PBF, GLO-30 tiles N47–N55 × E005–E015 into `raw/glo30`, and
   the gtfs.de free Germany feed into `raw/gtfs-de` (ADR 0022).
 - `just transit [REGION]` (default `ch`) fetches the Swiss GTFS feed and builds
   `data/<region>/transit.bin` for the Travel time overlay (optional; without it
