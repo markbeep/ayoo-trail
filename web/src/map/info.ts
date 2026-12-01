@@ -61,32 +61,47 @@ export function routeLabel(r: { ref?: string; name?: string }, tags: { from?: st
   return tags.from && tags.to ? `${tags.from} → ${tags.to}` : "Unnamed route";
 }
 
-export interface TrailRoute { id: number; label: string; symbol: string | null; operator: string | null; href: string; official: boolean }
 interface ListedRoute { type: string; id: number; name?: string; ref?: string; symbol_id?: string }
+interface RouteDetails { url?: string; operator?: string; tags?: { from?: string; to?: string } }
 
-/** Marked hiking routes within `px` pixels of a click, at most `max`, with their links. */
-export async function fetchTrailRoutes(p: LatLon, zoom: number, px = 8, max = 6): Promise<TrailRoute[]> {
+/** Marked hiking routes (relations) within `px` pixels of a click, at most `max`: one fast call. */
+export async function listTrailRoutes(p: LatLon, zoom: number, px = 8, max = 6): Promise<ListedRoute[]> {
   const res = await fetch(`${WMT}/api/v1/list/by_area?bbox=${trailBbox(p, zoom, px).map(Math.round).join(",")}&limit=${max}`);
   if (!res.ok) return [];
-  const listed = ((await res.json()) as { results?: ListedRoute[] }).results ?? [];
-  return Promise.all(listed.filter((r) => r.type === "relation").map(async (r) => {
-    const d = await fetch(`${WMT}/api/v1/details/relation/${r.id}`).then((x) => (x.ok ? x.json() : null)).catch(() => null) as
-      { url?: string; operator?: string; tags?: { from?: string; to?: string } } | null;
-    return {
-      id: r.id, label: routeLabel(r, d?.tags), operator: d?.operator ?? null,
-      symbol: r.symbol_id ? `${WMT}/api/v1/symbols/id/${encodeURIComponent(r.symbol_id)}.svg` : null,
-      ...routeLink({ id: r.id, url: d?.url }),
-    };
-  }));
+  return (((await res.json()) as { results?: ListedRoute[] }).results ?? []).filter((r) => r.type === "relation");
 }
 
-export function trailsPopup(routes: TrailRoute[]): HTMLElement {
+const routeDetails = (id: number) =>
+  fetch(`${WMT}/api/v1/details/relation/${id}`).then((r) => (r.ok ? (r.json() as Promise<RouteDetails>) : null)).catch(() => null);
+
+/** One row per route, shown at once with its Waymarked Trails link; each row then switches to the
+ * official page and adds the operator when that route's details arrive. */
+export function trailsPopup(routes: ListedRoute[]): HTMLElement {
   const list = el("ul", { className: "trail-list" });
   for (const r of routes) {
-    const row = el("li", {}, out(r.href, r.label));
-    if (r.symbol) row.prepend(el("img", { src: r.symbol, alt: "", className: "trail-symbol" }));
-    row.append(el("small", { textContent: [r.operator, r.official ? "official page" : "Waymarked Trails"].filter(Boolean).join(" · ") }));
+    const link = out(routeLink({ id: r.id }).href, routeLabel(r));
+    const note = el("small", { textContent: "Waymarked Trails" });
+    const row = el("li", {}, link, note);
+    if (r.symbol_id) row.prepend(el("img", { src: `${WMT}/api/v1/symbols/id/${encodeURIComponent(r.symbol_id)}.svg`, alt: "", className: "trail-symbol" }));
     list.append(row);
+    void routeDetails(r.id).then((d) => {
+      if (!d) return;
+      const l = routeLink({ id: r.id, url: d.url });
+      link.href = l.href;
+      link.textContent = routeLabel(r, d.tags);
+      note.textContent = [d.operator, l.official ? "Official page" : "Waymarked Trails"].filter(Boolean).join(" · ");
+    });
   }
-  return el("div", { className: "info-pop" }, el("strong", { textContent: "Marked routes here" }), list);
+  return el("div", { className: "info-pop" }, el("div", { className: "info-head", textContent: "Marked routes here" }), list);
+}
+
+/** A small paper badge with the spinning loader, placed at a click while its lookup runs. */
+export function busyBadge(): HTMLElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  for (const [k, v] of Object.entries({ width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2.5", "stroke-linecap": "round", class: "spin" })) svg.setAttribute(k, v);
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", "M21 12a9 9 0 1 1-6.219-8.56"); // lucide loader-circle, as on "Find loops"
+  svg.append(path);
+  return el("div", { className: "info-busy", role: "status", ariaLabel: "Finding marked routes" }, svg as unknown as Node);
 }

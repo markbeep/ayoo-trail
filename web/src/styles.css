@@ -429,10 +429,26 @@ input { caret-color: var(--signal); }
 .info-pop ul { margin: 0; padding-left: 16px; display: grid; gap: 3px; }
 /* Natural size, only scaled down to fit: Windy's images must not be stretched. */
 .info-img { display: block; max-width: 100%; height: auto; }
-.info-pop .trail-list { list-style: none; padding-left: 0; gap: 7px; }
-.trail-list li { display: grid; grid-template-columns: 22px 1fr; column-gap: 7px; align-items: center; }
+/* Close: a 28px square in the popup corner; the first line keeps clear of it. */
+.maplibregl-popup-close-button {
+  width: 28px; height: 28px; top: 0; right: 0; padding: 0; font: 400 20px/28px var(--font); color: var(--ink); border-radius: 0;
+}
+.maplibregl-popup-close-button:hover { background: var(--well); }
+.maplibregl-popup-close-button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.info-pop > :first-child { padding-right: 24px; }
+.info-head { font: 700 12px var(--font-narrow); color: var(--muted); padding-bottom: 3px; border-bottom: 1px solid var(--ink); }
+.info-pop .trail-list { list-style: none; padding-left: 0; gap: 0; }
+.trail-list li { display: grid; grid-template-columns: 22px 1fr; column-gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.trail-list li:last-child { border-bottom: 0; padding-bottom: 0; }
 .trail-list li > a, .trail-list li > small { grid-column: 2; }
+.trail-list li > a { text-decoration: none; line-height: 1.25; }
+.trail-list li > a:hover { text-decoration: underline; }
+.trail-list li > small { min-height: 1.2em; }
 .trail-symbol { grid-row: 1 / span 2; width: 22px; height: 22px; object-fit: contain; }
+.info-busy {
+  width: 24px; height: 24px; display: grid; place-items: center; pointer-events: none;
+  background: var(--paper); border: 1px solid var(--ink); color: var(--ink);
+}
 
 /* ---------- preferences: one ruled row per score bar, its controls open inline (ADR 0008) ---------- */
 .prefs { margin-top: 10px; }

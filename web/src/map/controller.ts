@@ -22,7 +22,7 @@ import { circle, edgePoint, radiusTo, type Zone } from "../routes/zones";
 import type { Checkpoint } from "../routes/types";
 import type { ReachImage, TravelOrigin } from "../routes/travel";
 import { maskOf, type Area } from "./coverage";
-import { fetchTrailRoutes, fetchWebcams, trailsPopup, webcamPopup, WEBCAM_MIN_ZOOM, WINDY_CREDIT, type WebcamProps } from "./info";
+import { busyBadge, fetchWebcams, listTrailRoutes, trailsPopup, webcamPopup, WEBCAM_MIN_ZOOM, WINDY_CREDIT, type WebcamProps } from "./info";
 
 export interface RouteColors {
   selected: string;
@@ -609,7 +609,9 @@ export class MapController {
       }
     }
     if (this.visible("overlay-trails")) {
-      const rs = await fetchTrailRoutes(p, this.map.getZoom()).catch(() => []);
+      // The route list takes ~0.5 s: show a loader at the click right away.
+      const busy = new maplibregl.Marker({ element: busyBadge() }).setLngLat([p.lon, p.lat]).addTo(this.map);
+      const rs = await listTrailRoutes(p, this.map.getZoom()).catch(() => []).finally(() => busy.remove());
       if (rs.length && mine === this.infoSeq) open(trailsPopup(rs), p);
     }
   }
