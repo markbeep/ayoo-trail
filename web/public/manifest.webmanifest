@@ -1,7 +1,7 @@
 {
   "name": "ayoo",
   "short_name": "ayoo",
-  "description": "Generate trail-running loops in Switzerland.",
+  "description": "Generate trail-running loops across Europe.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#fbfbf8",

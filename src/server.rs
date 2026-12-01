@@ -95,28 +95,36 @@ async fn health(State(world): State<Shared>) -> Json<Value> {
     }))
 }
 
-/// The covered countries merged into one GeoJSON MultiPolygon: no borders between covered
-/// countries, and its holes are uncovered enclaves. The client dims everything outside it.
+/// Two merged areas as GeoJSON: `routing` (every country with data) and `transit` (those with a
+/// timetable). Merging leaves no borders between countries; holes are uncovered enclaves. The
+/// client dims what lies outside `routing` and offers travel times only inside `transit`.
 async fn coverage(State(world): State<Shared>) -> Json<Value> {
-    let ring = |r: &geo::LineString<f64>| r.coords().map(|c| [c.x, c.y]).collect::<Vec<_>>();
     use geo::orient::{Direction, Orient};
-    // `unary_union` drops holes wound like their exterior; Natural Earth's winding varies.
-    let polys: Vec<_> = world
-        .countries
-        .iter()
-        .flat_map(|c| c.polygons.iter())
-        .map(|p| p.orient(Direction::Default))
-        .collect();
-    let all = geo::unary_union(&polys);
+    let ring = |r: &geo::LineString<f64>| r.coords().map(|c| [c.x, c.y]).collect::<Vec<_>>();
+    let area = |kind: &str, keep: &dyn Fn(&crate::world::Country) -> bool| {
+        // `unary_union` drops holes wound like their exterior; Natural Earth's winding varies.
+        let polys: Vec<_> = world
+            .countries
+            .iter()
+            .filter(|c| keep(c))
+            .flat_map(|c| c.polygons.iter())
+            .map(|p| p.orient(Direction::Default))
+            .collect();
+        let all = geo::unary_union(&polys);
+        json!({
+            "type": "Feature",
+            "properties": { "kind": kind },
+            "geometry": {
+                "type": "MultiPolygon",
+                "coordinates": all.iter().map(|p| {
+                    std::iter::once(ring(p.exterior())).chain(p.interiors().iter().map(ring)).collect::<Vec<_>>()
+                }).collect::<Vec<_>>(),
+            },
+        })
+    };
     Json(json!({
-        "type": "Feature",
-        "properties": {},
-        "geometry": {
-            "type": "MultiPolygon",
-            "coordinates": all.iter().map(|p| {
-                std::iter::once(ring(p.exterior())).chain(p.interiors().iter().map(ring)).collect::<Vec<_>>()
-            }).collect::<Vec<_>>(),
-        },
+        "type": "FeatureCollection",
+        "features": [area("routing", &|_| true), area("transit", &|c| c.transit.is_present())],
     }))
 }
 

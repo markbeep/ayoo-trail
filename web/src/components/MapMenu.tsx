@@ -4,11 +4,12 @@ import { CircleDot, CircleSlash, Copy, Flag, MapPin, MapPinPlus, Repeat2, TrainF
 import type { LatLon } from "../routes/types";
 import {
   addCheckpoint, addOrigin, addStop, addZone, checkpoints, mode, stops, origins, removeCheckpoint, removeOrigin, removeZone, renameCheckpoint, selected, setStart,
-  toggleHard, zones,
+  toggleHard, transitArea, zones,
 } from "../state";
 import { MAX_CHECKPOINTS } from "../url";
 import { isMust, MAX_MUST, MAX_ZONES } from "../routes/zones";
 import { MAX_ORIGINS } from "../routes/travel";
+import { inside } from "../map/coverage";
 import { MAX_STOPS } from "../routes/ab";
 
 /** `zone` / `checkpoint` / `origin`: what was long-pressed or right-clicked, if anything (D90, D97, D98, ADR 0002). */
@@ -26,6 +27,8 @@ export function MapMenu(props: { menu: MenuState; onClose: () => void }) {
   }, { defer: true });
   const zone = () => (props.menu.zone === undefined ? undefined : zones()[props.menu.zone]);
   const full = () => zones().length >= MAX_ZONES;
+  // Unknown until /api/coverage answers: allowed, the server then says what it has.
+  const noTimetable = () => { const a = transitArea(); return a !== null && !inside(props.menu.p, a); };
   // Making a prefer area hard adds a must-pass; the server takes at most MAX_MUST.
   const mustFull = () => zone()?.kind === "prefer" && !zone()?.hard && zones().filter(isMust).length >= MAX_MUST;
   const coords = () => `${props.menu.p.lat.toFixed(5)}, ${props.menu.p.lon.toFixed(5)}`;
@@ -91,8 +94,9 @@ export function MapMenu(props: { menu: MenuState; onClose: () => void }) {
           <button role="menuitem" disabled={full()} onClick={() => { addZone(props.menu.p, "prefer"); props.onClose(); }}>
             <CircleDot size={16} />Prefer area here
           </button>
-          <button role="menuitem" disabled={origins().length >= MAX_ORIGINS} onClick={() => { addOrigin(props.menu.p); props.onClose(); }}>
+          <button role="menuitem" disabled={origins().length >= MAX_ORIGINS || noTimetable()} onClick={() => { addOrigin(props.menu.p); props.onClose(); }}>
             <TrainFront size={16} />Travel time from here
+            <Show when={noTimetable()}><small>No timetable for this area yet</small></Show>
           </button>
           <Show when={selected()}>
             <button role="menuitem" disabled={checkpoints().length >= MAX_CHECKPOINTS}

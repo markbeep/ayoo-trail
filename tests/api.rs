@@ -1030,6 +1030,8 @@ async fn coverage_merges_the_countries_into_one_shape_without_inner_borders() {
         interiors: [[(x: 7.4, y: 46.4), (x: 7.6, y: 46.4), (x: 7.6, y: 46.6), (x: 7.4, y: 46.6)]],
     );
     let east = polygon![(x: 8.0, y: 46.0), (x: 9.0, y: 46.0), (x: 9.0, y: 47.0), (x: 8.0, y: 47.0)];
+    // Only "bb" has a timetable file (its contents are never read here).
+    let timetable = tempfile::NamedTempFile::new().unwrap();
     let country = |code: &str, polygons| Country {
         code: code.into(),
         bbox: Bbox {
@@ -1043,7 +1045,11 @@ async fn coverage_merges_the_countries_into_one_shape_without_inner_borders() {
         view: None,
         town: None,
         roads: None,
-        transit: LazyTransit::from_path(std::path::PathBuf::from("/nonexistent")),
+        transit: LazyTransit::from_path(if code == "bb" {
+            timetable.path().to_path_buf()
+        } else {
+            std::path::PathBuf::from("/nonexistent")
+        }),
     };
     let app = app(ServerConfig {
         static_dir: std::env::temp_dir(),
@@ -1063,7 +1069,27 @@ async fn coverage_merges_the_countries_into_one_shape_without_inner_borders() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(v["type"], "Feature");
+    assert_eq!(v["type"], "FeatureCollection");
+    let kinds: Vec<&str> = v["features"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["properties"]["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["routing", "transit"]);
+    let transit = v["features"][1]["geometry"]["coordinates"]
+        .as_array()
+        .unwrap();
+    assert_eq!(transit.len(), 1, "only bb has a timetable");
+    assert!(
+        transit[0][0]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| (8.0..=9.0).contains(&c[0].as_f64().unwrap())),
+        "the transit area is bb alone"
+    );
+    let v = &v["features"][0];
     assert_eq!(v["geometry"]["type"], "MultiPolygon");
     let polys = v["geometry"]["coordinates"].as_array().unwrap();
     assert_eq!(polys.len(), 1, "adjacent countries merge into one polygon");

@@ -298,7 +298,7 @@ validated to `0..=4`; anything outside is a `422`.
 | `POST /api/generate` | `{start, stops?: [{lat, lon}], distance_m, climb?: {target_m: number \| null, strictness: 0–1}, profile, count}` | `{routes: [...]}` |
 | `POST /api/route` | `{waypoints, profile}` | `{route}` |
 | `GET /api/health` | | `{status, graph_date}` |
-| `GET /api/coverage` | | GeoJSON Feature: the countries with data merged into one MultiPolygon (`unary_union` of the `meta.json` borders, so no inner borders; holes are uncovered enclaves); the client dims everything outside it |
+| `GET /api/coverage` | | GeoJSON FeatureCollection of two merged areas (`unary_union` of the `meta.json` borders, so no inner borders; holes are uncovered enclaves): `kind: routing` (every country with data; the client dims everything outside it) and `kind: transit` (countries with `transit.bin`; outside it the map menu greys out "Travel time from here") |
 | `GET /api/tiles/{layer}/{z}/{x}/{y}` | | 256 px PNG of a grid overlay: `view` from `view.bin` (D100), `town` / `roads` from `town.bin` / `roads.bin` (ADR 0019); 204 without data, 404 for an unknown layer or a missing file |
 | `POST /api/travel` | `{origins: [{lat, lon, minutes}]}` (1–8 origins, 10–240 min) | `{origins: [[[lon, lat, secs], …], …]}`: per origin, itself (0 s) and each station it reaches within its budget (ADR 0002, 0005); gzipped; 503 without `transit.bin` |
 | `GET /api/webcams` | `?bbox=north,east,south,west` (sides ≤ 3°) | GeoJSON webcams from Windy, cached 5 min (D102); 503 without `WINDY_API_KEY` |
@@ -310,8 +310,8 @@ over its vertices, each node its 100 m cell, read from the edge's own country's 
 When the cells carry scores,
 routes carry a `view` score bar ("km with a wide view") and a `view` entry in `terms`.
 Editing a loop in the client makes an `A*` copy that keeps its own waypoints across setting
-changes; generated loops are re-picked (D101). SchweizMobil route popups call geo.admin.ch
-identify (`ch.astra.wanderland`) straight from the browser (D103).
+changes; generated loops are re-picked (D101). The SchweizMobil overlay and its route popups
+(D103) were removed: "Marked trails" already draws those routes (ADR 0028).
 
 `route` = `{geometry: GeoJSON LineString with [lon, lat, z], waypoints:
 [{lat, lon}], distance_m, climb_m, descent_m, score, breakdown,
@@ -416,6 +416,11 @@ link (D91) reproduces the loop until the graph is rebuilt.
 - Countries without data are dimmed (a muted wash with an ink edge, from
   `/api/coverage`, `map/coverage.ts`); pointing at them, or tapping on touch
   screens, shows "Trail finding isn't available here yet".
+- Slope tiles (ADR 0020) borrow up to 6 zoom levels from a coarser Mapterhorn tile
+  where it has no fine DEM (Hungary stops at z12, 30 m GLO-30): the ancestor's
+  elevations are decoded, then the matching part is upsampled bilinearly.
+- The map opens on Europe with no pan limit; `/api/health`'s bbox then sets the
+  limit and the first view, so a stored start anywhere is never clamped.
 - Results: scrollable cards with distance, climb, score, official share.
   Clicking a card highlights the route and shows the elevation profile (read
   from the geometry Z values; reverse the sliced coordinates when `from_t >

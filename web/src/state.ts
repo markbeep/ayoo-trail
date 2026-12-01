@@ -1,6 +1,7 @@
 // App state as Solid signals. One module so components share a single source.
 
 import { createEffect, createMemo, createRoot, createSignal, flush } from "solid-js";
+import type { Area } from "./map/coverage";
 import type { BaseMapId } from "./map/basemaps";
 import { DEFAULT_BASE_MAP, DEFAULT_OVERLAYS } from "./map/basemaps";
 import { SLOPE_DEFAULT_DEG, SLOPE_MAX_DEG, SLOPE_MIN_DEG } from "./map/slope";
@@ -501,5 +502,7 @@ export async function openShared() {
 
 /** The served area (union of country boxes) from /api/health; null until it answers. Bounds the map and place search. */
 export const [coverage, setCoverage] = createSignal<Bbox | null>(null);
+/** Where travel times exist (countries with a timetable), from /api/coverage; null until it answers. */
+export const [transitArea, setTransitArea] = createSignal<Area | null>(null);
 /** Country codes place search keeps (`coveredCountries` of the health countries); empty until /api/health answers. */
 export const [countries, setCountries] = createSignal<string[]>([]);

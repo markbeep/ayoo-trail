@@ -7,19 +7,22 @@ import type { StyleSpecification, GeoJSONSource, LngLatLike, FilterSpecification
 // Vite bundles it; point it at the worker file explicitly.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import {
-  BASE_MAPS, GLYPHS, OPENMAPTILES, OPENMAPTILES_ATTRIBUTION, OVERLAYS, ROADS_SOURCE, SCHWEIZMOBIL_SOURCE, TERRAIN, TOWN_SOURCE, TRAILS_SOURCE, VIEW_SOURCE, WAYMARKED_SOURCE, type BaseMapId,
+  BASE_MAPS, GLYPHS, OPENMAPTILES, OPENMAPTILES_ATTRIBUTION, OVERLAYS, ROADS_SOURCE, TERRAIN, TOWN_SOURCE, TRAILS_SOURCE, VIEW_SOURCE, WAYMARKED_SOURCE, type BaseMapId,
 } from "./basemaps";
 import { OMT, outdoorFills, outdoorLabels, outdoorLines, type MapPalette } from "./outdoorStyle";
 import { stepGradient } from "./gradient";
 import { segmentColors, type ColorBy } from "./segments";
-import { onceOk, slopeRgba, SLOPE_DEFAULT_DEG, terrariumToElev } from "./slope";
+import { ancestor, onceOk, slopeRgba, SLOPE_DEFAULT_DEG, terrariumToElev, upsample } from "./slope";
+
+/** How many zoom levels a slope tile may borrow from a coarser terrain tile. */
+const MAX_TERRAIN_UP = 6;
 import type { LatLon, Route } from "../routes/types";
 import { bounds, legAt, nearestIndex } from "../routes/geo";
 import { circle, edgePoint, radiusTo, type Zone } from "../routes/zones";
 import type { Checkpoint } from "../routes/types";
 import type { ReachImage, TravelOrigin } from "../routes/travel";
-import { maskOf, type Coverage } from "./coverage";
-import { fetchSchweizMobilLogos, fetchWebcams, identifySchweizMobil, loadLogo, schweizMobilPopup, webcamPopup, WEBCAM_MIN_ZOOM, WINDY_CREDIT, type WebcamProps } from "./info";
+import { maskOf, type Area } from "./coverage";
+import { fetchWebcams, webcamPopup, WEBCAM_MIN_ZOOM, WINDY_CREDIT, type WebcamProps } from "./info";
 
 export interface RouteColors {
   selected: string;
@@ -63,15 +66,22 @@ const blankPng = () => fetch(BLANK).then((r) => r.arrayBuffer());
 maplibregl.addProtocol("slope", async (params, abort) => {
   try {
     const [, z, x, y, max] = /^slope:\/\/(\d+)\/(\d+)\/(\d+)\?max=(\d+)/.exec(params.url)!.map(Number) as number[];
-    const url = (await terrainTiles()).replace("{z}", `${z}`).replace("{x}", `${x}`).replace("{y}", `${y}`);
-    const res = await fetch(url, { signal: abort.signal });
-    if (!res.ok) return { data: await blankPng() }; // outside coverage
+    const template = await terrainTiles();
+    // Where Mapterhorn has no fine DEM (Hungary stops at z12), enlarge the nearest ancestor.
+    let res: Response | null = null, a = ancestor(z!, x!, y!, 0);
+    for (let k = 0; k <= Math.min(z!, MAX_TERRAIN_UP); k++) {
+      a = ancestor(z!, x!, y!, k);
+      res = await fetch(template.replace("{z}", `${a.z}`).replace("{x}", `${a.x}`).replace("{y}", `${a.y}`), { signal: abort.signal });
+      if (res.status !== 404) break;
+    }
+    if (!res?.ok) return { data: await blankPng() }; // outside coverage
     const bmp = await createImageBitmap(await res.blob());
     const size = bmp.width, canvas = new OffscreenCanvas(size, size), ctx = canvas.getContext("2d")!;
     ctx.drawImage(bmp, 0, 0);
     const lat = Math.atan(Math.sinh(Math.PI * (1 - (2 * (y! + 0.5)) / 2 ** z!)));
     const mPerPx = (40075016.686 * Math.cos(lat)) / (size * 2 ** z!);
-    const rgba = slopeRgba(terrariumToElev(ctx.getImageData(0, 0, size, size).data), size, mPerPx, max!);
+    const elev = upsample(terrariumToElev(ctx.getImageData(0, 0, size, size).data), size, a.ox, a.oy, a.span);
+    const rgba = slopeRgba(elev, size, mPerPx, max!);
     ctx.putImageData(new ImageData(rgba, size, size), 0, 0);
     return { data: await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer() };
   } catch (e) {
@@ -80,7 +90,8 @@ maplibregl.addProtocol("slope", async (params, abort) => {
   }
 });
 
-const SWITZERLAND: [[number, number], [number, number]] = [[5.9, 45.8], [10.5, 47.85]];
+/** First view until /api/health gives the covered area. */
+const EUROPE: [[number, number], [number, number]] = [[-10, 36], [30, 60]];
 const ROUTES = "routes";
 const START = "start";
 const WAYPOINTS = "waypoints";
@@ -95,7 +106,8 @@ const STOPS = "stops";
 const COVERAGE = "coverage";
 /** Placeholder for the Travel time image until the first reach arrives (an image source needs one). */
 const BLANK = (() => { const c = document.createElement("canvas"); c.width = c.height = 1; return c.toDataURL(); })();
-const CH_CORNERS: [[number, number], [number, number], [number, number], [number, number]] = [[5.9, 47.85], [10.5, 47.85], [10.5, 45.8], [5.9, 45.8]];
+/** Where the blank Travel time placeholder sits; any area works. */
+const BLANK_CORNERS: [[number, number], [number, number], [number, number], [number, number]] = [[-10, 60], [30, 60], [30, 36], [-10, 36]];
 const EMPTY = { type: "FeatureCollection" as const, features: [] };
 const point = (p: LatLon | null) => ({
   type: "FeatureCollection" as const,
@@ -118,10 +130,8 @@ function buildStyle(base: BaseMapId, overlays: readonly string[], c: MapColors):
     slope: { type: "raster", tiles: slopeTiles(SLOPE_DEFAULT_DEG), tileSize: 512, maxzoom: 14 },
     town: { type: "raster", ...TOWN_SOURCE },
     roads: { type: "raster", ...ROADS_SOURCE },
-    schweizmobil: { type: "raster", ...SCHWEIZMOBIL_SOURCE },
-    "schweizmobil-logos": { type: "geojson", data: { type: "FeatureCollection", features: [] } },
     webcams: { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: WINDY_CREDIT },
-    [TRAVEL]: { type: "image", url: BLANK, coordinates: CH_CORNERS },
+    [TRAVEL]: { type: "image", url: BLANK, coordinates: BLANK_CORNERS },
   };
   for (const def of BASE_MAPS) if (def.raster) sources[def.id] = { type: "raster", ...def.raster };
   const withVis = (ls: LayerSpecification[], v: boolean) => ls.map((l) => ({ ...l, layout: { ...l.layout, visibility: on(v) } }) as LayerSpecification);
@@ -157,14 +167,7 @@ function buildStyle(base: BaseMapId, overlays: readonly string[], c: MapColors):
     // Waymarked Trails (DE and elsewhere) under the swisstopo Wanderwege, both toggled by "Marked trails".
     { id: "overlay-trails-waymarked", type: "raster", source: "waymarked", layout: { visibility: overlay("trails") } },
     { id: "overlay-trails", type: "raster", source: "trails", layout: { visibility: overlay("trails") } },
-    { id: "overlay-schweizmobil", type: "raster", source: "schweizmobil", layout: { visibility: overlay("schweizmobil") } },
     ...withVis(outdoorLabels(c.palette), outdoor),
-    {
-      // Route logos on the segments, as SchweizMobil places them (images load on demand).
-      id: "overlay-schweizmobil-logos", type: "symbol", source: "schweizmobil-logos",
-      filter: [">=", ["zoom"], ["get", "minzoom"]],
-      layout: { visibility: overlay("schweizmobil"), "icon-image": ["get", "logo"], "icon-padding": 4 },
-    },
     {
       id: "overlay-webcams", type: "circle", source: "webcams", layout: { visibility: overlay("webcams") },
       paint: { "circle-radius": 6, "circle-color": c.start, "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 },
@@ -175,8 +178,6 @@ function buildStyle(base: BaseMapId, overlays: readonly string[], c: MapColors):
   return { version: 8, glyphs: GLYPHS, sources, layers };
 }
 
-/** Route logo size in CSS pixels (SchweizMobil uses 20–28). */
-const LOGO_PX = 26;
 
 export interface MapHandlers {
   onRouteClick?: (id: string) => void;
@@ -229,8 +230,8 @@ export class MapController {
     this.map = new maplibregl.Map({
       container,
       style: buildStyle(base, overlays, colors),
-      bounds: SWITZERLAND,
-      maxBounds: [[4.5, 45.3], [11.9, 48.3]],
+      // No pan limit until /api/health answers: a stored start anywhere must not be clamped.
+      bounds: EUROPE,
       attributionControl: false,
       dragRotate: false,
       pitchWithRotate: false,
@@ -252,13 +253,6 @@ export class MapController {
       resolve();
     }));
     this.map.on("moveend", () => void this.loadWebcams());
-    void this.ready.then(() => { if (this.visible("overlay-schweizmobil")) void this.loadLogos(); });
-    const logos = new Set<string>();
-    this.map.on("styleimagemissing", (e) => {
-      if (!e.id.startsWith("https://images.schweizmobil.ch/") || logos.has(e.id)) return;
-      logos.add(e.id);
-      void loadLogo(e.id, LOGO_PX).then((img) => { if (!this.map.hasImage(e.id)) this.map.addImage(e.id, img, { pixelRatio: 2 }); }).catch(() => {});
-    });
     this.map.on("mouseenter", "overlay-webcams", () => (this.map.getCanvas().style.cursor = "pointer"));
     this.map.on("mouseleave", "overlay-webcams", () => (this.map.getCanvas().style.cursor = ""));
 
@@ -574,23 +568,12 @@ export class MapController {
 
   setOverlay(id: string, on: boolean) {
     void this.ready.then(() => {
-      // An overlay may own extra layers named `overlay-<id>-…` (the SchweizMobil logos).
+      // An overlay may own extra layers named `overlay-<id>-…` (Marked trails has two).
       for (const l of this.map.getStyle().layers) {
         if (l.id === `overlay-${id}` || l.id.startsWith(`overlay-${id}-`)) this.map.setLayoutProperty(l.id, "visibility", on ? "visible" : "none");
       }
       if (id === "webcams" && on) void this.loadWebcams();
-      if (id === "schweizmobil" && on) void this.loadLogos();
     });
-  }
-
-  private logosLoaded = false;
-  /** SchweizMobil route logos, fetched once (~80 kB gzipped) the first time the overlay is on (D103). */
-  private async loadLogos() {
-    if (this.logosLoaded) return;
-    this.logosLoaded = true;
-    const fc = await fetchSchweizMobilLogos().catch(() => null);
-    if (fc) (this.map.getSource("schweizmobil-logos") as GeoJSONSource).setData(fc);
-    else this.logosLoaded = false; // try again next time it is switched on
   }
 
   private visible = (layer: string) => this.map.getLayoutProperty(layer, "visibility") === "visible";
@@ -607,7 +590,7 @@ export class MapController {
   }
 
   private popup: maplibregl.Popup | null = null;
-  /** A plain map click (no route, no drag, not picking the start; D104): webcam or SchweizMobil info. */
+  /** A plain map click (no route, no drag, not picking the start; D104): webcam info. */
   async showInfo(p: LatLon) {
     await this.ready;
     this.popup?.remove();
@@ -621,11 +604,6 @@ export class MapController {
         const [lon, lat] = (f.geometry as unknown as { coordinates: [number, number] }).coordinates;
         return open(webcamPopup(f.properties as WebcamProps), { lat, lon });
       }
-    }
-    if (this.visible("overlay-schweizmobil")) {
-      const b = this.map.getBounds(), c = this.map.getCanvas();
-      const rs = await identifySchweizMobil(p, [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], { w: c.clientWidth, h: c.clientHeight }).catch(() => []);
-      if (rs.length) open(schweizMobilPopup(rs), p);
     }
   }
 
@@ -705,9 +683,9 @@ export class MapController {
   }
 
   /** Dims everything outside the covered countries. */
-  async setUnavailable(c: Coverage) {
+  async setUnavailable(routing: Area) {
     await this.ready;
-    (this.map.getSource(COVERAGE) as GeoJSONSource).setData(maskOf(c));
+    (this.map.getSource(COVERAGE) as GeoJSONSource).setData(maskOf(routing));
   }
 
   /** True when a screen point lies in a dimmed (not covered) area. */
@@ -788,7 +766,7 @@ export class MapController {
   async setTravel(img: ReachImage | null) {
     await this.ready;
     const src = this.map.getSource(TRAVEL) as maplibregl.ImageSource;
-    if (!img) { src.updateImage({ url: BLANK, coordinates: CH_CORNERS }); return; }
+    if (!img) { src.updateImage({ url: BLANK, coordinates: BLANK_CORNERS }); return; }
     const [w, s, e, n] = img.bounds;
     src.updateImage({ image: new ImageData(img.data, img.width, img.height), coordinates: [[w, n], [e, n], [e, s], [w, s]] });
   }

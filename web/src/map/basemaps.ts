@@ -40,7 +40,7 @@ export const BASE_MAPS: readonly BaseMapDef[] = [
   { id: "outdoor", label: "Outdoor" },
   {
     id: "topo",
-    label: "Swiss topo",
+    label: "Swiss topo (CH only)",
     raster: {
       tiles: [`${WMTS}/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg`],
       tileSize: 256,
@@ -50,7 +50,7 @@ export const BASE_MAPS: readonly BaseMapDef[] = [
   },
   {
     id: "satellite",
-    label: "Satellite",
+    label: "Satellite (CH only)",
     raster: {
       tiles: [`${WMTS}/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg`],
       tileSize: 256,
@@ -68,18 +68,9 @@ export const OVERLAYS: readonly OverlayDef[] = [
   { id: "view", label: "360° view", defaultOn: false },
   { id: "town", label: "Towns", defaultOn: false },
   { id: "roads", label: "Loud roads", defaultOn: false },
-  { id: "schweizmobil", label: "SchweizMobil hiking", defaultOn: false },
   { id: "webcams", label: "Webcams", defaultOn: false },
   { id: "travel", label: "Travel time", defaultOn: false },
 ];
-
-/** SchweizMobil hiking routes (D103): ASTRA's Wanderland layer on geo.admin.ch, CH only. */
-export const SCHWEIZMOBIL_SOURCE: RasterSource = {
-  tiles: [`${WMTS}/ch.astra.wanderland/default/current/3857/{z}/{x}/{y}.png`],
-  tileSize: 256,
-  maxzoom: 18,
-  attribution: '<a href="https://schweizmobil.ch" target="_blank" rel="noopener">© SchweizMobil</a> ' + SWISSTOPO,
-};
 
 /** Our own 360° view tiles (D100), rendered by trail-calc-server from view.bin, zoom ≥ 9. MapLibre needs an absolute URL. */
 export const VIEW_SOURCE: RasterSource = {

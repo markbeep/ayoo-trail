@@ -4,7 +4,7 @@ import { DEV_ROUTE, addWaypoint, devHealth, devWaypoints } from "../dev/routeDeb
 import { MapController } from "../map/controller";
 import { overlayChanges } from "../map/basemaps";
 import { getCoverage, getHealth } from "../api";
-import { setCountries, setCoverage } from "../state";
+import { setCountries, setCoverage, setTransitArea } from "../state";
 import { coveredCountries } from "../search";
 import { nearestIndex } from "../routes/geo";
 import type { LatLon } from "../routes/types";
@@ -124,7 +124,12 @@ export function MapView(props: { padding: () => { left: number; right: number; t
       c.setCoverage(h.bbox);
       if (!s0) c.fitBounds(h.bbox, props.padding());
     }).catch(() => {});
-    void getCoverage().then((cov) => c.setUnavailable(cov)).catch(() => {});
+    void getCoverage().then((cov) => {
+      const area = (kind: string) => cov.features.find((f) => f.properties.kind === kind);
+      const routing = area("routing"), transit = area("transit");
+      if (routing) void c.setUnavailable(routing);
+      setTransitArea(transit ?? null);
+    }).catch(() => {});
     if (DEV_ROUTE) {
       void devHealth().then((b) => b && c.fitBounds(b, props.padding()));
       void c.setWaypoints(untrack(devWaypoints));

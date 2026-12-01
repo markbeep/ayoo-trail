@@ -4,7 +4,8 @@
 > This project is very much in its prototyping stage: it's a place to test ideas.
 > Expect features, data formats and behaviour to change without notice.
 
-Generates trail-running loops in Switzerland based on multiple adjustable metrics.
+Generates trail-running loops across Europe based on multiple adjustable metrics. Covered so far:
+Switzerland, Germany and Hungary.
 Give it a start, a distance and what you care about; it returns a few distinct loops,
 scored against your settings, that you can drag-edit, share as a link and download as GPX.
 
@@ -28,7 +29,7 @@ Each metric is a cost term determining how much it should be preferred or avoide
 - **Gradient**: whether you like steep or gentle uphills and downhills.
 - **Surface**: avoid asphalt and paved paths.
 - **Technical terrain**: the hardest trail grade allowed (T1–T6), and whether to avoid or seek harder ones.
-- **Marked trails**: prefer official Swiss hiking trails.
+- **Marked trails**: prefer official hiking trails (swisstopo in Switzerland, OSM hiking relations elsewhere).
 - **Forest**: prefer running through forest.
 - **Away from towns**: avoid villages and built-up areas.
 - **Quiet roads**: avoid busy road classes.
@@ -42,8 +43,8 @@ Each metric is a cost term determining how much it should be preferred or avoide
 
 ## Map layers
 
-Base maps: Outdoor, Swiss topo, Satellite. Overlays: relief shading, marked trails, forest,
-360° view, SchweizMobil hiking routes, webcams and **Travel time**.
+Base maps: Outdoor, Swiss topo and Satellite (both Switzerland only). Overlays: relief shading, marked trails, forest,
+360° view, towns, loud roads, webcams and **Travel time**.
 
 Travel time is only a map layer, not a cost term: it colours where one or more travel origins
 get by public transport within their own time budgets (Saturday morning). It is dark where

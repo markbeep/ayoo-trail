@@ -14,7 +14,8 @@ Vite. No SSR, no PWA/offline (D23).
 
 ## Users
 
-Trail runners in Switzerland who plan loop runs ahead of time. The first user is
+Trail runners in Europe who plan loop runs ahead of time, starting with Switzerland,
+Germany and Hungary. The first user is
 the owner, who today plans in a six-tool loop (relief map, SBB, TrailRouter,
 gpx.studio, swisstopo, condition sites) and wants it collapsed into one screen.
 The interface is designed for the public from the start: a trail runner who has
@@ -46,14 +47,15 @@ official-trail share honestly instead of hiding weak data.
 - Default base map is an own-styled OSM vector map (Europe-wide, colors follow
   the UI); swisstopo Topo and Satellite are alternates (D40).
 - Everything else is a toggleable overlay on any base map: relief, marked
-  trails, forest now; 360° view, webcams and SchweizMobil routes next
-  (D100–D103); popular trails, path steepness and sun/shade later (D41, D42).
+  trails, forest now; 360° view and webcams next (D100–D102; SchweizMobil
+  routes were dropped, ADR 0028); popular trails, path steepness and sun/shade later (D41, D42).
   Snow is dropped (D99).
 - Output goes to GPX, then to a sports watch (e.g. Coros).
 
 ## Capabilities and Constraints
 
-- v1: Switzerland only; loops only; no accounts, billing or database.
+- v1 was Switzerland only; coverage now grows country by country toward Europe-wide
+  (`docs/adding-a-country.md`). Loops and A→B routes; no accounts, billing or database.
 - Quick path is minimal (start, distance, hilliness, one button); power controls
   (weight sliders, max SAC grade, exclusion markers) exist but stay collapsed.
 - Current stage: real loops from `/api/generate` on the demo region

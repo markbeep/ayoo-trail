@@ -53,3 +53,27 @@ export function slopeRgba(elev: Float32Array, size: number, mPerPx: number, maxD
   }
   return out;
 }
+
+/** Tile (z, x, y)'s ancestor `k` levels up, and where the tile sits in it: offset and size as
+ * fractions of the ancestor. Mapterhorn stops at a coarser zoom where it has no fine DEM. */
+export function ancestor(z: number, x: number, y: number, k: number) {
+  const n = 2 ** k;
+  return { z: z - k, x: Math.floor(x / n), y: Math.floor(y / n), ox: (x % n) / n, oy: (y % n) / n, span: 1 / n };
+}
+
+/** The `span`-sized square at (ox, oy) of a `size`² elevation grid, enlarged back to `size`²
+ * bilinearly. On elevations, since interpolating terrarium colours corrupts them. */
+export function upsample(elev: Float32Array, size: number, ox: number, oy: number, span: number): Float32Array {
+  if (span === 1) return elev;
+  const out = new Float32Array(size * size), last = size - 1;
+  for (let j = 0; j < size; j++) {
+    const py = Math.min(last, oy * size + j * span), y0 = Math.floor(py), y1 = Math.min(last, y0 + 1), fy = py - y0;
+    for (let i = 0; i < size; i++) {
+      const px = Math.min(last, ox * size + i * span), x0 = Math.floor(px), x1 = Math.min(last, x0 + 1), fx = px - x0;
+      const top = elev[y0 * size + x0]! * (1 - fx) + elev[y0 * size + x1]! * fx;
+      const bot = elev[y1 * size + x0]! * (1 - fx) + elev[y1 * size + x1]! * fx;
+      out[j * size + i] = top * (1 - fy) + bot * fy;
+    }
+  }
+  return out;
+}
