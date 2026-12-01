@@ -30,6 +30,7 @@ export function MapMenu(props: { menu: MenuState; onClose: () => void }) {
   // Unknown until /api/coverage answers: allowed, the server then says what it has.
   const noTimetable = () => { const a = transitArea(); return a !== null && !inside(props.menu.p, a); };
   // Making a prefer area hard adds a must-pass; the server takes at most MAX_MUST.
+  const mustAtMax = () => zones().filter(isMust).length >= MAX_MUST;
   const mustFull = () => zone()?.kind === "prefer" && !zone()?.hard && zones().filter(isMust).length >= MAX_MUST;
   const coords = () => `${props.menu.p.lat.toFixed(5)}, ${props.menu.p.lon.toFixed(5)}`;
 
@@ -88,11 +89,12 @@ export function MapMenu(props: { menu: MenuState; onClose: () => void }) {
       <Show
         when={zone()}
         fallback={<>
-          <button role="menuitem" disabled={full()} onClick={() => { addZone(props.menu.p, "avoid"); props.onClose(); }}>
-            <CircleSlash size={16} />Avoid area here
+          <button role="menuitem" disabled={full() || mustAtMax()} onClick={() => { addZone(props.menu.p, "prefer", true); props.onClose(); }}>
+            <CircleDot size={16} />Must pass here
+            <Show when={mustAtMax()}><small>At most {MAX_MUST} must-pass areas</small></Show>
           </button>
-          <button role="menuitem" disabled={full()} onClick={() => { addZone(props.menu.p, "prefer"); props.onClose(); }}>
-            <CircleDot size={16} />Prefer area here
+          <button role="menuitem" disabled={full()} onClick={() => { addZone(props.menu.p, "avoid", true); props.onClose(); }}>
+            <CircleSlash size={16} />Must not pass here
           </button>
           <button role="menuitem" disabled={origins().length >= MAX_ORIGINS || noTimetable()} onClick={() => { addOrigin(props.menu.p); props.onClose(); }}>
             <TrainFront size={16} />Travel time from here
@@ -109,12 +111,12 @@ export function MapMenu(props: { menu: MenuState; onClose: () => void }) {
         {(z) => <>
           <button role="menuitem" disabled={mustFull()} onClick={() => { toggleHard(props.menu.zone!); props.onClose(); }}>
             <Repeat2 size={16} />
-            <Show when={z().hard} fallback={<>Make hard<small>{z().kind === "prefer" ? "Must pass" : "Never cross"}</small></>}>
+            <Show when={z().hard} fallback={<>Make hard<small>{z().kind === "prefer" ? "Must pass" : "Must not pass"}</small></>}>
               Make soft<small>{z().kind === "prefer" ? "Prefer, may skip" : "Avoid, may cross"}</small>
             </Show>
           </button>
           <button role="menuitem" onClick={() => { removeZone(props.menu.zone!); props.onClose(); }}>
-            <Trash2 size={16} />Remove {z().kind === "prefer" ? "prefer" : "avoid"} area
+            <Trash2 size={16} />Remove {z().hard ? (z().kind === "prefer" ? "must-pass" : "must-not-pass") : z().kind === "prefer" ? "prefer" : "avoid"} area
           </button>
         </>}
       </Show>

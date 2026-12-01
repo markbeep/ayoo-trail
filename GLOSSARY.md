@@ -55,3 +55,13 @@ The places that some, but not all, travel origins reach.
 **Travel time** (layer):
 The map layer that shows shared and partial reach.
 _Avoid_: commute, isochrone (in UI copy)
+
+## Areas
+
+**Must-pass area**:
+A hard prefer area: every route has to go through it (ADR 0035). At most 10.
+_Avoid_: required zone
+
+**Must-not-pass area**:
+A hard avoid area: no route may cross it (ADR 0035).
+_Avoid_: blocked zone, no-go zone

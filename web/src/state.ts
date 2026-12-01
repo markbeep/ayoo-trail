@@ -362,8 +362,8 @@ export function resetDefaults() {
 }
 export const setStrictness = (v: number) => reqCtl.setStrictness(v);
 export const setZones = (z: readonly Zone[]) => reqCtl.setZones(z);
-export function addZone(p: LatLon, kind: "avoid" | "prefer" = "avoid") {
-  if (zones().length < MAX_ZONES) setZones([...zones(), { ...p, radius_m: ZONE_DEFAULT_M, kind }]);
+export function addZone(p: LatLon, kind: "avoid" | "prefer" = "avoid", hard = false) {
+  if (zones().length < MAX_ZONES) setZones([...zones(), { ...p, radius_m: ZONE_DEFAULT_M, kind, ...(hard ? { hard } : {}) }]);
 }
 export const toggleHard = (i: number) => setZones(zones().map((z, j) => (j === i ? { ...z, hard: !z.hard } : z)));
 export const moveZone = (i: number, p: LatLon) => setZones(zones().map((z, j) => (j === i ? { ...z, ...p } : z)));
