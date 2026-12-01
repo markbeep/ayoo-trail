@@ -177,7 +177,7 @@
 
 **Files:**
 - Create: `src/shard.rs`
-- Modify: `src/server.rs` (`ServerConfig`, `Shared`, `health`, `route`, `generate_loops`, `grid_tile`/`Tiles`, `travel`, `ShareState`/`preview`/`og_image`), `src/bin/server.rs`, `tests/api.rs` (`router`, `page` helpers)
+- Modify: `src/server.rs` (`ServerConfig`, `Shared`, `health`, `route`, `generate_loops`, `grid_tile`/`Tiles`, `travel`, `ShareState`/`preview`/`og_image`), `src/bin/server.rs`, `tests/api.rs` (`router`, `page` helpers), `scripts/smoke.sh` (drop the `--out data/graph.bin` shortcut; use `data/demo/`), `docker-compose.yml`, `justfile` `dev`/`server`, `Dockerfile` comment, `README.md:70`, `docs/design.md:54,74` (paths → `data/<shard>/`)
 - Test: `tests/api.rs`, `src/shard.rs`
 
 **Interfaces:**
@@ -235,7 +235,7 @@
 **Files:**
 - Modify: `docs/milestones.md` or `docs/brief.md` (record measured sizes and timings), `AGENTS.md` Phase line if needed, `Dockerfile` comment (`/data/<shard>/`)
 
-- [ ] **Step 1:** `just data de && just import de && just view de && just transit --region de --gtfs data/raw/gtfs-de`. Record the peak RSS (`/usr/bin/time -v`) and output sizes for each. If the importer's peak RAM is above the build machine's, stop and report the numbers; don't work around it.
+- [ ] **Step 1:** `just data de && just import de && just view de && just transit de`. Record the peak RSS (`/usr/bin/time -v`) and output sizes for each. If the importer's peak RAM is above the build machine's, stop and report the numbers; don't work around it.
 - [ ] **Step 2:** `just dev` with `data/ch` and `data/de`. A 15 km loop generates at Freiburg, at Garmisch and at Berlin Grunewald. Basel SBB → Lörrach as A→B returns 422. `scripts/ch-baseline.sh compare data` → exit 0 with both shards loaded.
 - [ ] **Step 3:** `just smoke` → PASS.
 - [ ] **Step 4:** `jj commit -m "docs: Germany shard build numbers"`
