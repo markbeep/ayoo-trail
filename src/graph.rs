@@ -701,14 +701,14 @@ impl<W: Write> SectionWriter<'_, W> {
 enum Backing {
     /// `u64` storage guarantees 8-byte alignment; `len` is the byte length.
     Owned(Vec<u64>, usize),
-    Mapped(memmap2::Mmap),
+    Mapped(memmap2::Mmap, usize, usize),
 }
 
 impl Backing {
     fn bytes(&self) -> &[u8] {
         match self {
             Backing::Owned(v, len) => &bytemuck::cast_slice::<u64, u8>(v)[..*len],
-            Backing::Mapped(m) => m,
+            Backing::Mapped(m, off, len) => &m[*off..*off + *len],
         }
     }
 }
@@ -753,7 +753,26 @@ impl Graph {
         // SAFETY: the file is opened read-only; like any mmap-backed reader we
         // rely on nobody truncating it while the graph is in use.
         let map = unsafe { memmap2::Mmap::map(&file)? };
-        Graph::from_backing(Backing::Mapped(map))
+        let len = map.len();
+        Graph::from_backing(Backing::Mapped(map, 0, len))
+    }
+
+    /// Zero-copy reader over an 8-byte-aligned slice inside an mmap.
+    pub fn from_mmap_slice(
+        mmap: memmap2::Mmap,
+        offset: usize,
+        len: usize,
+    ) -> Result<Graph, GraphError> {
+        if !offset.is_multiple_of(8) {
+            return Err(GraphError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "mmap slice offset must be 8-byte aligned",
+            )));
+        }
+        if offset.checked_add(len).is_none_or(|end| end > mmap.len()) {
+            return Err(GraphError::Truncated);
+        }
+        Graph::from_backing(Backing::Mapped(mmap, offset, len))
     }
 
     fn from_backing(backing: Backing) -> Result<Graph, GraphError> {
