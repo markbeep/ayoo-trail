@@ -95,6 +95,24 @@ async fn health(State(world): State<Shared>) -> Json<Value> {
     }))
 }
 
+/// Each country's border as a GeoJSON MultiPolygon, so the client can dim what has no data.
+async fn coverage(State(world): State<Shared>) -> Json<Value> {
+    let ring = |r: &geo::LineString<f64>| r.coords().map(|c| [c.x, c.y]).collect::<Vec<_>>();
+    Json(json!({
+        "type": "FeatureCollection",
+        "features": world.countries.iter().map(|c| json!({
+            "type": "Feature",
+            "properties": { "code": c.code },
+            "geometry": {
+                "type": "MultiPolygon",
+                "coordinates": c.polygons.iter().map(|p| {
+                    std::iter::once(ring(p.exterior())).chain(p.interiors().iter().map(ring)).collect::<Vec<_>>()
+                }).collect::<Vec<_>>(),
+            },
+        })).collect::<Vec<_>>(),
+    }))
+}
+
 #[derive(Deserialize)]
 struct RouteRequest {
     waypoints: Vec<LatLon>,
@@ -688,6 +706,7 @@ async fn api_not_found() -> StatusCode {
 pub fn app(config: ServerConfig) -> Router {
     let api = Router::new()
         .route("/health", get(health))
+        .route("/coverage", get(coverage))
         .route("/route", post(route))
         .route("/generate", post(generate_loops))
         .route("/tiles/{layer}/{z}/{x}/{y}", get(grid_tile))

@@ -3,7 +3,7 @@ import { MapMenu, type MenuState } from "./MapMenu";
 import { DEV_ROUTE, addWaypoint, devHealth, devWaypoints } from "../dev/routeDebug";
 import { MapController } from "../map/controller";
 import { overlayChanges } from "../map/basemaps";
-import { getHealth } from "../api";
+import { getCoverage, getHealth } from "../api";
 import { setCountries, setCoverage } from "../state";
 import { coveredCountries } from "../search";
 import { nearestIndex } from "../routes/geo";
@@ -29,6 +29,8 @@ export function MapView(props: { padding: () => { left: number; right: number; t
   const [menu, setMenu] = createSignal<MenuState | null>(null);
   // Travel time per origin at the pointer, or at a tap on touch screens (ADR 0005).
   const [tip, setTip] = createSignal<{ p: LatLon; x: number; y: number } | null>(null);
+  // "Not available yet" note over a dimmed country: at the pointer, or at a tap on touch screens.
+  const [outside, setOutside] = createSignal<{ x: number; y: number } | null>(null);
   const picking = () => pickingStart() || pickingStop();
   // Stops stay stored but hidden in loop mode (ADR 0015).
   const shownStops = (): LatLon[] => (mode() === "ab" ? stops().map(({ lat, lon }) => ({ lat, lon })) : []);
@@ -57,6 +59,8 @@ export function MapView(props: { padding: () => { left: number; right: number; t
       cost: [1, 2, 3, 4, 5].map((i) => token(`--cost-${i}`)),
       tlm: { on: token("--tlm-on"), off: token("--tlm-off") },
       surface: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => token(`--surface-${i}`)),
+      unavailable: token("--muted"),
+      unavailableEdge: token("--ink"),
       palette: {
         land: token("--map-land"), wood: token("--map-wood"), grass: token("--map-grass"),
         rock: token("--map-rock"), ice: token("--map-ice"), water: token("--map-water"),
@@ -66,7 +70,9 @@ export function MapView(props: { padding: () => { left: number; right: number; t
     }, {
       onRouteClick: (id) => setSelectedId(id),
       onMapClick: (p, at) => {
-        if (untrack(travelOn) && matchMedia("(hover: none)").matches) setTip({ p, ...at });
+        const touch = matchMedia("(hover: none)").matches;
+        if (untrack(travelOn) && touch) setTip({ p, ...at });
+        else if (touch && !untrack(picking) && ctl?.unavailableAt(at)) setOutside(at);
         else if (pickingStart()) {
           setStart(p);
           setPickingStart(false);
@@ -82,8 +88,11 @@ export function MapView(props: { padding: () => { left: number; right: number; t
       onZoneResize: resizeZone,
       onOriginMove: moveOrigin,
       onStopMove: moveStop,
-      onPointer: (p, at) => setTip(p && untrack(travelOn) ? { p, ...at } : null),
-      onMoveStart: () => { setMenu(null); setTip(null); },
+      onPointer: (p, at) => {
+        setTip(p && untrack(travelOn) ? { p, ...at } : null);
+        setOutside(p && ctl?.unavailableAt(at) ? at : null);
+      },
+      onMoveStart: () => { setMenu(null); setTip(null); setOutside(null); },
       onWaypointMove: (i, p) => {
         const r = untrack(selected);
         if (r) void editWaypoints(r.id, r.waypoints.map((w, j) => (j === i ? p : w)));
@@ -115,6 +124,7 @@ export function MapView(props: { padding: () => { left: number; right: number; t
       c.setCoverage(h.bbox);
       if (!s0) c.fitBounds(h.bbox, props.padding());
     }).catch(() => {});
+    void getCoverage().then((cov) => c.setUnavailable(cov)).catch(() => {});
     if (DEV_ROUTE) {
       void devHealth().then((b) => b && c.fitBounds(b, props.padding()));
       void c.setWaypoints(untrack(devWaypoints));
@@ -181,6 +191,9 @@ export function MapView(props: { padding: () => { left: number; right: number; t
             {t().lines.map((l) => <div><span class="travel-n">{l.n}</span> {l.text}</div>)}
           </div>
         )}
+      </Show>
+      <Show when={!tipLines() && outside()}>
+        {(o) => <div class="travel-tip" role="status" style={{ left: `${o().x}px`, top: `${o().y}px` }}>Trail finding isn't available here yet</div>}
       </Show>
       {/* On the map, so it stays reachable with the sheet at peek (ADR 0011). */}
       <Show when={editMode()}><button class="edit-done" onClick={() => setEditMode(false)}>Done</button></Show>

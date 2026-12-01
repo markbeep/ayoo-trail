@@ -1019,3 +1019,50 @@ async fn dropped_generate_and_route_requests_unwind_and_allow_next_request() {
     let (s2, v2) = send(t.router, route_req2).await;
     assert_eq!(s2, StatusCode::OK, "{v2}");
 }
+
+#[tokio::test]
+async fn coverage_lists_each_country_border_as_geojson() {
+    use geo::{polygon, MultiPolygon};
+    let square =
+        polygon![(x: 7.0, y: 46.0), (x: 8.0, y: 46.0), (x: 8.0, y: 47.0), (x: 7.0, y: 47.0)];
+    let country = |code: &str, polygons| Country {
+        code: code.into(),
+        bbox: Bbox {
+            min_lat: 46.0,
+            min_lon: 7.0,
+            max_lat: 47.0,
+            max_lon: 8.0,
+        },
+        osm_date: 0,
+        polygons,
+        view: None,
+        town: None,
+        roads: None,
+        transit: LazyTransit::from_path(std::path::PathBuf::from("/nonexistent")),
+    };
+    let app = app(ServerConfig {
+        static_dir: std::env::temp_dir(),
+        world: Arc::new(World {
+            cells: std::env::temp_dir().join("cells"),
+            countries: vec![
+                country("aa", MultiPolygon(vec![square])),
+                country("bb", MultiPolygon(vec![])),
+            ],
+        }),
+        windy_key: None,
+    });
+    let (status, v) = send(
+        app,
+        Request::get("/api/coverage").body(Body::empty()).unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v["type"], "FeatureCollection");
+    let f = &v["features"][0];
+    assert_eq!(f["properties"]["code"], "aa");
+    assert_eq!(f["geometry"]["type"], "MultiPolygon");
+    let ring = &f["geometry"]["coordinates"][0][0];
+    assert_eq!(ring[0], json!([7.0, 46.0]));
+    assert_eq!(ring.as_array().unwrap().len(), 5, "closed ring");
+    assert_eq!(v["features"][1]["geometry"]["coordinates"], json!([]));
+}

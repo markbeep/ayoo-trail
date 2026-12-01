@@ -1,6 +1,7 @@
 import type { LatLon, Penalties, Route, Weights } from "./routes/types";
 import { zoneMode, type Zone } from "./routes/zones.ts";
 import type { Stop, TravelOrigin } from "./routes/travel";
+import type { Coverage } from "./map/coverage";
 
 export interface Health {
   status: string;
@@ -25,6 +26,9 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const getHealth = (signal?: AbortSignal) => call<Health>("/api/health", signal ? { signal } : undefined);
+
+/** Each country's border, for dimming the map outside them. */
+export const getCoverage = () => call<Coverage>("/api/coverage");
 
 /** Zones as server exclusions (D90, D97). */
 const exclude = (zones: readonly Zone[]) => zones.map((z) => ({ lat: z.lat, lon: z.lon, radius_m: z.radius_m, mode: zoneMode(z) }));

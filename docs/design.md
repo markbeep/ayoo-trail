@@ -298,6 +298,7 @@ validated to `0..=4`; anything outside is a `422`.
 | `POST /api/generate` | `{start, stops?: [{lat, lon}], distance_m, climb?: {target_m: number \| null, strictness: 0–1}, profile, count}` | `{routes: [...]}` |
 | `POST /api/route` | `{waypoints, profile}` | `{route}` |
 | `GET /api/health` | | `{status, graph_date}` |
+| `GET /api/coverage` | | GeoJSON FeatureCollection, one MultiPolygon per country with data (`properties.code`), from `meta.json`; the client dims everything outside them |
 | `GET /api/tiles/{layer}/{z}/{x}/{y}` | | 256 px PNG of a grid overlay: `view` from `view.bin` (D100), `town` / `roads` from `town.bin` / `roads.bin` (ADR 0019); 204 without data, 404 for an unknown layer or a missing file |
 | `POST /api/travel` | `{origins: [{lat, lon, minutes}]}` (1–8 origins, 10–240 min) | `{origins: [[[lon, lat, secs], …], …]}`: per origin, itself (0 s) and each station it reaches within its budget (ADR 0002, 0005); gzipped; 503 without `transit.bin` |
 | `GET /api/webcams` | `?bbox=north,east,south,west` (sides ≤ 3°) | GeoJSON webcams from Windy, cached 5 min (D102); 503 without `WINDY_API_KEY` |
@@ -412,6 +413,9 @@ link (D91) reproduces the loop until the graph is rebuilt.
   the importer as PMTiles and served by `trail-calc-server` when those layers land.
 - Map: MapLibre. Candidate routes drawn from the list; selected route
   emphasized.
+- Countries without data are dimmed (a muted wash with an ink edge, from
+  `/api/coverage`, `map/coverage.ts`); pointing at them, or tapping on touch
+  screens, shows "Trail finding isn't available here yet".
 - Results: scrollable cards with distance, climb, score, official share.
   Clicking a card highlights the route and shows the elevation profile (read
   from the geometry Z values; reverse the sliced coordinates when `from_t >

@@ -18,6 +18,7 @@ import { bounds, legAt, nearestIndex } from "../routes/geo";
 import { circle, edgePoint, radiusTo, type Zone } from "../routes/zones";
 import type { Checkpoint } from "../routes/types";
 import type { ReachImage, TravelOrigin } from "../routes/travel";
+import { maskOf, type Coverage } from "./coverage";
 import { fetchSchweizMobilLogos, fetchWebcams, identifySchweizMobil, loadLogo, schweizMobilPopup, webcamPopup, WEBCAM_MIN_ZOOM, WINDY_CREDIT, type WebcamProps } from "./info";
 
 export interface RouteColors {
@@ -40,6 +41,9 @@ export interface MapColors extends RouteColors {
   tlm: { on: string; off: string };
   /** One color per `Surface` byte (ADR 0018). */
   surface: string[];
+  /** Wash over countries without routing data, and the line along their edge. */
+  unavailable: string;
+  unavailableEdge: string;
 }
 
 /** One term at one stretch relative to its best (1 = ideal): upper bound of each color but the last. */
@@ -88,6 +92,7 @@ const CHECKPOINTS = "checkpoints";
 const TRAVEL = "travel";
 const TRAVEL_ORIGINS = "travel-origins";
 const STOPS = "stops";
+const COVERAGE = "coverage";
 /** Placeholder for the Travel time image until the first reach arrives (an image source needs one). */
 const BLANK = (() => { const c = document.createElement("canvas"); c.width = c.height = 1; return c.toDataURL(); })();
 const CH_CORNERS: [[number, number], [number, number], [number, number], [number, number]] = [[5.9, 47.85], [10.5, 47.85], [10.5, 45.8], [5.9, 45.8]];
@@ -434,6 +439,10 @@ export class MapController {
     this.map.addSource(CHECKPOINTS, { type: "geojson", data: EMPTY });
     this.map.addSource(TRAVEL_ORIGINS, { type: "geojson", data: EMPTY });
     this.map.addSource(STOPS, { type: "geojson", data: EMPTY });
+    this.map.addSource(COVERAGE, { type: "geojson", data: EMPTY });
+    // Countries without routing data, under everything the app draws.
+    this.map.addLayer({ id: "coverage-mask", type: "fill", source: COVERAGE, paint: { "fill-color": c.unavailable, "fill-opacity": 0.28 } });
+    this.map.addLayer({ id: "coverage-edge", type: "line", source: COVERAGE, paint: { "line-color": c.unavailableEdge, "line-width": 1.5, "line-opacity": 0.6 } });
     // Areas sit under the routes: avoid in the "avoided" end of the cost ramp, prefer in the
     // cheap end (D97). Soft edges dashed, hard edges solid and heavier.
     const avoid = c.cost[c.cost.length - 1]!;
@@ -693,6 +702,17 @@ export class MapController {
     this.coloring = by;
     await this.ready;
     this.redraw();
+  }
+
+  /** Dims everything outside the covered countries. */
+  async setUnavailable(c: Coverage) {
+    await this.ready;
+    (this.map.getSource(COVERAGE) as GeoJSONSource).setData(maskOf(c));
+  }
+
+  /** True when a screen point lies in a dimmed (not covered) area. */
+  unavailableAt(at: { x: number; y: number }): boolean {
+    return !!this.map.getLayer("coverage-mask") && this.map.queryRenderedFeatures([at.x, at.y], { layers: ["coverage-mask"] }).length > 0;
   }
 
   /** Pan limit: the served area padded by 1°. */
