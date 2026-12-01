@@ -137,7 +137,7 @@ function buildStyle(base: BaseMapId, overlays: readonly string[], c: MapColors):
   const withVis = (ls: LayerSpecification[], v: boolean) => ls.map((l) => ({ ...l, layout: { ...l.layout, visibility: on(v) } }) as LayerSpecification);
   const overlay = (id: string) => on(overlays.includes(id));
 
-  // Order: outdoor fills, swisstopo rasters, relief, forest, outdoor lines, trails, labels; routes go on top at load.
+  // Order: outdoor fills, swisstopo rasters, relief, forest, outdoor lines, trails, labels; routes go on top at load, then trails move back above them (ADR 0031).
   const layers: LayerSpecification[] = [
     ...withVis(outdoorFills(c.palette), outdoor),
     ...BASE_MAPS.filter((d) => d.raster).map((d) => ({
@@ -204,6 +204,13 @@ export interface MapHandlers {
   onStopMove?: (i: number, p: LatLon) => void;
 }
 
+const zoomLine = (a: number, b: number) => ["interpolate", ["linear"], ["zoom"], 10, a, 15, b] as ExpressionSpecification;
+// Selected-loop widths: off is the solid line, on the hollow tube (gap = the old core width, edges 2.5, casing hairline outside).
+const TUBE = {
+  core: { off: zoomLine(4, 6.5), on: 2.5, gap: { off: 0, on: zoomLine(4, 6.5) } },
+  casing: { off: zoomLine(7, 11), on: 2, gap: { off: 0, on: zoomLine(9, 11.5) } },
+};
+
 export class MapController {
   readonly map: maplibregl.Map;
   private ready: Promise<void>;
@@ -265,6 +272,10 @@ export class MapController {
       if (r) {
         const k = nearestIndex(r.geometry.coordinates, e.lngLat.lng, e.lngLat.lat);
         return handlers.onWaypointInsert?.(legAt(r.geometry.coordinates, this.wps, k), { lat: e.lngLat.lat, lon: e.lngLat.lng });
+      }
+      // Marked trails on: a tap on the selected loop asks for the trail underneath (ADR 0031).
+      if (!this.editOn && this.visible("overlay-trails") && hits.some((f) => f.properties?.id === this.selected)) {
+        return handlers.onMapClick?.({ lat: e.lngLat.lat, lon: e.lngLat.lng }, e.point);
       }
       const id = hits[0]?.properties?.id;
       if (typeof id === "string") handlers.onRouteClick?.(id);
@@ -471,18 +482,18 @@ export class MapController {
     this.map.addLayer({
       id: "route-casing", type: "line", source: ROUTES, layout: join,
       filter: isSel,
-      paint: { "line-color": c.casing, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 7, 15, 11] },
+      paint: { "line-color": c.casing, "line-width": TUBE.casing.off, "line-gap-width": 0 },
     });
     this.map.addLayer({
       id: "route-selected", type: "line", source: ROUTES, layout: join,
       filter: isSel,
-      paint: { "line-color": c.selected, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 4, 15, 6.5] },
+      paint: { "line-color": c.selected, "line-width": TUBE.core.off, "line-gap-width": 0 },
     });
     // Debug view: the selected line colored by cost per meter (D54).
     this.map.addLayer({
       id: "route-cost", type: "line", source: ROUTES, layout: { ...join, visibility: "none" },
       filter: isSel,
-      paint: { "line-color": c.selected, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 4, 15, 6.5] },
+      paint: { "line-color": c.selected, "line-width": TUBE.core.off, "line-gap-width": 0 },
     });
     // Wide invisible line so thin candidates are easy to tap.
     this.map.addLayer({
@@ -523,6 +534,10 @@ export class MapController {
       layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-anchor": "left", "text-offset": [0.9, 0] },
       paint: { "text-color": c.palette.label, "text-halo-color": c.palette.halo, "text-halo-width": 1.5 },
     });
+    // Trails above the loops, below every marker and handle (ADR 0031).
+    this.map.moveLayer("overlay-trails-waymarked", "start-point");
+    this.map.moveLayer("overlay-trails", "start-point");
+    this.setTube(this.visible("overlay-trails"));
     // Travel origins: numbered ink markers, shown with the Travel time overlay (its `overlay-travel-…` layers).
     const travelVis = { visibility: this.map.getLayoutProperty("overlay-travel", "visibility") ?? "none" } as const;
     this.map.addLayer({
@@ -572,8 +587,18 @@ export class MapController {
       for (const l of this.map.getStyle().layers) {
         if (l.id === `overlay-${id}` || l.id.startsWith(`overlay-${id}-`)) this.map.setLayoutProperty(l.id, "visibility", on ? "visible" : "none");
       }
+      if (id === "trails") this.setTube(on);
       if (id === "webcams" && on) void this.loadWebcams();
     });
+  }
+
+  // Tube: the selected loop becomes two colored edges with a gap, so the marked trail shows inside (ADR 0031).
+  private setTube(on: boolean) {
+    const k = on ? "on" : "off";
+    for (const [layer, t] of [["route-casing", TUBE.casing], ["route-selected", TUBE.core], ["route-cost", TUBE.core]] as const) {
+      this.map.setPaintProperty(layer, "line-width", t[k]);
+      this.map.setPaintProperty(layer, "line-gap-width", t.gap[k]);
+    }
   }
 
   private visible = (layer: string) => this.map.getLayoutProperty(layer, "visibility") === "visible";
