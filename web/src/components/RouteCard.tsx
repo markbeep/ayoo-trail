@@ -61,7 +61,7 @@ export function RouteCard(props: { route: Route; label: { name: string; star: st
           <Show when={copied()} fallback={<Link size={18} />}><Check size={18} /></Show>
         </button>
         <Show when={!DEV_ROUTE}>
-          <button class={["rc-edit", { on: editMode() }]} aria-pressed={`${editMode()}`}
+          <button class={["rc-edit", { on: editMode() }]}
             onClick={() => { const on = !editMode(); setEditMode(on); if (on && narrow()) setSnap("peek"); }}>
             <Show when={editMode()} fallback={<><Pencil size={16} />Edit</>}><Check size={16} />Done</Show>
           </button>

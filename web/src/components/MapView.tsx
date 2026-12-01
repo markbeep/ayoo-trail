@@ -216,7 +216,7 @@ export function MapView(props: { padding: () => { left: number; right: number; t
       {/* On the map, so Done stays reachable with the sheet at peek (ADR 0032). */}
       <Show when={editMode() && selected()}>
         {(r) => (
-          <div class="edit-bar" role="status">
+          <div class="edit-bar">
             <span>Editing <strong>{(() => { const l = loopLabel(routes(), r(), mode() === "ab"); return l.name + l.star; })()}</strong> · {narrow()
               ? "Tap the line to add a point, drag a point to move it, tap it to remove it."
               : "Click the line to add a point, drag a point to move it, click it to remove it."}</span>

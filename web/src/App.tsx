@@ -10,7 +10,7 @@ import { RouteTiles } from "./components/RouteTiles";
 import { LayersCard } from "./components/LayersCard";
 import { attachSheetDrag, setSnap, snap, snapHeight, SNAPS, type Snap } from "./components/Sheet";
 import { narrow, TYPING } from "./layout";
-import { mode, openShared, pickingStart, pickingStop, routes, selected, status } from "./state";
+import { editMode, mode, openShared, pickingStart, pickingStop, routes, selected, status } from "./state";
 import { loopLabel } from "./routes/copies";
 
 function Brand() {
@@ -117,6 +117,8 @@ export function App() {
   }, { defer: true });
   createEffect(() => pickingStart() || pickingStop(), (p) => { if (p) setSnap("peek"); }, { defer: true });
   createEffect(narrow, (n) => { setLayersOpen(!n); }, { defer: true });
+  // The open layers card would cover the edit bar (ADR 0032).
+  createEffect(editMode, (on) => { if (on) setLayersOpen(false); }, { defer: true });
 
   return (
     <div class={["app", { narrow: narrow() }]}>

@@ -381,12 +381,12 @@ input { caret-color: var(--signal); }
 .rc-edit.on, .rc-edit.on:hover { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 /* Clear of the map tools column (36px) on the right; under the brand and attribution on phones. */
 .edit-bar {
-  position: absolute; z-index: 1; left: var(--edge); right: calc(var(--edge) + 36px + 8px); top: var(--edge);
+  position: absolute; z-index: 3; left: calc(var(--panel-w) + var(--edge)); right: calc(var(--edge) + 36px + 8px); top: var(--edge);
   display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 10px; background: var(--ink); color: var(--paper); font-size: 13px;
 }
-.edit-bar span { flex: 1; }
+.edit-bar span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .edit-bar button { flex: none; min-height: 30px; padding: 0 14px; background: var(--paper); color: var(--ink); font-weight: 800; font-size: 13px; }
-@media (max-width: 760px) { .edit-bar { top: calc(82px + env(safe-area-inset-top)); } }
+@media (max-width: 760px) { .edit-bar { left: var(--edge); top: calc(82px + env(safe-area-inset-top)); } }
 .edited { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 5px 8px; border: 1px solid var(--ink); font-weight: 700; font-size: 13px; }
 .edited span { margin-right: auto; }
 .color-by-title { margin: 8px 0 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
