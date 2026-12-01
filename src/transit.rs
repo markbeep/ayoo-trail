@@ -31,8 +31,11 @@ pub const WINDOW: (u32, u32, u32) = (6 * 3600, 10 * 3600, 600);
 pub const MAX_BUDGET_MIN: u32 = 240;
 pub const MIN_BUDGET_MIN: u32 = 10;
 pub const MAX_ORIGINS: usize = 8;
-const MAGIC: &[u8; 8] = b"AYTRAN01";
-const REF_LAT: f64 = 46.8;
+/// v02 adds the projection's reference latitude (f64) after the counts.
+const MAGIC: &[u8; 8] = b"AYTRAN02";
+/// v01 files had no reference latitude; they were all Swiss and used this one.
+const MAGIC_V1: &[u8; 8] = b"AYTRAN01";
+const V1_REF_LAT: f64 = 46.8;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Pod, Zeroable)]
@@ -68,6 +71,8 @@ pub struct Transit {
     /// Service date, YYYYMMDD.
     pub date: u32,
     pub stations: Vec<LatLon>,
+    /// Latitude of the equirectangular projection for footpaths and origin walks.
+    pub ref_lat: f64,
     pub trips: u32,
     /// Sorted by departure.
     pub conns: Vec<Conn>,
@@ -349,18 +354,35 @@ impl Transit {
             })
             .collect();
         conns.sort_unstable_by_key(|c| (c.dep, c.arr));
-        Ok(Transit::assemble(ymd(day), stations, trips, conns, None))
+        // Mid-latitude keeps the east-west scale error small across the feed.
+        let (lo, hi) = stations.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| {
+            (lo.min(p.lat), hi.max(p.lat))
+        });
+        let ref_lat = if lo <= hi {
+            (lo + hi) / 2.0
+        } else {
+            V1_REF_LAT
+        };
+        Ok(Transit::assemble(
+            ymd(day),
+            stations,
+            ref_lat,
+            trips,
+            conns,
+            None,
+        ))
     }
 
     /// Index stations; compute footpaths unless they are given (when opening a file).
     fn assemble(
         date: u32,
         stations: Vec<LatLon>,
+        ref_lat: f64,
         trips: u32,
         conns: Vec<Conn>,
         foot: Option<(Vec<u32>, Vec<Foot>)>,
     ) -> Transit {
-        let proj = LocalProjection::new(REF_LAT);
+        let proj = LocalProjection::new(ref_lat);
         let tree = RTree::bulk_load(
             stations
                 .iter()
@@ -390,6 +412,7 @@ impl Transit {
         Transit {
             date,
             stations,
+            ref_lat,
             trips,
             conns,
             foot_start,
@@ -409,6 +432,7 @@ impl Transit {
             self.foot.len() as u32,
         ];
         f.write_all(bytemuck::cast_slice(&n))?;
+        f.write_all(&self.ref_lat.to_le_bytes())?;
         let ll: Vec<f64> = self.stations.iter().flat_map(|p| [p.lat, p.lon]).collect();
         f.write_all(bytemuck::cast_slice(&ll))?;
         f.write_all(bytemuck::cast_slice(&self.conns))?;
@@ -421,16 +445,28 @@ impl Transit {
         let mut b = Vec::new();
         std::fs::File::open(path)?.read_to_end(&mut b)?;
         let bad = || io::Error::new(io::ErrorKind::InvalidData, "not a transit.bin");
-        if b.len() < 28 || &b[..8] != MAGIC {
+        let head = match b.get(..8) {
+            Some(m) if m == MAGIC => 36,
+            Some(m) if m == MAGIC_V1 => 28,
+            _ => return Err(bad()),
+        };
+        if b.len() < head {
             return Err(bad());
         }
         let u = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap()) as usize;
         let (date, ns, trips, nc, nf) = (u(8) as u32, u(12), u(16) as u32, u(20), u(24));
-        let sizes = [ns * 16, nc * 20, (ns + 1) * 4, nf * 8];
-        if b.len() != 28 + sizes.iter().sum::<usize>() {
+        let ref_lat = match head {
+            36 => f64::from_le_bytes(b[28..36].try_into().unwrap()),
+            _ => V1_REF_LAT,
+        };
+        if !(-90.0..=90.0).contains(&ref_lat) {
             return Err(bad());
         }
-        let mut at = 28;
+        let sizes = [ns * 16, nc * 20, (ns + 1) * 4, nf * 8];
+        if b.len() != head + sizes.iter().sum::<usize>() {
+            return Err(bad());
+        }
+        let mut at = head;
         let mut take = |len: usize| {
             let s = &b[at..at + len];
             at += len;
@@ -451,6 +487,7 @@ impl Transit {
         Ok(Transit::assemble(
             date,
             stations,
+            ref_lat,
             trips,
             conns,
             Some((foot_start, foot)),
@@ -460,7 +497,7 @@ impl Transit {
     /// Fastest door-to-door seconds from `origin` to each station within `budget_s`, over
     /// departures in the window: `(station, secs)`.
     pub fn reach(&self, origin: LatLon, budget_s: u32) -> Vec<(u32, u32)> {
-        let proj = LocalProjection::new(REF_LAT);
+        let proj = LocalProjection::new(self.ref_lat);
         let xy = proj.project(origin);
         let max_m = ACCESS_S as f64 * WALK_MPS;
         let access: Vec<(u32, u32)> = self
@@ -654,5 +691,38 @@ mod tests {
             (t.date, t.trips, &t.conns, &t.foot, &t.foot_start)
         );
         assert_eq!(u.stations.len(), t.stations.len());
+        assert_eq!(u.ref_lat, t.ref_lat);
+    }
+
+    #[test]
+    fn ref_lat_is_the_stations_mid_latitude_and_round_trips() {
+        let mut t = fixture();
+        let (lo, hi) = t.stations.iter().fold((90.0f64, -90.0f64), |(l, h), p| {
+            (l.min(p.lat), h.max(p.lat))
+        });
+        assert_eq!(t.ref_lat, (lo + hi) / 2.0);
+        // A German-latitude timetable keeps its own reference latitude.
+        t.ref_lat = 52.5;
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("transit.bin");
+        t.write(&p).unwrap();
+        assert_eq!(Transit::open(&p).unwrap().ref_lat, 52.5);
+    }
+
+    #[test]
+    fn v1_file_reads_with_the_swiss_ref_lat() {
+        let t = fixture();
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("transit.bin");
+        t.write(&p).unwrap();
+        // v1 layout: old magic, no ref_lat field.
+        let mut b = std::fs::read(&p).unwrap();
+        b[..8].copy_from_slice(MAGIC_V1);
+        b.drain(28..36);
+        std::fs::write(&p, b).unwrap();
+        let u = Transit::open(&p).unwrap();
+        assert_eq!(u.ref_lat, 46.8);
+        assert_eq!((&u.conns, &u.foot), (&t.conns, &t.foot));
+        assert_eq!(u.stations, t.stations);
     }
 }
