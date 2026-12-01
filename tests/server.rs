@@ -71,6 +71,7 @@ async fn view_tiles_are_png_inside_the_grid_204_outside_and_404_without_view() {
     use trail_calc::view::ViewGrid;
     let (e, n) = wgs84_to_lv95(47.3, 9.09);
     let grid = ViewGrid {
+        crs: trail_calc::crs::Crs::Lv95,
         e0: e - 5000.0,
         n0: n + 5000.0,
         cell: 100.0,
@@ -117,6 +118,7 @@ async fn heat_tiles_serve_per_layer_and_404_when_missing() {
     use trail_calc::view::ViewGrid;
     let (e, n) = wgs84_to_lv95(47.3, 9.09);
     let grid = ViewGrid {
+        crs: trail_calc::crs::Crs::Lv95,
         e0: e - 5000.0,
         n0: n + 5000.0,
         cell: 100.0,

@@ -6,9 +6,9 @@ use rayon::prelude::*;
 use rstar::primitives::{GeomWithData, Rectangle};
 use rstar::{RTree, AABB};
 
-use super::ch1903::wgs84_to_lv95;
 use super::osm::OsmExtras;
-use super::{sample_lv95, Seg};
+use super::{sample_xy, Seg};
+use crate::crs::Crs;
 use crate::graph::{AnchorKind, GraphWriter};
 
 const SAMPLE_SPACING_M: f64 = 25.0;
@@ -16,7 +16,7 @@ const URBAN_NEAR_M: f64 = 50.0;
 /// Settlement areas smaller than this (single farmsteads) don't count as built-up (D77).
 const URBAN_MIN_AREA_M2: f64 = 10_000.0;
 
-/// Polygons in LV95: their bboxes and all their ring segments, each tagged
+/// Polygons in a `crs` grid: their bboxes and all their ring segments, each tagged
 /// with the polygon index. Containment is a ray cast over the segments the
 /// R-tree returns, so the cost per point does not grow with polygon size.
 pub(crate) struct PolyIndex {
@@ -25,7 +25,7 @@ pub(crate) struct PolyIndex {
 }
 
 impl PolyIndex {
-    pub(crate) fn new(polys: &[Polygon<f64>]) -> PolyIndex {
+    pub(crate) fn new(polys: &[Polygon<f64>], crs: Crs) -> PolyIndex {
         let (mut boxes, mut segs) = (Vec::new(), Vec::new());
         for (i, poly) in polys.iter().enumerate() {
             let (id, first) = (i as u32, segs.len());
@@ -34,7 +34,7 @@ impl PolyIndex {
                 let lv: Vec<[f64; 2]> = ring
                     .coords()
                     .map(|c| {
-                        let (e, n) = wgs84_to_lv95(c.y, c.x);
+                        let (e, n) = crs.fwd(c.y, c.x);
                         [e, n]
                     })
                     .collect();
@@ -95,14 +95,14 @@ pub fn settlements(extras: &OsmExtras) -> Vec<Polygon<f64>> {
 /// polygon. urban = 2 if a sample is inside a settlement polygon of at least 1 ha, else 1 if any sample
 /// is within 50 m of one, else 0 (max over samples). R-tree of polygon bboxes + geo containment; prepared geometry or
 /// equivalent so a CH-wide run is minutes, not hours.
-pub fn apply_landcover(w: &mut GraphWriter, extras: &OsmExtras) {
-    let forest = PolyIndex::new(&extras.forest);
-    let urban = PolyIndex::new(&settlements(extras));
+pub fn apply_landcover(w: &mut GraphWriter, extras: &OsmExtras, crs: Crs) {
+    let forest = PolyIndex::new(&extras.forest, crs);
+    let urban = PolyIndex::new(&settlements(extras), crs);
     let writer = &*w;
     let out: Vec<(u8, u8)> = (0..writer.edge_count() as u32)
         .into_par_iter()
         .map(|e| {
-            let samples = sample_lv95(writer.edge_geometry(e), SAMPLE_SPACING_M);
+            let samples = sample_xy(writer.edge_geometry(e), SAMPLE_SPACING_M, crs);
             if samples.is_empty() {
                 return (0, 0);
             }

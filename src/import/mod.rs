@@ -10,9 +10,9 @@ pub mod osm;
 
 use rstar::{PointDistance, RTreeObject, AABB};
 
+use crate::crs::Crs;
 use crate::geodesy::closest_on_segment;
 use crate::graph::Bbox;
-use ch1903::wgs84_to_lv95;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ImportError {
@@ -72,13 +72,13 @@ impl PointDistance for Seg {
     }
 }
 
-/// LV95 points every `spacing` meters or less along a (lat, lon, z) geometry,
+/// `crs` grid points every `spacing` meters or less along a (lat, lon, z) geometry,
 /// both endpoints included.
-pub(crate) fn sample_lv95(geom: &[(f64, f64, f32)], spacing: f64) -> Vec<[f64; 2]> {
+pub(crate) fn sample_xy(geom: &[(f64, f64, f32)], spacing: f64, crs: Crs) -> Vec<[f64; 2]> {
     let lv: Vec<[f64; 2]> = geom
         .iter()
         .map(|&(la, lo, _)| {
-            let (e, n) = wgs84_to_lv95(la, lo);
+            let (e, n) = crs.fwd(la, lo);
             [e, n]
         })
         .collect();

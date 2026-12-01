@@ -1,10 +1,10 @@
-//! Town and loud-road heat grids (ADR 0019): 100 m LV95 `u8` grids in the `view.bin`
+//! Town and loud-road heat grids (ADR 0019): 100 m `u8` grids in the region's `Crs` in the `view.bin`
 //! format, built at import, served as overlay tiles.
 
 use geo::Polygon;
 
+use crate::crs::Crs;
 use crate::graph::LatLon;
-use crate::import::ch1903::wgs84_to_lv95;
 use crate::import::landcover::PolyIndex;
 use crate::view::ViewGrid;
 
@@ -14,7 +14,7 @@ pub const CELL_M: f64 = 100.0;
 const ROAD_BLUR: usize = 1;
 const TOWN_BLUR: usize = 2;
 
-/// An empty f32 grid over an LV95 `[e_min, n_min, e_max, n_max]` box, north row first.
+/// An empty f32 grid over a `[e_min, n_min, e_max, n_max]` box, north row first.
 fn frame(bbox: [f64; 4]) -> (usize, usize) {
     let w = ((bbox[2] - bbox[0]) / CELL_M).ceil().max(1.0) as usize;
     let h = ((bbox[3] - bbox[1]) / CELL_M).ceil().max(1.0) as usize;
@@ -51,11 +51,20 @@ fn box_pass(v: &mut [f32], w: usize, h: usize, r: usize) {
 }
 
 /// Blur three times, scale so `peak` (the value a saturated source reaches) maps to 255.
-fn finish(mut v: Vec<f32>, w: usize, h: usize, r: usize, peak: f32, bbox: [f64; 4]) -> ViewGrid {
+fn finish(
+    mut v: Vec<f32>,
+    w: usize,
+    h: usize,
+    r: usize,
+    peak: f32,
+    bbox: [f64; 4],
+    crs: Crs,
+) -> ViewGrid {
     for _ in 0..3 {
         box_pass(&mut v, w, h, r);
     }
     ViewGrid {
+        crs,
         e0: bbox[0],
         n0: bbox[1] + h as f64 * CELL_M,
         cell: CELL_M,
@@ -84,10 +93,10 @@ fn line_peak(r: usize) -> f32 {
 }
 
 /// Settlement heat: 1 inside a town polygon, blurred; deep inside a town reads 255.
-pub fn town_grid(towns: &[Polygon<f64>], bbox: [f64; 4]) -> ViewGrid {
+pub fn town_grid(towns: &[Polygon<f64>], bbox: [f64; 4], crs: Crs) -> ViewGrid {
     use rayon::prelude::*;
     let (w, h) = frame(bbox);
-    let idx = PolyIndex::new(towns);
+    let idx = PolyIndex::new(towns, crs);
     let n0 = bbox[1] + h as f64 * CELL_M;
     let v: Vec<f32> = (0..w * h)
         .into_par_iter()
@@ -103,17 +112,17 @@ pub fn town_grid(towns: &[Polygon<f64>], bbox: [f64; 4]) -> ViewGrid {
             }
         })
         .collect();
-    finish(v, w, h, TOWN_BLUR, 1.0, bbox)
+    finish(v, w, h, TOWN_BLUR, 1.0, bbox, crs)
 }
 
 /// Road noise heat: each line stamped with its weight (max per cell), blurred; a lone
 /// weight-1 line reads 255 on its centreline.
-pub fn road_grid(roads: &[(Vec<LatLon>, f32)], bbox: [f64; 4]) -> ViewGrid {
+pub fn road_grid(roads: &[(Vec<LatLon>, f32)], bbox: [f64; 4], crs: Crs) -> ViewGrid {
     let (w, h) = frame(bbox);
     let n0 = bbox[1] + h as f64 * CELL_M;
     let mut v = vec![0.0f32; w * h];
     for (line, wt) in roads {
-        let lv: Vec<(f64, f64)> = line.iter().map(|p| wgs84_to_lv95(p.lat, p.lon)).collect();
+        let lv: Vec<(f64, f64)> = line.iter().map(|p| crs.fwd(p.lat, p.lon)).collect();
         for s in lv.windows(2) {
             let ((ea, na), (eb, nb)) = (s[0], s[1]);
             let steps = ((eb - ea).hypot(nb - na) / (CELL_M / 2.0)).ceil().max(1.0) as usize;
@@ -131,7 +140,7 @@ pub fn road_grid(roads: &[(Vec<LatLon>, f32)], bbox: [f64; 4]) -> ViewGrid {
             }
         }
     }
-    finish(v, w, h, ROAD_BLUR, line_peak(ROAD_BLUR), bbox)
+    finish(v, w, h, ROAD_BLUR, line_peak(ROAD_BLUR), bbox, crs)
 }
 
 fn lerp(a: [f32; 3], b: [f32; 3], t: f32, alpha: f32) -> [u8; 4] {
@@ -194,7 +203,11 @@ mod tests {
                 (p.lon, p.lat)
             })
             .collect();
-        let g = town_grid(&[Polygon::new(LineString::from(ring), vec![])], BBOX);
+        let g = town_grid(
+            &[Polygon::new(LineString::from(ring), vec![])],
+            BBOX,
+            Crs::Lv95,
+        );
         assert_eq!(at(&g, E0 + 2500.0, N0 + 2500.0), 255);
         assert_eq!(at(&g, E0 + 4800.0, N0 + 4800.0), 0);
         let edge = at(&g, E0 + 3750.0, N0 + 2500.0);
@@ -204,7 +217,7 @@ mod tests {
     #[test]
     fn road_glow_peaks_on_the_line_by_weight() {
         let line = vec![ll(E0 + 500.0, N0 + 2550.0), ll(E0 + 4500.0, N0 + 2550.0)];
-        let g = road_grid(&[(line.clone(), 1.0)], BBOX);
+        let g = road_grid(&[(line.clone(), 1.0)], BBOX, Crs::Lv95);
         assert_eq!(at(&g, E0 + 2500.0, N0 + 2550.0), 255);
         assert_eq!(at(&g, E0 + 2500.0, N0 + 3350.0), 0);
         let (far, near) = (
@@ -212,9 +225,29 @@ mod tests {
             at(&g, E0 + 2500.0, N0 + 2750.0),
         );
         assert!(far < near && near < 255, "{far} {near}");
-        let t = road_grid(&[(line, 0.3)], BBOX);
+        let t = road_grid(&[(line, 0.3)], BBOX, Crs::Lv95);
         let peak = at(&t, E0 + 2500.0, N0 + 2550.0) as f32;
         assert!((peak - 0.3 * 255.0).abs() < 3.0, "{peak}");
+    }
+
+    #[test]
+    fn town_grid_in_utm32() {
+        let (e, n) = (500_000.0, 5_316_300.0);
+        let ring: Vec<(f64, f64)> = [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.), (-1., -1.)]
+            .iter()
+            .map(|&(de, dn)| {
+                let (lat, lon) = Crs::Utm32.inv(e + de * 1000.0, n + dn * 1000.0);
+                (lon, lat)
+            })
+            .collect();
+        let bbox = [e - 3000.0, n - 3000.0, e + 3000.0, n + 3000.0];
+        let g = town_grid(
+            &[Polygon::new(LineString::from(ring), vec![])],
+            bbox,
+            Crs::Utm32,
+        );
+        assert_eq!(g.crs, Crs::Utm32);
+        assert!(at(&g, e, n) > 0);
     }
 
     #[test]

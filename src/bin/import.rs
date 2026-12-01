@@ -8,6 +8,7 @@ use std::time::{Instant, UNIX_EPOCH};
 use clap::{Parser, ValueEnum};
 use tracing::info;
 use tracing_subscriber::EnvFilter;
+use trail_calc::crs::Crs;
 use trail_calc::graph::{flags, AnchorKind, Graph, Surface, GRADE_BANDS};
 use trail_calc::heat;
 use trail_calc::import::alti3d::Alti3dTiles;
@@ -153,7 +154,8 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
     info!(lines = lines.len(), marked, elapsed = ?t.elapsed(), "tlm");
 
     let t = Instant::now();
-    apply_landcover(&mut w, &extras);
+    let crs = Crs::Lv95; // shortcut: CH only until regions carry their Crs (Task 5)
+    apply_landcover(&mut w, &extras, crs);
     info!(forest = extras.forest.len(), residential = extras.residential.len(), elapsed = ?t.elapsed(), "landcover");
     collect_anchors(&mut w, &extras);
 
@@ -162,7 +164,7 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
     let mut bb = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
     for n in 0..w.node_count() as u32 {
         let p = w.node_pos(n);
-        let (e, nn) = wgs84_to_lv95(p.lat, p.lon);
+        let (e, nn) = crs.fwd(p.lat, p.lon);
         bb = [bb[0].min(e), bb[1].min(nn), bb[2].max(e), bb[3].max(nn)];
     }
     if bb[0] <= bb[2] {
@@ -173,8 +175,8 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
             bb[3] + 1000.0,
         ];
         for (name, grid) in [
-            ("town.bin", heat::town_grid(&settlements(&extras), bb)),
-            ("roads.bin", heat::road_grid(&extras.loud_roads, bb)),
+            ("town.bin", heat::town_grid(&settlements(&extras), bb, crs)),
+            ("roads.bin", heat::road_grid(&extras.loud_roads, bb, crs)),
         ] {
             let path = out.with_file_name(name);
             let tmp = out.with_file_name(format!("{name}.tmp"));

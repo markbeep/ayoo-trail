@@ -7,7 +7,8 @@ use rayon::prelude::*;
 use rstar::{PointDistance, RTree};
 use rusqlite::{Connection, OpenFlags};
 
-use super::{sample_lv95, ImportError, Seg};
+use super::{sample_xy, ImportError, Seg};
+use crate::crs::Crs;
 use crate::graph::{flags, GraphWriter};
 
 #[derive(Debug, Clone)]
@@ -278,7 +279,7 @@ fn match_edges(w: &GraphWriter, lines: &[OfficialLine], tolerance_m: f64) -> Vec
     (0..writer.edge_count() as u32)
         .into_par_iter()
         .map(|e| {
-            let samples = sample_lv95(writer.edge_geometry(e), SAMPLE_SPACING_M);
+            let samples = sample_xy(writer.edge_geometry(e), SAMPLE_SPACING_M, Crs::Lv95);
             // Votes per category (index 1..=3) of the nearest line within tolerance.
             let mut votes = [0usize; 4];
             for p in &samples {

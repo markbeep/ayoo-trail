@@ -9,6 +9,7 @@ use rayon::prelude::*;
 
 use super::ch1903::wgs84_to_lv95;
 use super::ImportError;
+use crate::crs::Crs;
 use crate::geodesy::gain_loss;
 use crate::graph::{flags, GraphWriter, FLAT_GRADE, GRADE_BANDS};
 
@@ -17,13 +18,32 @@ pub const DEM_ALTI3D: u8 = 1;
 pub const DEM_ASC: u8 = 2;
 
 pub trait ElevationSource: Sync {
-    /// Elevation at an LV95 coordinate, None outside coverage.
-    fn sample_lv95(&self, e: f64, n: f64) -> Option<f32>;
+    /// Elevation at a WGS84 point, None outside coverage.
+    fn sample(&self, lat: f64, lon: f64) -> Option<f32>;
     fn source_id(&self) -> u8;
-    fn sample(&self, lat: f64, lon: f64) -> Option<f32> {
-        let (e, n) = wgs84_to_lv95(lat, lon);
-        self.sample_lv95(e, n)
+    /// Elevation at a `crs` grid point. Sources native to that grid override this to
+    /// skip the WGS84 round trip (which would change bits).
+    fn sample_native(&self, crs: Crs, e: f64, n: f64) -> Option<f32> {
+        let (lat, lon) = crs.inv(e, n);
+        self.sample(lat, lon)
     }
+}
+
+/// `sample_native` for a source whose own grid is LV95.
+pub(crate) fn sample_native_lv95(
+    crs: Crs,
+    e: f64,
+    n: f64,
+    lv95: impl Fn(f64, f64) -> Option<f32>,
+) -> Option<f32> {
+    let (e, n) = match crs {
+        Crs::Lv95 => (e, n),
+        _ => {
+            let (lat, lon) = crs.inv(e, n);
+            wgs84_to_lv95(lat, lon)
+        }
+    };
+    lv95(e, n)
 }
 
 /// Bilinear blend of corners `[sw, se, nw, ne]` at fractions (fx, fy) in 0..=1.
@@ -169,8 +189,12 @@ impl AscGrid {
 }
 
 impl ElevationSource for AscGrid {
-    fn sample_lv95(&self, e: f64, n: f64) -> Option<f32> {
+    fn sample(&self, lat: f64, lon: f64) -> Option<f32> {
+        let (e, n) = wgs84_to_lv95(lat, lon);
         self.sample_grid(e, n)
+    }
+    fn sample_native(&self, crs: Crs, e: f64, n: f64) -> Option<f32> {
+        sample_native_lv95(crs, e, n, |e, n| self.sample_grid(e, n))
     }
     fn source_id(&self) -> u8 {
         DEM_ASC
@@ -292,7 +316,7 @@ fn process_edge(
     let raw: Vec<Option<f32>> = (0..d.len())
         .map(|i| {
             (!deck || i == 0 || i == last)
-                .then(|| dem.sample_lv95(pos[i].2, pos[i].3))
+                .then(|| dem.sample_native(Crs::Lv95, pos[i].2, pos[i].3))
                 .flatten()
         })
         .collect();

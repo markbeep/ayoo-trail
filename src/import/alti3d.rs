@@ -12,8 +12,10 @@ use tiff::decoder::{ChunkType, Decoder};
 use tiff::tags::{ByteOrder, Tag};
 use tiff::ColorType;
 
-use super::dem::{bilinear, ElevationSource, DEM_ALTI3D};
+use super::ch1903::wgs84_to_lv95;
+use super::dem::{bilinear, sample_native_lv95, ElevationSource, DEM_ALTI3D};
 use super::ImportError;
+use crate::crs::Crs;
 
 const CACHE_TILES: usize = 64;
 /// Real tiles are 500 px (2 m) or 2000 px (0.5 m).
@@ -268,10 +270,10 @@ impl Alti3dTiles {
     }
 }
 
-impl ElevationSource for Alti3dTiles {
+impl Alti3dTiles {
     /// Bilinear between pixel centers, across tile seams by reading the
     /// neighboring tile; missing corners fall back like `AscGrid`.
-    fn sample_lv95(&self, e: f64, n: f64) -> Option<f32> {
+    pub fn sample_lv95(&self, e: f64, n: f64) -> Option<f32> {
         let home_key = key_of(e, n)?;
         let home = self.tile(home_key)?;
         let cell = home.cell;
@@ -301,7 +303,16 @@ impl ElevationSource for Alti3dTiles {
             gy - y0,
         )
     }
+}
 
+impl ElevationSource for Alti3dTiles {
+    fn sample(&self, lat: f64, lon: f64) -> Option<f32> {
+        let (e, n) = wgs84_to_lv95(lat, lon);
+        self.sample_lv95(e, n)
+    }
+    fn sample_native(&self, crs: Crs, e: f64, n: f64) -> Option<f32> {
+        sample_native_lv95(crs, e, n, |e, n| self.sample_lv95(e, n))
+    }
     fn source_id(&self) -> u8 {
         DEM_ALTI3D
     }

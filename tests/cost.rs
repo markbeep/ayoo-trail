@@ -574,6 +574,7 @@ fn view_is_neutral_at_weight_zero_and_cheaper_with_a_better_view() {
         let g = one_edge(100.0, gravel());
         // one 10 km cell around the edge
         g.set_view(&ViewGrid {
+            crs: trail_calc::crs::Crs::Lv95,
             e0: e - 5000.0,
             n0: n + 5000.0,
             cell: 10_000.0,

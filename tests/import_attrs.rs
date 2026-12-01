@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use geo::{LineString, Polygon};
+use trail_calc::crs::Crs;
 use trail_calc::graph::{flags, AnchorKind, EdgeAttrs, Graph, GraphWriter, LatLon};
 use trail_calc::import::ch1903::{lv95_to_wgs84, wgs84_to_lv95};
 use trail_calc::import::landcover::{apply_landcover, collect_anchors};
@@ -261,7 +262,7 @@ fn forest_urban_and_anchors_from_polygons() {
         }],
         loud_roads: vec![],
     };
-    apply_landcover(&mut w, &extras);
+    apply_landcover(&mut w, &extras, Crs::Lv95);
     collect_anchors(&mut w, &extras);
     let g = Graph::from_bytes(w.finish()).unwrap();
     assert!(g.edge_attrs(0).forest_pct > 50);
@@ -290,7 +291,7 @@ fn urban_within_50m_is_class_1() {
             residential: vec![block(dn)],
             ..Default::default()
         };
-        apply_landcover(&mut w, &extras);
+        apply_landcover(&mut w, &extras, Crs::Lv95);
         assert_eq!(w.edge_attrs(0).urban, want, "block {dn} m away");
         assert_eq!(w.edge_attrs(0).forest_pct, 0);
     }
@@ -309,7 +310,7 @@ fn settlement_under_one_hectare_is_ignored() {
             residential: vec![rect(s, wst, n, est)],
             ..Default::default()
         };
-        apply_landcover(&mut w, &extras);
+        apply_landcover(&mut w, &extras, Crs::Lv95);
         assert_eq!(w.edge_attrs(0).urban, want, "{side} m square");
     }
 }

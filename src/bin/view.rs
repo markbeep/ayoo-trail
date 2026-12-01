@@ -8,8 +8,8 @@ use std::time::Instant;
 use clap::Parser;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
+use trail_calc::crs::Crs;
 use trail_calc::import::alti3d::Alti3dTiles;
-use trail_calc::import::ch1903::wgs84_to_lv95;
 use trail_calc::import::region;
 use trail_calc::view::{sample_dem, view_scores, ViewGrid, CELL_M};
 
@@ -56,14 +56,15 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
     }
     let dem = args.dem.unwrap_or_else(|| data.join("raw/alti3d"));
     let b = region(&args.region).ok_or("unknown region")?.bbox;
-    // All four corners: the WGS84 bbox is not axis-aligned in LV95. Snapped out to whole km.
+    let crs = Crs::Lv95; // shortcut: CH only until regions carry their Crs (Task 5)
+                         // All four corners: the WGS84 bbox is not axis-aligned in the grid. Snapped out to whole km.
     let c = [
         (b.min_lat, b.min_lon),
         (b.min_lat, b.max_lon),
         (b.max_lat, b.min_lon),
         (b.max_lat, b.max_lon),
     ]
-    .map(|(lat, lon)| wgs84_to_lv95(lat, lon));
+    .map(|(lat, lon)| crs.fwd(lat, lon));
     let km = |v: f64, up: bool| {
         if up {
             (v / 1000.0).ceil() * 1000.0
@@ -79,7 +80,7 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
 
     let t = Instant::now();
     let tiles = Alti3dTiles::open(&dem)?;
-    let z = sample_dem(&tiles, e0, n0, w, h);
+    let z = sample_dem(&tiles, crs, e0, n0, w, h);
     info!(w, h, tiles = tiles.tile_count(), decodes = tiles.decode_count(), elapsed = ?t.elapsed(), "dem sampled");
 
     let t = Instant::now();
@@ -87,6 +88,7 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
     info!(cells = v.iter().filter(|&&x| x > 0).count(), elapsed = ?t.elapsed(), "view scores");
 
     ViewGrid {
+        crs,
         e0,
         n0,
         cell: CELL_M,

@@ -689,6 +689,7 @@ mod tests {
         let pick = |view: f32| {
             let g = graph();
             g.set_view(&ViewGrid {
+                crs: crate::crs::Crs::Lv95,
                 e0,
                 n0,
                 cell,

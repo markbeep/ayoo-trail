@@ -9,7 +9,7 @@ use std::path::Path;
 
 use rayon::prelude::*;
 
-use crate::import::ch1903::wgs84_to_lv95;
+use crate::crs::Crs;
 use crate::import::dem::ElevationSource;
 
 pub const CELL_M: f64 = 100.0;
@@ -23,11 +23,14 @@ const NEAR_M: f64 = 300.0;
 /// Curvature drop with refraction, d²(1 − k) / 2R.
 const R_EARTH_M: f64 = 6_371_000.0;
 const K_REFRACT: f64 = 0.13;
-const MAGIC: &[u8; 8] = b"AYVIEW01";
+/// v2 adds a `crs` byte (padded to 8) after the magic; v1 files read as LV95.
+const MAGIC: &[u8; 8] = b"AYVIEW02";
+const MAGIC_V1: &[u8; 8] = b"AYVIEW01";
 
-/// View scores on an LV95 grid, north row first. 0 = no data, 1..=255 low to high view.
+/// View scores on a metric grid in `crs`, north row first. 0 = no data, 1..=255 low to high view.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ViewGrid {
+    pub crs: Crs,
     /// West and north edges of the grid.
     pub e0: f64,
     pub n0: f64,
@@ -38,7 +41,7 @@ pub struct ViewGrid {
 }
 
 impl ViewGrid {
-    /// Score of the cell holding an LV95 point, None outside the grid or without data.
+    /// Score of the cell holding a grid point, None outside the grid or without data.
     pub fn at(&self, e: f64, n: f64) -> Option<u8> {
         let x = ((e - self.e0) / self.cell).floor();
         let y = ((self.n0 - n) / self.cell).floor();
@@ -50,7 +53,7 @@ impl ViewGrid {
     }
 
     pub fn at_wgs84(&self, lat: f64, lon: f64) -> Option<u8> {
-        let (e, n) = wgs84_to_lv95(lat, lon);
+        let (e, n) = self.crs.fwd(lat, lon);
         self.at(e, n)
     }
 
@@ -92,6 +95,7 @@ impl ViewGrid {
     pub fn write(&self, path: &Path) -> io::Result<()> {
         let mut f = io::BufWriter::new(std::fs::File::create(path)?);
         f.write_all(MAGIC)?;
+        f.write_all(&[self.crs as u8, 0, 0, 0, 0, 0, 0, 0])?;
         for x in [self.e0, self.n0, self.cell] {
             f.write_all(&x.to_le_bytes())?;
         }
@@ -105,22 +109,28 @@ impl ViewGrid {
         let mut b = Vec::new();
         std::fs::File::open(path)?.read_to_end(&mut b)?;
         let bad = || io::Error::new(io::ErrorKind::InvalidData, "not a view.bin");
-        if b.len() < 40 || &b[..8] != MAGIC {
+        let (crs, o) = match b.get(..8) {
+            Some(m) if m == MAGIC_V1 => (Crs::Lv95, 8),
+            Some(m) if m == MAGIC && b.len() >= 16 => (Crs::from_u8(b[8]).ok_or_else(bad)?, 16),
+            _ => return Err(bad()),
+        };
+        if b.len() < o + 32 {
             return Err(bad());
         }
-        let f = |i: usize| f64::from_le_bytes(b[i..i + 8].try_into().unwrap());
-        let u = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap()) as usize;
-        let (w, h) = (u(32), u(36));
-        if b.len() != 40 + w * h {
+        let f = |i: usize| f64::from_le_bytes(b[o + i..o + i + 8].try_into().unwrap());
+        let u = |i: usize| u32::from_le_bytes(b[o + i..o + i + 4].try_into().unwrap()) as usize;
+        let (w, h) = (u(24), u(28));
+        if b.len() != o + 32 + w * h {
             return Err(bad());
         }
         Ok(ViewGrid {
-            e0: f(8),
-            n0: f(16),
-            cell: f(24),
+            crs,
+            e0: f(0),
+            n0: f(8),
+            cell: f(16),
             w,
             h,
-            v: b[40..].to_vec(),
+            v: b[o + 32..].to_vec(),
         })
     }
 }
@@ -147,9 +157,16 @@ pub fn ramp(v: u8) -> [u8; 4] {
     std::array::from_fn(|k| (a.1[k] + (b.1[k] - a.1[k]) * t).round() as u8)
 }
 
-/// Elevation at each cell centre (NaN without data), sampled in 1 km blocks so each
-/// swissALTI3D tile is decoded once when `e0`/`n0` lie on the kilometre grid.
-pub fn sample_dem(src: &dyn ElevationSource, e0: f64, n0: f64, w: usize, h: usize) -> Vec<f32> {
+/// Elevation at each cell centre of a `crs` grid (NaN without data), sampled in 1 km blocks
+/// so each swissALTI3D tile is decoded once when `e0`/`n0` lie on the kilometre grid.
+pub fn sample_dem(
+    src: &dyn ElevationSource,
+    crs: Crs,
+    e0: f64,
+    n0: f64,
+    w: usize,
+    h: usize,
+) -> Vec<f32> {
     const B: usize = (1000.0 / CELL_M) as usize;
     let (bw, bh) = (w.div_ceil(B), h.div_ceil(B));
     let blocks: Vec<Vec<(usize, f32)>> = (0..bw * bh)
@@ -163,7 +180,7 @@ pub fn sample_dem(src: &dyn ElevationSource, e0: f64, n0: f64, w: usize, h: usiz
                         e0 + (x as f64 + 0.5) * CELL_M,
                         n0 - (y as f64 + 0.5) * CELL_M,
                     );
-                    out.push((y * w + x, src.sample_lv95(e, n).unwrap_or(f32::NAN)));
+                    out.push((y * w + x, src.sample_native(crs, e, n).unwrap_or(f32::NAN)));
                 }
             }
             out
@@ -273,6 +290,7 @@ mod tests {
         // A 20 km grid around Wattwil, best view everywhere.
         let (e, n) = wgs84_to_lv95(47.3, 9.09);
         let g = ViewGrid {
+            crs: Crs::Lv95,
             e0: e - 10_000.0,
             n0: n + 10_000.0,
             cell: CELL_M,
@@ -294,8 +312,47 @@ mod tests {
     }
 
     #[test]
+    fn reads_v1_grid_as_lv95() {
+        let mut b = b"AYVIEW01".to_vec();
+        for x in [2_700_000.0f64, 1_250_000.0, CELL_M] {
+            b.extend(x.to_le_bytes());
+        }
+        b.extend(2u32.to_le_bytes());
+        b.extend(1u32.to_le_bytes());
+        b.extend([7, 9]);
+        let p = std::env::temp_dir().join(format!("view-v1-{}.bin", std::process::id()));
+        std::fs::write(&p, &b).unwrap();
+        let r = ViewGrid::open(&p).unwrap();
+        std::fs::remove_file(&p).ok();
+        assert_eq!(r.crs, Crs::Lv95);
+        assert_eq!(r.at(2_700_150.0, 1_249_950.0), Some(9));
+    }
+
+    #[test]
+    fn utm_grid_round_trips() {
+        // Cell (1, 1) holds both e=500000, n=5316300 and 48N 9E (n=5316300.224).
+        let g = ViewGrid {
+            crs: Crs::Utm32,
+            e0: 499_850.0,
+            n0: 5_316_450.0,
+            cell: CELL_M,
+            w: 3,
+            h: 3,
+            v: (1..=9).collect(),
+        };
+        let p = std::env::temp_dir().join(format!("view-utm-{}.bin", std::process::id()));
+        g.write(&p).unwrap();
+        let r = ViewGrid::open(&p).unwrap();
+        std::fs::remove_file(&p).ok();
+        assert_eq!(r, g);
+        assert_eq!(r.at(500_000.0, 5_316_300.0), Some(5));
+        assert_eq!(r.at_wgs84(48.0, 9.0), Some(5));
+    }
+
+    #[test]
     fn file_round_trip_and_lookup() {
         let g = ViewGrid {
+            crs: Crs::Lv95,
             e0: 2_700_000.0,
             n0: 1_250_000.0,
             cell: CELL_M,

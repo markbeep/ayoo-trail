@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use trail_calc::crs::Crs;
 use trail_calc::graph::{flags, EdgeAttrs, Graph, GraphWriter, LatLon, GRADE_BANDS};
 use trail_calc::import::alti3d::Alti3dTiles;
 use trail_calc::import::ch1903::{lv95_to_wgs84, wgs84_to_lv95};
@@ -123,7 +124,12 @@ fn apply_dem_sets_z_and_slope() {
 struct Surface<F>(F);
 
 impl<F: Fn(f64, f64) -> f32 + Sync> ElevationSource for Surface<F> {
-    fn sample_lv95(&self, e: f64, n: f64) -> Option<f32> {
+    fn sample(&self, lat: f64, lon: f64) -> Option<f32> {
+        let (e, n) = wgs84_to_lv95(lat, lon);
+        Some((self.0)(e, n))
+    }
+    fn sample_native(&self, crs: Crs, e: f64, n: f64) -> Option<f32> {
+        assert_eq!(crs, Crs::Lv95);
         Some((self.0)(e, n))
     }
     fn source_id(&self) -> u8 {
