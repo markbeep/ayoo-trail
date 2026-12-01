@@ -25,6 +25,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
+if curl -sf "$URL/api/health" >/dev/null 2>&1; then echo "port $PORT already answers; stop that server first" >&2; exit 1; fi
 BIND=127.0.0.1:$PORT DATA_DIR="$DIR" ./target/release/trail-calc-server >"$LOG" 2>&1 &
 SERVER_PID=$!
 up=0
@@ -32,7 +33,7 @@ for _ in $(seq 1 240); do
   if curl -sf "$URL/api/health" >/dev/null 2>&1; then up=1; break; fi
   sleep 0.5
 done
-if [ "$up" -ne 1 ]; then echo "server did not become healthy" >&2; cat "$LOG" >&2; exit 1; fi
+if [ "$up" -ne 1 ] || ! kill -0 "$SERVER_PID" 2>/dev/null; then echo "server did not become healthy" >&2; cat "$LOG" >&2; exit 1; fi
 
 # Writes every response to $1 (a dir): JSON key-sorted with the HTTP status, tiles as raw bytes.
 fetch_all() {
@@ -68,12 +69,19 @@ case "$MODE" in
     rm -rf "$OUT/responses"
     fetch_all "$OUT/responses"
     ./target/release/trail-calc-import --region demo --out "$OUT/demo-graph.bin" --force
+    # a baseline of errors is useless
+    if grep -L '"http":200' "$OUT"/responses/gen-*.json | grep -q . || grep -vq '^200$' "$OUT"/responses/tile-*.status; then
+      echo "record: non-200 response, see $OUT/responses" >&2; exit 1
+    fi
     echo "recorded $(ls "$OUT/responses" | wc -l) files; statuses:"
     grep -h '"http"' "$OUT"/responses/gen-*.json | sort | uniq -c
     ;;
   compare)
     fetch_all "$OUT/current"
-    diff -r "$OUT/responses" "$OUT/current" && echo "baseline identical"
+    ./target/release/trail-calc-import --region demo --out "$OUT/current/demo-graph.bin" --force
+    diff -r -x demo-graph.bin -x town.bin -x roads.bin "$OUT/responses" "$OUT/current"
+    cmp "$OUT/demo-graph.bin" "$OUT/current/demo-graph.bin"
+    echo "baseline identical"
     ;;
   *) echo "usage: $0 record|compare [graph-dir]" >&2; exit 2 ;;
 esac
