@@ -4,6 +4,7 @@
 //! snapping), `cost` (profile and scoring), `route` (forward A* and route
 //! assembly), `generate` (loops), `import` (offline OSM importer) and `server` (the web shell).
 
+pub mod cells;
 pub mod cost;
 pub mod crs;
 pub mod generate;

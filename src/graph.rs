@@ -370,11 +370,12 @@ fn layout(c: Counts) -> Layout {
 
 // ---------------------------------------------------------------- writer
 
-struct StagedEdge {
-    from: u32,
-    to: u32,
-    attrs: EdgeAttrs,
-    geometry: Vec<(f64, f64, f32)>,
+#[derive(Debug, Clone)]
+pub struct StagedEdge {
+    pub from: u32,
+    pub to: u32,
+    pub attrs: EdgeAttrs,
+    pub geometry: Vec<(f64, f64, f32)>,
 }
 
 /// Staged graph builder. Geometry stays per edge so later passes can rewrite
@@ -429,6 +430,14 @@ impl GraphWriter {
         (self.edges.len() - 1) as u32
     }
 
+    pub fn osm_date(&self) -> i64 {
+        self.osm_date
+    }
+
+    pub fn dem_source(&self) -> u8 {
+        self.dem_source
+    }
+
     pub fn node_count(&self) -> usize {
         self.nodes.len()
     }
@@ -441,8 +450,26 @@ impl GraphWriter {
         self.nodes[n as usize].0
     }
 
+    pub fn node_elev(&self, n: u32) -> f32 {
+        self.nodes[n as usize].1
+    }
+
     pub fn set_node_elev(&mut self, n: u32, elev_m: f32) {
         self.nodes[n as usize].1 = elev_m;
+    }
+
+    pub fn anchors(&self) -> &[Anchor] {
+        &self.anchors
+    }
+
+    pub fn replace_edges(&mut self, edges: Vec<StagedEdge>) {
+        for e in &edges {
+            assert!(
+                (e.from as usize) < self.nodes.len() && (e.to as usize) < self.nodes.len(),
+                "replace_edges: node id out of range"
+            );
+        }
+        self.edges = edges;
     }
 
     pub fn edge_endpoints(&self, e: u32) -> (u32, u32) {
