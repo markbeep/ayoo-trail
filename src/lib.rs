@@ -5,6 +5,7 @@
 //! assembly), `generate` (loops), `import` (offline OSM importer) and `server` (the web shell).
 
 pub mod cost;
+pub mod crs;
 pub mod generate;
 pub mod geodesy;
 pub mod graph;
