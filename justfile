@@ -84,14 +84,20 @@ data REGION="demo":
     fetch() { [ -f "$2" ] || { curl -fL --retry 3 -o "$2.part" "$1" && mv "$2.part" "$2"; }; }
     if [ "$region" = de ]; then
       fetch https://download.geofabrik.de/europe/germany-latest.osm.pbf "$raw/germany-latest.osm.pbf"
-      # GLO-30 1° tiles N47–N55 × E005–E015 (ADR 0022). Sea-only tiles do not exist (S3 answers 4xx,
-      # curl exit 22); skip those, abort on any other failure.
+      # GLO-30 1° tiles N47–N55 × E005–E015 (ADR 0022). Sea-only tiles do not exist (S3 answers
+      # 403/404); skip those, abort on any other status or curl error.
       mkdir -p "$raw/glo30"
       for lat in $(seq 47 55); do
         for lon in $(seq 5 15); do
           n=$(printf 'Copernicus_DSM_COG_10_N%02d_00_E%03d_00_DEM' "$lat" "$lon")
-          fetch "https://copernicus-dem-30m.s3.amazonaws.com/$n/$n.tif" "$raw/glo30/$n.tif" \
-            || { rc=$?; rm -f "$raw/glo30/$n.tif.part"; [ "$rc" -eq 22 ] || exit "$rc"; echo "GLO-30: no tile $n, skipped" >&2; }
+          f="$raw/glo30/$n.tif"
+          [ -f "$f" ] && continue
+          code=$(curl -sSL --retry 3 -o "$f.part" -w '%{http_code}' "https://copernicus-dem-30m.s3.amazonaws.com/$n/$n.tif")
+          case "$code" in
+            200) mv "$f.part" "$f" ;;
+            403 | 404) rm -f "$f.part"; echo "GLO-30: no tile $n (HTTP $code), skipped" >&2 ;;
+            *) rm -f "$f.part"; echo "GLO-30: $n failed with HTTP $code" >&2; exit 1 ;;
+          esac
         done
       done
       if [ ! -f "$raw/gtfs-de/stop_times.txt" ]; then
