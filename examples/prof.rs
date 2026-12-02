@@ -1,17 +1,17 @@
-//! Generation timings on the CH graph: `cargo build --release --example prof &&
+//! Generation timings on the cell map: `cargo build --release --example prof &&
 //! RAYON_NUM_THREADS=1 ./target/release/examples/prof` (KM=20 by default).
 
 use std::path::Path;
 use std::time::Instant;
 
+use trail_calc::assemble::assemble_around;
 use trail_calc::cost::Profile;
 use trail_calc::generate::{generate, ClimbGoal, GenerateRequest};
-use trail_calc::graph::{Graph, LatLon};
+use trail_calc::graph::LatLon;
 use trail_calc::route::route_stats;
+use trail_calc::world::MARGIN;
 
 fn main() {
-    let g = Graph::open(Path::new("data/ch/graph.bin")).unwrap();
-    g.main_component(Profile::default().access());
     let km: f64 = std::env::var("KM")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -23,6 +23,11 @@ fn main() {
         ("Geneva", 46.2044, 6.1432),
     ];
     for (name, lat, lon) in places {
+        let start = LatLon { lat, lon };
+        let g = assemble_around(Path::new("data/cells"), start, MARGIN * 0.5 * km * 1000.0)
+            .unwrap()
+            .unwrap();
+        g.main_component(Profile::default().access());
         for climb in [
             None,
             Some(ClimbGoal {
@@ -31,7 +36,7 @@ fn main() {
             }),
         ] {
             let req = GenerateRequest {
-                start: LatLon { lat, lon },
+                start,
                 stops: vec![],
                 distance_m: km * 1000.0,
                 climb,
