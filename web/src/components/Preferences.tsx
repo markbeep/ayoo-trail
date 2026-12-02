@@ -1,4 +1,4 @@
-// Preferences under the score bars (ADR 0008, D27's "explain, then adjust"): one row per bar, named
+// Preferences under the score bars (ADR 0008, 0063's "explain, then adjust"): one row per bar, named
 // as the bar; tapping a row opens its controls inline. Without a route the same rows show without bars.
 import { createSignal, For, Show, type Element } from "solid-js";
 import { ChevronDown } from "@lucide/solid";
@@ -110,7 +110,7 @@ const PENALTY_ROWS: { k: keyof Penalties; label: string; scale: SliderScale; ton
 export function Preferences(props: {
   /** The route's bars; without them the rows show only their values. */
   bars?: BreakdownItem[];
-  /** Ramp step (0–4) per term at the hovered point, to colour the fills (D61). */
+  /** Ramp step (0–4) per term at the hovered point, to colour the fills (ADR 0097). */
   colorOf?: (k: TermKey) => number | undefined;
   heading?: Element;
 }) {

@@ -48,7 +48,7 @@
   --route-casing: #ffffff;
   /* Your-location dot: the platform convention blue, kept apart from the red route. */
   --here: #1a8cff;
-  /* Cost-per-meter ramp for the "color by cost" debug view, cheap to expensive (D54). */
+  /* Cost-per-meter ramp for the "color by cost" debug view, cheap to expensive (ADR 0090). */
   --cost-1: #2f8a57;
   --cost-2: #9bb53a;
   --cost-3: #e0a92a;
@@ -172,7 +172,7 @@ input { caret-color: var(--signal); }
 .primary:hover { background: var(--signal-deep); }
 .primary:active { background: var(--signal-deep); }
 .primary:disabled { cursor: progress; background: var(--signal-deep); }
-/* No start yet (D111): plainly not pressable. */
+/* No start yet (ADR 0147): plainly not pressable. */
 .primary:disabled:not([aria-busy="true"]) { cursor: not-allowed; background: var(--well); color: var(--muted); border: 1px solid var(--line); }
 .spin { animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -343,7 +343,7 @@ input { caret-color: var(--signal); }
     transition: height .38s cubic-bezier(.2, .8, .2, 1);
     padding-bottom: env(safe-area-inset-bottom);
   }
-  /* Closed: only the pull tab, above the home indicator (D58). */
+  /* Closed: only the pull tab, above the home indicator (ADR 0094). */
   .panel[data-snap="closed"] { height: calc(var(--tab-h) + env(safe-area-inset-bottom)); }
   .panel[data-snap="closed"] .panel-scroll { visibility: hidden; }
   .panel[data-snap="half"] { height: 52dvh; }
@@ -366,12 +366,12 @@ input { caret-color: var(--signal); }
   .pref-row { grid-template-columns: 104px 1fr 26px 58px 14px; }
 }
 
-/* Numbers about to be replaced by a live refresh fade, so they don't read as the setting's effect (D75). */
+/* Numbers about to be replaced by a live refresh fade, so they don't read as the setting's effect (ADR 0111). */
 .route-card :is(.score, .pref-row), .tiles { transition: opacity .2s; }
 .route-card.refreshing :is(.score, .pref-row) { opacity: .35; }
 .updating { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; color: var(--ink); }
 
-/* ---------- drag editing and cost view (D54) ---------- */
+/* ---------- drag editing and cost view (ADR 0090) ---------- */
 /* Ends map edit mode (ADR 0011); top centre, clear of the brand, map tools and sheet. */
 .rc-edit {
   height: 30px; flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px;
@@ -409,7 +409,7 @@ input { caret-color: var(--signal); }
 .tlm-key.off { margin-left: 12px; background: var(--tlm-off); }
 .cost-legend strong { font-weight: 800; color: var(--ink); }
 
-/* ---------- start search (D57) ---------- */
+/* ---------- start search (ADR 0093) ---------- */
 .start-field { padding-right: 2px; cursor: text; }
 .start-input { min-width: 0; height: 32px; border: 0; background: transparent; font: inherit; font-weight: 700; color: inherit; -webkit-appearance: none; appearance: none; }
 .start-input::placeholder { color: var(--muted); font-weight: 500; }
@@ -429,7 +429,7 @@ input { caret-color: var(--signal); }
 .start-empty { padding: 6px 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
 .why-here { font-weight: 600; }
 
-/* Webcam and SchweizMobil popups (D102, D103). */
+/* Webcam and SchweizMobil popups (ADR 0138, 0139). */
 .maplibregl-popup-content { border-radius: 0 !important; border: 1px solid var(--ink); box-shadow: none !important; }
 .info-pop { display: grid; gap: 5px; font-family: var(--font); color: var(--ink); font-size: 13px; }
 .info-pop a { color: var(--ink); font-weight: 700; }

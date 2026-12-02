@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# ayoo: one small image with both binaries and the built client (D11, D17).
+# ayoo: one small image with both binaries and the built client (ADR 0047, 0053).
 # The graph is not baked in: mount it at /data, one shard directory per region (/data/<shard>/graph.bin, optional view.bin, town.bin, roads.bin and transit.bin), so it can be rebuilt independently.
 
 # glibc, matching the lockfile: the Solid compiler ships native binaries per libc.

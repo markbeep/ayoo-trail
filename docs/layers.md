@@ -93,7 +93,7 @@ License conclusions checked on this date:
 ## Towns and loud roads overlays (ADR 0019)
 
 - **Source**: the same OSM data as the `urban` and `traffic` terms. Towns are the
-  settlement polygons of at least 1 ha (D77). Roads are tertiary, secondary,
+  settlement polygons of at least 1 ha (ADR 0113). Roads are tertiary, secondary,
   primary, trunk and motorway ways (and their `_link`s). Trunk and motorway roads
   aren't walkable, so they are kept only as noise lines (`OsmExtras.loud_roads`)
   and never become graph edges.
@@ -148,8 +148,8 @@ License conclusions checked on this date:
   keep the distance to the skyline, the point of maximum elevation angle.
 - **Derivation**: 100 m LV95 grid over the region. Viewshed score = mean of the
   log-scaled skyline distances, stored as one `u8` per cell in `data/view.bin`
-  ("how far you see", D100). Ridges and peaks stand out, valleys are dark.
-- **Use (D100)**: a map overlay (`/api/tiles/view/{z}/{x}/{y}.png`, red =
+  ("how far you see", ADR 0136). Ridges and peaks stand out, valleys are dark.
+- **Use (ADR 0136)**: a map overlay (`/api/tiles/view/{z}/{x}/{y}.png`, red =
   excellent), and a cost term `view` (default weight 0) sampled per edge at
   server start, so no graph re-import. With the weight up, vias also lean to
   high-view nodes.
@@ -162,13 +162,13 @@ License conclusions checked on this date:
 
 ## Webcams and photos
 
-- **Webcams (D102)**: Windy Webcams API v3, free tier, key in
+- **Webcams (ADR 0138)**: Windy Webcams API v3, free tier, key in
   `WINDY_API_KEY`. The server proxies `GET /api/webcams?bbox=` (the key stays
   private) and caches for 5 minutes, because free image URLs expire after about
   10 minutes. On the map: pins at zoom ≥ 10. A pin opens a popup with the preview
   image (not stretched) and a link to the Windy page, with the "Webcams
   provided by windy.com" credit.
-- **SchweizMobil routes (D103)**: geo.admin.ch WMTS `ch.astra.wanderland`
+- **SchweizMobil routes (ADR 0139)**: geo.admin.ch WMTS `ch.astra.wanderland`
   (hiking only). A click runs geo.admin identify (`chmobil_route_number`,
   `chmobil_title`) and lists the routes, each linking to its schweizmobil.ch page.
 - **Hikr**: no API; deferred (Q27).

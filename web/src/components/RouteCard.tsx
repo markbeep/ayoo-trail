@@ -41,7 +41,7 @@ export function RouteCard(props: { route: Route; label: { name: string; star: st
   const zRange = (): [number, number] => { const zs = r().geometry.coordinates.map((c) => c[2]); return [Math.min(...zs), Math.max(...zs)]; };
   /** Surface bytes on this route, in legend order. */
   const surfacesHere = () => [...new Set(r().surface ?? [])].map((s) => Math.min(s, 7)).sort((a, b) => a - b);
-  /** Each term at the hovered point (D61), or null when nothing is hovered. */
+  /** Each term at the hovered point (ADR 0097), or null when nothing is hovered. */
   const termsHere = () => {
     const i = hoverIndex(), ts = r().terms;
     if (colorBy() !== "cost" || i === null || !ts?.length) return null;

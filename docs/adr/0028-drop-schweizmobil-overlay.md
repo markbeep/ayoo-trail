@@ -5,7 +5,7 @@ on Marked trails. Remove the SchweizMobil hiking overlay").
 
 ## Decision
 
-- The "SchweizMobil hiking" overlay (D103) is removed: its raster layer, the route logos and the
+- The "SchweizMobil hiking" overlay (ADR 0139) is removed: its raster layer, the route logos and the
   click popup that linked to schweizmobil.ch. "Marked trails" (swisstopo Wanderwege plus
   Waymarked Trails) already draws those routes.
 - Stored or shared overlay lists that still name `schweizmobil` are ignored.

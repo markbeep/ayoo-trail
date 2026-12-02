@@ -120,7 +120,7 @@ export function MapView(props: { padding: () => { left: number; right: number; t
     void c.setColoring(untrack(colorBy));
     void c.setSlopeMax(untrack(slopeMax));
     const s0 = untrack(start);
-    // No default start (D111): show the whole graph until one is picked.
+    // No default start (ADR 0147): show the whole graph until one is picked.
     if (s0) c.flyTo(s0, 12);
     void getHealth().then((h) => {
       setCoverage(h.bbox);

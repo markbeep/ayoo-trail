@@ -317,7 +317,7 @@ export function createRequestController(deps: RequestDeps) {
       if (!isCurrent()) return;
       let all = rs;
       if (opts.keepOpen) {
-        // Generated loops are re-picked; edited copies keep their points and re-route under the new settings (D101).
+        // Generated loops are re-picked; edited copies keep their points and re-route under the new settings (ADR 0137).
         const copies = await Promise.all(
           deps.getRoutes()
             .filter((x) => x.copyOf)

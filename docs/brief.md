@@ -80,7 +80,7 @@ Grouped as the owner described them. None of this is scoped or prioritized yet.
 
 | Feature | Notes |
 |---|---|
-| Viewshed score | 360° visibility from a point; rewards ridges and peaks. Overlay and cost term (D100). |
+| Viewshed score | 360° visibility from a point; rewards ridges and peaks. Overlay and cost term (ADR 0136). |
 | Forest cover | Prefer forest. |
 | Surface | Prefer gravel/dirt over asphalt. |
 | Technicality | Official hiking difficulty scale (e.g. Swiss T1–T6 / SchweizMobil) and/or derived from OSM tags and imagery (roots, rock, smooth gravel). |
@@ -95,7 +95,7 @@ Grouped as the owner described them. None of this is scoped or prioritized yet.
 
 | Feature | Notes |
 |---|---|
-| Webcams and photos | Along the route, to judge how it looks. Webcams from Windy (D102) and SchweizMobil routes (D103) as clickable map layers; hikr is open (Q27). |
+| Webcams and photos | Along the route, to judge how it looks. Webcams from Windy (ADR 0138) and SchweizMobil routes (ADR 0139) as clickable map layers; hikr is open (Q27). |
 
 ### Route quality
 
@@ -113,8 +113,8 @@ Grouped as the owner described them. None of this is scoped or prioritized yet.
 
 | Feature | Notes |
 |---|---|
-| Weight sliders | Per layer. Built as typed multipliers with avoid/prefer (D106). |
-| Exclusion markers | Point plus radius ("I've already run here"), lowers the score nearby. Built as avoid/prefer areas, soft or hard (D90, D97). |
+| Weight sliders | Per layer. Built as typed multipliers with avoid/prefer (ADR 0142). |
+| Exclusion markers | Point plus radius ("I've already run here"), lowers the score nearby. Built as avoid/prefer areas, soft or hard (ADR 0126, 0133). |
 | Drag-to-edit | Move route points, with live score/cost (gpx.studio-like). |
 
 ## Owner's rough approach
@@ -133,7 +133,7 @@ Owner expects to focus on route planning/editing first and add layers after.
 
 [zill](https://github.com/markbeep/zill), the owner's Zig + WASM routing tool over a
 Swiss walkable graph, is reference material only; ayoo is a fresh Rust
-implementation (D10).
+implementation (ADR 0046).
 
 ## Inspirations / prior art
 
@@ -144,7 +144,7 @@ MeteoSwiss snow map, SLF, OSM.
 
 ## Open questions
 
-Answered questions are recorded as ADRs in `docs/adr/` (D1–D116 in `docs/decisions.md`).
+Answered questions are recorded as ADRs in `docs/adr/` (ADR 0037–0152 in `docs/decisions.md`).
 
 | Q | Question | State |
 |---|---|---|
@@ -155,4 +155,4 @@ Answered questions are recorded as ADRs in `docs/adr/` (D1–D116 in `docs/decis
 | Q31 | On phones, should "Done" put the sheet back where it was before editing? Today it stays at peek (ADR 0011) | open |
 | Q32 | Which GTFS feed(s) for Hungary's Travel time layer? Found 2026-12-01: (1) MÁV-Volán national bus, public, no registration, daily, `https://gtfs.kti.hu/public-gtfs/volanbusz_gtfs.zip` (101 MB, 2,797 intercity + 681 local routes, no trains); (2) BKK Budapest, public, `https://go.bkk.hu/api/static/v1/public-gtfs/budapest_gtfs.zip` (66 MB); (3) MÁV rail, free but only after registering a company name, address and phone at mavcsoport.hu/gtfs-igenybejelento, licence not stated. GYSEV (Sopron region rail) not found. `transit.bin` reads one feed today, so more than one needs a merge step. ADR 0025 ships `hu` without `transit.bin` | open |
 | Q33 | Satellite base map outside CH (ADR 0022 keeps swisstopo SWISSIMAGE CH-only). Options found 2026-12-01, third-party sources, terms to confirm: Esri World Imagery (global, sharp; ArcGIS Location Platform key, ~2 M free tiles/month, then paid); EOX Sentinel-2 cloudless (Europe-wide/global, keyless, 10 m so too coarse to check a trail exists; 2016 mosaic CC BY 4.0, later years CC BY-NC-SA 4.0); MapTiler Satellite (key, free tier non-commercial only); Mapbox Satellite (key, free tier, terms unchecked); national orthophotos per German state or Hungary (open in some states, not checked). Is ayoo commercial, and which one? | open |
-| Q25 | Generation speed target: low ms for ~20 km on 1–2 vCPU / ≤2 GB, cities too; 50–100 km may be slower. After D94, one thread, 15 km: Wattwil ~40 ms, Bichelsee ~30 ms, Geneva ~130 ms, Zürich HB ~190 ms (2–4× that with a climb target). Remaining idea: (4) bidirectional A* for the via-to-via legs. Hierarchies (CH/CCH) don't fit per-request weights and the 2 GB box | in progress — steps 1–3 done (D70, D94); 4 open; 5 dropped |
+| Q25 | Generation speed target: low ms for ~20 km on 1–2 vCPU / ≤2 GB, cities too; 50–100 km may be slower. After ADR 0130, one thread, 15 km: Wattwil ~40 ms, Bichelsee ~30 ms, Geneva ~130 ms, Zürich HB ~190 ms (2–4× that with a climb target). Remaining idea: (4) bidirectional A* for the via-to-via legs. Hierarchies (CH/CCH) don't fit per-request weights and the 2 GB box | in progress — steps 1–3 done (ADR 0106, 0130); 4 open; 5 dropped |

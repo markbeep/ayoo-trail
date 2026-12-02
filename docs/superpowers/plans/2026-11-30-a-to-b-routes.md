@@ -139,7 +139,7 @@ fn ab_must_pass_area_joins_the_route() {
     - `insert_vias(start, order, vias)` → `fn insert_between(fixed: &[Snap], extra: &[Snap]) -> Vec<Snap>`: cheapest straight-line insertion of each `extra` between consecutive `fixed` points, endpoints never move; returns the full sequence. The loop calls it with `[start, order…, start]` and strips the ends; the "no musts: keep seed order" early return stays in the loop caller.
     - `route_loop` → `fn route_seq(g, region, p, snaps: &[Snap], fixed: &[Snap], stem_from: Option<LatLon>) -> Option<Route>`; `stem_from: None` marks every edge as visited; `hold` covers every point in `fixed`. Loop passes `Some(start.pos)` and the musts.
     - `seed()` takes `ideal: impl Fn(f64) -> Vec<LatLon>` (via positions for scale `r`), `r0: f64`, and `assemble: impl Fn(&Profile, &[Snap]) -> Option<Route>` (free vias → full route) instead of `heading`/`bearings`/`musts`. The radius/pressure correction loop is unchanged. `Candidate.vias` keeps the free vias only.
-    - The sort / D87 filter / overlap dedup tail of `generate` becomes `fn pick(cands, req, p) -> Result<Vec<Candidate>, GenerateError>`, used by both modes.
+    - The sort / ADR 0123 filter / overlap dedup tail of `generate` becomes `fn pick(cands, req, p) -> Result<Vec<Candidate>, GenerateError>`, used by both modes.
   - `generate`: after snapping the start, `if !req.stops.is_empty() { return generate_path(g, req, start); }`.
   - `fn generate_path(g, req, start: Snap) -> Result<Vec<GeneratedRoute>, GenerateError>`:
     1. Snap each stop like `must_passes` does (home component, traversable, `SNAP_LIMIT_M`); failure → `StopUnreachable { index: i + 1 }`.

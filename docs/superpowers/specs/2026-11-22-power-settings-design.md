@@ -1,6 +1,6 @@
 # Power-user settings, no default start, Churfirsten must-pass loops, dense redesign — design
 
-Status: approved by the owner, 2026-11-22. Decisions D106–D112 in `docs/decisions.md`.
+Status: approved by the owner, 2026-11-22. Decisions ADR 0142–0148 in `docs/decisions.md`.
 
 ## Context
 
@@ -34,7 +34,7 @@ What blocks the Churfirsten case today (found in `src/generate.rs`, `src/route.r
   (new "no climb goal" state), all map areas removed, hardest trail back to the default T3.
 - Multiplier range ×0.001 … ×1000. Scrub: horizontal drag on a log scale (~×1.01 per px,
   Shift ×10 faster), a click without drag types, arrow keys step, commits on release so
-  live regeneration (D55) runs once per gesture.
+  live regeneration (ADR 0091) runs once per gesture.
 - Hills and Technical keep their shape controls (uphill/downhill gentle…steep; hardest
   trail + avoid…seek) and their × is strength only (≥ ×1). A negative exponent there would
   e.g. start preferring untagged trails.
@@ -46,7 +46,7 @@ What blocks the Churfirsten case today (found in `src/generate.rs`, `src/route.r
 ## Design
 
 ### Weights: signed exponents, shown as multipliers (server + client)
-Keep the API and share links in exponent form (`f^w`, D51); just widen it.
+Keep the API and share links in exponent form (`f^w`, ADR 0087); just widen it.
 - `src/cost.rs` `Profile::validate`: surface, official, forest, urban, traffic, view in
   `[-100, 100]`; slope, tech in `[0, 100]`. `MAX_WEIGHT` → 100. `term_minima`/`min_weighted`
   already take the min over the table, so the A* bound stays admissible for negative `w`.
@@ -129,7 +129,7 @@ overlap. Untagged ×1.3, climb discount and ranking weights stay fixed.
    `<script defer data-domain="ayoo.rkma.dev" src="https://plausible.rkma.dev/js/script.js"></script>`
    to `web/index.html` `<head>` (no test; check it loads in `just dev`).
 8. Impeccable redesign pass, then DESIGN.md.
-9. Docs: new D106+ in `docs/decisions.md` (each owner answer + my calls once approved),
+9. Docs: new ADR 0142+ in `docs/decisions.md` (each owner answer + my calls once approved),
    `docs/design.md` cost/generation/frontend sections; design spec at
    `docs/superpowers/specs/2026-11-22-power-settings-design.md`.
 

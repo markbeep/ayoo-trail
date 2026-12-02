@@ -1,6 +1,6 @@
 # 0030: Edits keep untouched legs
 
-Date: 2026-12-01. Source: owner. Refines D101/ADR 0011.
+Date: 2026-12-01. Source: owner. Refines ADR 0137/0011.
 
 ## Decision
 

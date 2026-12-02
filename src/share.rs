@@ -1,4 +1,4 @@
-//! Share links read on the server (D95, ADR 0006): the client's `?s=…&d=…` query turned back
+//! Share links read on the server (ADR 0131, 0006): the client's `?s=…&d=…` query turned back
 //! into the `/api/generate` body the client would send, so link previews can show the loop.
 //! Mirrors `web/src/url.ts` `decodeShare` and `web/src/api.ts`; range checks stay with the API.
 
@@ -34,7 +34,7 @@ const PENALTIES: [&str; 5] = [
 pub struct SharedLoop {
     /// Body for `POST /api/generate`.
     pub generate: Value,
-    /// Index of the selected loop, best first (D79).
+    /// Index of the selected loop, best first (ADR 0115).
     pub index: usize,
     /// Dragged waypoints of an edited copy, as `[{lat, lon}]`.
     pub wps: Option<Value>,

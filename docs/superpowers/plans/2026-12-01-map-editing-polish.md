@@ -10,7 +10,7 @@
 
 **Spec:** the owner's request of 2026-12-01 (six items) plus their answers, restated here as the spec:
 
-1. With Marked trails on, trails draw **above** the loops. Tapping the **already-selected** loop opens the marked-route popup (outside edit mode, D104). Tapping a candidate still selects it. The selected loop is drawn as a **hollow tube**: two thin edges with a gap (`line-gap-width`), and the marked trail shows inside the gap. The edges carry the Color-by colors. Applies only while Marked trails is on.
+1. With Marked trails on, trails draw **above** the loops. Tapping the **already-selected** loop opens the marked-route popup (outside edit mode, ADR 0140). Tapping a candidate still selects it. The selected loop is drawn as a **hollow tube**: two thin edges with a gap (`line-gap-width`), and the marked trail shows inside the gap. The edges carry the Color-by colors. Applies only while Marked trails is on.
 2. "Edit" moves into the route card header next to GPX/link. While editing, it inverts to an ink "Done" in the same spot. A full-width ink edit bar at the map top reads `Editing <loop name> · <hint>` with a Done button. It replaces the `.edit-done` pill and is the only Done visible on phones. Esc also exits.
 3. Inserting via C between A and B re-routes only A→C and C→B. Moving via i re-routes only the legs touching i. Removing via i re-routes only the merged leg. Every other leg keeps its geometry. Settings changes still re-route everything.
 4. Remove the "Towns" overlay (client only; the server tile layer and `town.bin` stay, because the "Away from towns" weight uses them).
@@ -80,7 +80,7 @@ Expected: all pass, clippy clean.
 
 - [ ] **Step 5: ADR + docs + commit**
 
-ADR 0030 (source: owner, 2026-12-01): "Edits re-route only the legs they touch: insert → the two new legs, move → the two legs at the via, remove → the merged leg. Every other leg keeps its geometry through `/api/route`'s `keep`. Settings changes re-route everything. Refines D101/ADR 0011." Update the `/api/route` row in `docs/design.md`.
+ADR 0030 (source: owner, 2026-12-01): "Edits re-route only the legs they touch: insert → the two new legs, move → the two legs at the via, remove → the merged leg. Every other leg keeps its geometry through `/api/route`'s `keep`. Settings changes re-route everything. Refines ADR 0137/0011." Update the `/api/route` row in `docs/design.md`.
 
 ```bash
 jj commit -m "feat(server): /api/route keeps given legs (ADR 0030)"

@@ -38,7 +38,7 @@ struct Trees {
     pred: Vec<(RouteStep, bool)>,
     /// Cost from each node to the start snap.
     to: Vec<f64>,
-    /// Meters along the `from` and `to` paths, for cost per meter (D82).
+    /// Meters along the `from` and `to` paths, for cost per meter (ADR 0118).
     from_len: Vec<f32>,
     to_len: Vec<f32>,
 }
@@ -74,7 +74,7 @@ thread_local! {
     static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch::default());
 }
 
-/// A via's network distance from the start may miss the wanted spoke length by this share (D94).
+/// A via's network distance from the start may miss the wanted spoke length by this share (ADR 0130).
 const SPOKE_BAND: f64 = 0.25;
 
 /// Grid cell size of the node index used to place via points.
@@ -357,11 +357,11 @@ impl<'g> Region<'g> {
         })
     }
 
-    /// Where to put a via point near `pt` (D82): the region node within `radius_m` whose
+    /// Where to put a via point near `pt` (ADR 0118): the region node within `radius_m` whose
     /// cheapest way out from the start and back costs least per meter under this climb
     /// pressure, so the via sits where the user's preferred terrain leads. Nodes whose path from
-    /// the start is about `spoke_m` long win, so the loop length fits sooner (D94). Peaks and
-    /// viewpoints don't pull it (D92). None when no reachable node is near.
+    /// the start is about `spoke_m` long win, so the loop length fits sooner (ADR 0130). Peaks and
+    /// viewpoints don't pull it (ADR 0128). None when no reachable node is near.
     #[cfg(test)]
     pub(crate) fn via_near(
         &self,
@@ -403,7 +403,7 @@ impl<'g> Region<'g> {
                         continue;
                     }
                     let Some(r) = ratio(v as usize) else { continue };
-                    // D100: with the view weight up, the via itself leans to a viewpoint.
+                    // ADR 0136: with the view weight up, the via itself leans to a viewpoint.
                     let r = r * node_view_factor(
                         self.g.node_view(self.global[v as usize]),
                         &self.profile.weights,
@@ -532,7 +532,7 @@ impl<'g> Region<'g> {
             let line = (q[0] - goal[0]).hypot(q[1] - goal[1]) * h_per_m;
             // The start as landmark: d(v, end) ≥ d(start, end) − d(start, v) and
             // ≥ d(v, start) − d(end, start). Penalties only raise costs, so both hold; a repeat
-            // penalty below 1 lowers them by at most that factor (D109).
+            // penalty below 1 lowers them by at most that factor (ADR 0145).
             line.max((f_end - tr.from[v as usize]) * landmark)
                 .max((tr.to[v as usize] - t_end) * landmark)
         };
@@ -738,7 +738,7 @@ mod tests {
 
     #[test]
     fn vias_prefer_nodes_about_a_spoke_away_from_the_start() {
-        // D94: in a 1 km search circle, the via's tree path from the start is within the band
+        // ADR 0130: in a 1 km search circle, the via's tree path from the start is within the band
         // of the wanted spoke length whenever such a node exists.
         let g = graph();
         let ll = |x: f64, y: f64| LatLon {

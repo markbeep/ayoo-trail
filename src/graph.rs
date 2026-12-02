@@ -159,7 +159,7 @@ pub struct EdgeAttrs {
     /// 0 none, 1..=3.
     pub official_category: u8,
     pub flags: u8,
-    /// 360° view score 1..=255 baked in at import from `view.bin` (D100, ADR 0026); 0 = no data.
+    /// 360° view score 1..=255 baked in at import from `view.bin` (ADR 0136, 0026); 0 = no data.
     pub view: u8,
 }
 
@@ -177,9 +177,9 @@ pub struct HotEdge {
     pub urban: u8,
     pub official_category: u8,
     pub flags: u8,
-    /// `Highway as u8` (D93).
+    /// `Highway as u8` (ADR 0129).
     pub highway: u8,
-    /// 360° view score 1..=255, 0 without `view.bin` (D100).
+    /// 360° view score 1..=255, 0 without `view.bin` (ADR 0136).
     pub view: u8,
 }
 
@@ -1240,7 +1240,7 @@ impl Graph {
         })
     }
 
-    /// View score of a node's cell, 0 without data (D100).
+    /// View score of a node's cell, 0 without data (ADR 0136).
     pub fn node_view(&self, n: u32) -> u8 {
         self.col::<u8>(self.layout.node_view, self.counts.nodes)[n as usize]
     }

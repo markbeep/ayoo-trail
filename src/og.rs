@@ -1,5 +1,5 @@
 //! Link-preview image of a shared loop (ADR 0006): the map's land colour, relief shading from
-//! Mapterhorn terrain, the 360° view overlay (D100) and the loop in the active-loop red, as a PNG.
+//! Mapterhorn terrain, the 360° view overlay (ADR 0136) and the loop in the active-loop red, as a PNG.
 
 use rayon::prelude::*;
 use std::collections::HashMap;

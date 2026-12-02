@@ -1,4 +1,4 @@
-//! Edge cost model, routing profile and route score (design §8, D31, D32, D35).
+//! Edge cost model, routing profile and route score (design §8, ADR 0067, 0068, ADR 0071).
 
 use serde::{Deserialize, Serialize};
 
@@ -6,7 +6,7 @@ use crate::geodesy::{closest_on_segment, haversine_m, LocalProjection};
 use crate::graph::{flags, Access, Direction, Graph, Highway, HotEdge, LatLon, GRADE_BANDS};
 
 /// Slope factors for the four descent bands, steepest first (<=-25, -25..-20, -20..-15,
-/// -15..-8 %), for gentle / any / steep (D45, D53). Starting points to tune (Q17).
+/// -15..-8 %), for gentle / any / steep (ADR 0081, 0089). Starting points to tune (Q17).
 const DESCENT_FACTORS: [[f32; 4]; 3] = [
     [2.5, 1.8, 1.8, 1.2],  // gentle
     [1.0, 1.0, 1.0, 1.0],  // any
@@ -18,22 +18,22 @@ const ASCENT_FACTORS: [[f32; 4]; 3] = [
     [1.0, 1.0, 1.0, 1.0],   // any
     [0.95, 0.9, 0.9, 0.95], // steep
 ];
-/// Cost per meter of a flat official forest trail; scores 100 (D32).
+/// Cost per meter of a flat official forest trail; scores 100 (ADR 0068).
 pub const SCORE_REFERENCE: f64 = 0.63;
 pub const EXCLUSION_PENALTY: f64 = 5.0;
-/// Cost multiplier inside a soft prefer area (D97). A starting point to tune.
+/// Cost multiplier inside a soft prefer area (ADR 0133). A starting point to tune.
 pub const PREFER_FACTOR: f64 = 0.5;
-/// Most must-pass areas per request: each one is a fixed via in every seed (D97).
+/// Most must-pass areas per request: each one is a fixed via in every seed (ADR 0133).
 pub const MAX_MUST: usize = 10;
-/// Largest weight exponent (D51, D106); the six plain terms may also go down to -MAX_WEIGHT.
+/// Largest weight exponent (ADR 0087, 0142); the six plain terms may also go down to -MAX_WEIGHT.
 pub const MAX_WEIGHT: f32 = 100.0;
 /// At full climb pressure, edge parts steeper than 8 % cost this share of their slope factor.
 const CLIMB_DISCOUNT: f32 = 0.8;
 
 const SURFACE_FACTORS: [f32; 8] = [2.0, 1.5, 1.1, 1.0, 0.95, 1.1, 1.2, 1.4];
-/// T1, T2, T3, T4+, untagged, for avoid / any / seek (D81). Untagged stays penalized either way.
+/// T1, T2, T3, T4+, untagged, for avoid / any / seek (ADR 0117). Untagged stays penalized either way.
 const TECH_FACTORS: [[f32; 5]; 3] = [
-    [1.0, 1.05, 1.15, 1.4, 1.3], // avoid (D31)
+    [1.0, 1.05, 1.15, 1.4, 1.3], // avoid (ADR 0067)
     [1.0, 1.0, 1.0, 1.0, 1.3],   // any
     [1.4, 1.15, 1.05, 1.0, 1.3], // seek
 ];
@@ -41,14 +41,14 @@ const OFFICIAL_FACTORS: [f32; 2] = [0.7, 1.0];
 const FOREST_FACTORS: [f32; 2] = [0.9, 1.0];
 const URBAN_FACTORS: [f32; 3] = [1.0, 1.3, 2.0];
 /// View factor at or above `VIEW_HI`; at or below `VIEW_LO` (and without data) it is 1.0, linear
-/// in between (D100). The range spans CH's typical scores (p10 55, median 93, peaks 225–240), so
+/// in between (ADR 0136). The range spans CH's typical scores (p10 55, median 93, peaks 225–240), so
 /// the term separates valleys from ridges. Starting points to tune, like Q17.
 const VIEW_BEST: f32 = 0.7;
 const VIEW_LO: u8 = 60;
 const VIEW_HI: u8 = 200;
 /// View score from which a stretch counts as "a wide view" in the bar's detail (~top 8 % of CH).
 pub const WIDE_VIEW: u8 = 160;
-/// Trails and minor ways, unclassified/residential, tertiary, secondary, primary (D93).
+/// Trails and minor ways, unclassified/residential, tertiary, secondary, primary (ADR 0129).
 const TRAFFIC_FACTORS: [f32; 5] = [1.0, 1.1, 1.3, 1.6, 2.0];
 
 /// `TRAFFIC_FACTORS` index for a `Highway` byte: busier road classes count more.
@@ -69,21 +69,21 @@ pub struct Weights {
     pub slope: f32,
     /// Strength on descent bands (ADR 0012); absent follows `slope`.
     pub slope_down: Option<f32>,
-    /// -1 gentle, 0 any, +1 steep, interpolated (D53).
+    /// -1 gentle, 0 any, +1 steep, interpolated (ADR 0089).
     pub uphill: f32,
     pub downhill: f32,
     pub surface: f32,
     pub tech: f32,
-    /// -1 avoid harder grades, 0 grade doesn't matter, +1 seek them, interpolated (D81).
+    /// -1 avoid harder grades, 0 grade doesn't matter, +1 seek them, interpolated (ADR 0117).
     pub technical: f32,
     pub official: f32,
     pub forest: f32,
     pub urban: f32,
-    /// Busy roads (D93).
+    /// Busy roads (ADR 0129).
     pub traffic: f32,
-    /// 360° view (D100); off by default.
+    /// 360° view (ADR 0136); off by default.
     pub view: f32,
-    /// 0..1, set by the generator to chase climb: steep edge parts get cheaper (D52).
+    /// 0..1, set by the generator to chase climb: steep edge parts get cheaper (ADR 0088).
     pub climb_pressure: f32,
 }
 
@@ -94,7 +94,7 @@ impl Weights {
     }
 
     /// Every exponent at 1 and no climb pressure, keeping the uphill/downhill/technical choice: the
-    /// scale score bars use, so they show the route rather than how much a term matters (D73).
+    /// scale score bars use, so they show the route rather than how much a term matters (ADR 0109).
     pub fn unit(&self) -> Weights {
         Weights {
             uphill: self.uphill,
@@ -133,9 +133,9 @@ pub enum ExclusionMode {
     Penalize,
     /// Hard avoid.
     Block,
-    /// Soft prefer: cheaper inside (D97).
+    /// Soft prefer: cheaper inside (ADR 0133).
     Prefer,
-    /// Hard prefer: loops must pass inside; no effect on edge cost (D97).
+    /// Hard prefer: loops must pass inside; no effect on edge cost (ADR 0133).
     Must,
 }
 
@@ -153,9 +153,9 @@ pub struct Profile {
     pub weights: Weights,
     pub max_sac: u8,
     pub exclude: Vec<Exclusion>,
-    /// Cost multiplier on edges the loop already used (D109).
+    /// Cost multiplier on edges the loop already used (ADR 0145).
     pub repeat: f64,
-    /// Soft avoid and soft prefer area multipliers (D97, D109).
+    /// Soft avoid and soft prefer area multipliers (ADR 0133, 0145).
     pub avoid_factor: f64,
     pub prefer_factor: f64,
     /// Edges this close to the start may be reused without penalty (the access stem).
@@ -197,7 +197,7 @@ pub enum ProfileError {
     BadExclusion,
 }
 
-/// `f^w` (D51): 0 ignores the term, 1 is the table value, 4 lets it dominate.
+/// `f^w` (ADR 0087): 0 ignores the term, 1 is the table value, 4 lets it dominate.
 fn weighted(f: f32, w: f32) -> f32 {
     f.powf(w)
 }
@@ -306,7 +306,7 @@ fn weighted_slope(w: &Weights) -> [f32; GRADE_BANDS] {
     })
 }
 
-/// Smallest weighted tech factor reachable under a `max_sac` limit (T1 … the limit, D81).
+/// Smallest weighted tech factor reachable under a `max_sac` limit (T1 … the limit, ADR 0117).
 pub fn best_tech_factor(w: &Weights, max_sac: u8) -> f32 {
     let row = blend(&TECH_FACTORS, w.technical);
     row[..(max_sac.clamp(1, 4) as usize)]
@@ -336,7 +336,7 @@ fn view_factor(v: u8) -> f32 {
     1.0 - (1.0 - VIEW_BEST) * s // v == 0 (no data) clamps to VIEW_LO: neutral
 }
 
-/// Weighted view factor of a node, for pulling vias toward views (D100).
+/// Weighted view factor of a node, for pulling vias toward views (ADR 0136).
 pub fn node_view_factor(v: u8, w: &Weights) -> f64 {
     weighted(view_factor(v), w.view) as f64
 }
@@ -612,8 +612,8 @@ pub fn edge_cost_with(
     })
 }
 
-/// D44: `100 * min(SCORE_REFERENCE / mean_factor_default, 1)^(1/6)`, the geometric mean over
-/// the six cost terms of D32's ratio. A monotone rescale, so rankings and slider stability stay.
+/// ADR 0080: `100 * min(SCORE_REFERENCE / mean_factor_default, 1)^(1/6)`, the geometric mean over
+/// the six cost terms of ADR 0068's ratio. A monotone rescale, so rankings and slider stability stay.
 pub fn score(mean_factor_default: f64) -> f32 {
     if !mean_factor_default.is_finite() || mean_factor_default <= 0.0 {
         return 0.0;

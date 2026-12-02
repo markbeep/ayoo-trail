@@ -14,7 +14,7 @@ Date: 2026-12-01. Source: owner.
 - **Route-mode toggle copy:** "Mapped ways" / "All OSM", the same in every country.
 - **Start search:** Photon (komoot) replaces swisstopo's SearchServer everywhere.
 - **Map:** swisstopo Topo, Satellite and the Wanderwege overlay stay CH-only. Waymarked
-  Trails hiking tiles are the trail overlay outside CH (D42), once its tile terms are checked
+  Trails hiking tiles are the trail overlay outside CH (ADR 0078), once its tile terms are checked
   (Q10).
 
 ## Builder's calls (inferences, to confirm)

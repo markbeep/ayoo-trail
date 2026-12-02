@@ -30,7 +30,7 @@ drag one point to adjust it, export the GPX.
 - Accounts, multi-user, database, billing.
 - Live (real-time) public transport. The Travel time layer (ADR 0002) uses a
   static Saturday timetable and never affects routing.
-- Mobile app, PWA/offline support, turn-by-turn navigation (D23).
+- Mobile app, PWA/offline support, turn-by-turn navigation (ADR 0059).
 - Cross-border loops. (Coverage outside Switzerland is now per-country shards, ADR 0021.)
 - Viewshed, POIs, webcams, photos, elevation-profile matching
   in the first usable version.
@@ -145,7 +145,7 @@ Sections are struct-of-arrays, each 8-byte aligned, read zero-copy.
 | Geometry | `f32 lat`, `f32 lon` pairs, referenced by edges |
 | Geometry Z | `i16 elev_m` per geometry vertex, parallel to Geometry |
 | Anchors | `f32 lat`, `f32 lon`, `u8 kind`, `f32 weight` |
-| Snap index (D50) | `u32 cell_first[cells+1]`, `u32 seg[k]` = global geometry index of a segment's first vertex |
+| Snap index (ADR 0086) | `u32 cell_first[cells+1]`, `u32 seg[k]` = global geometry index of a segment's first vertex |
 
 Each edge is stored once. Reverse traversal swaps gain and loss and inverts the
 slope sign; other attributes are symmetric. `official_category` is 0 for none
@@ -158,13 +158,13 @@ keys the cached connected components. Gain and loss
 accumulate with a 2 m vertical deadband to suppress DEM jitter and serve the
 climb statistics only. Edges are split at junctions only.
 
-`grade` is the slope histogram (D30): the share of the edge's length (sum 255)
+`grade` is the slope histogram (ADR 0066): the share of the edge's length (sum 255)
 in nine signed bands with symmetric edges, ≤ −25, −25…−20, −20…−15, −15…−8,
 −8…8, 8…15, 15…20, 20…25, ≥ 25 %, for the forward direction. Reverse
 traversal reads the array backwards. The DEM is sampled every ~10 m and the
 grade measured over ~25 m windows. Bridges and tunnels interpolate elevation
 between their endpoints instead of sampling the ground. `highway` is the OSM
-highway class (D31).
+highway class (ADR 0067).
 
 The snap index is a fixed grid of 250 m cells in the local projection at the
 bbox mid-latitude. `cells` follows from the header bbox, and `k` (header bytes
@@ -181,29 +181,29 @@ DEM to the runtime; it costs 2 bytes per vertex.
 Every edge gets `cost = length_m * product(factors)` for the direction of
 travel. The same function serves routing, generation scoring and drag editing.
 
-Defaults (each term is one typed multiplier in the settings table, D106; these
+Defaults (each term is one typed multiplier in the settings table, ADR 0142; these
 are starting points, tuned via the drag debugger):
 
 | Factor | Default |
 |---|---|
 | Slope | per grade band, length-weighted over the histogram: ≤ −25 %: 2.5; −25…−15: 1.8; −15…−8: 1.2; −8…8: 1.0; 8…20 up: 0.95; > 20 up: 1.0 |
 | Surface | asphalt 2.0, paved 1.5, compacted 1.1, gravel 1.0, dirt 0.95, grass 1.1, rock 1.2, unknown 1.4 |
-| Technicality | T1 1.0, T2 1.05, T3 1.15, T4 1.4 (excluded by default, `max_sac` 3, D35), missing tag on `path`/`bridleway` 1.3; other highway types default to T1 |
+| Technicality | T1 1.0, T2 1.05, T3 1.15, T4 1.4 (excluded by default, `max_sac` 3, ADR 0071), missing tag on `path`/`bridleway` 1.3; other highway types default to T1 |
 | Official trail | 0.7 |
 | Forest | 0.9 |
 | Urban | inside settlement 2.0, within 200 m 1.3 |
-| Quiet roads | unclassified/residential 1.1, tertiary 1.3, secondary 1.6, primary 2.0, everything else 1.0 (D93) |
-| Exclusion marker | soft avoid ×`avoid_factor` (default 5), soft prefer ×`prefer_factor` (default 0.5), or block (D109) |
-| Repeat | edges the loop already used ×`repeat` (default 5, 0.01–1000, D109) |
+| Quiet roads | unclassified/residential 1.1, tertiary 1.3, secondary 1.6, primary 2.0, everything else 1.0 (ADR 0129) |
+| Exclusion marker | soft avoid ×`avoid_factor` (default 5), soft prefer ×`prefer_factor` (default 0.5), or block (ADR 0145) |
+| Repeat | edges the loop already used ×`repeat` (default 5, 0.01–1000, ADR 0145) |
 
-Missing surface tags are inferred from the highway type (D31): roads →
+Missing surface tags are inferred from the highway type (ADR 0067): roads →
 asphalt, tracks from `tracktype` (grade1 paved … grade5 grass, none → gravel),
 paths and footways stay unknown. Inferred values carry a flag.
 
 Hard filters, applied before costing: sac above the profile maximum, motorway
 and trunk always, access restrictions, exclusion markers configured to block.
 
-A weight `w` raises a factor to `factor^w` (D51, D106): 0 disables the term, 1
+A weight `w` raises a factor to `factor^w` (ADR 0087, 0142): 0 disables the term, 1
 is the table value. Surface, official, forest, urban, traffic and view take
 `w ∈ [−100, 100]`, so a negative weight flips avoid into prefer; slope and tech
 take `[0, 100]` (their direction comes from `uphill`/`downhill`/`technical`).
@@ -216,22 +216,22 @@ weights and a repeat penalty below 1. Powers stay positive, so
 no setting produces a non-positive edge cost. The `slope` weight ("Counts" in
 the Hills panel) scales the uphill and downhill factors together;
 `uphill`/`downhill` run −1 gentle … 0 any … +1 steep and blend the band tables
-(D53). `climb_pressure ∈ [0, 1]` is set by the generator, not the user: every
+(ADR 0089). `climb_pressure ∈ [0, 1]` is set by the generator, not the user: every
 band steeper than 8 % (both directions) is multiplied by `1 − 0.8·pressure`, so
-at full pressure hilly edges cost a fifth of their slope factor (D52).
+at full pressure hilly edges cost a fifth of their slope factor (ADR 0088).
 
-Score (D84): `100 · preference^(1/7)`, or `100 · (preference · climb match)^(1/8)`
+Score (ADR 0120): `100 · preference^(1/7)`, or `100 · (preference · climb match)^(1/8)`
 with a climb target. `preference` is the loop's cost per meter under the user's
 weights against the smallest those weights allow, so 100 means every meter is as
-good as the settings permit. The bars show each term on its own (D73).
+good as the settings permit. The bars show each term on its own (ADR 0109).
 
 Distance is **not** in the cost function; it is a target enforced by
 generation. Climb enters only through the generator's climb pressure above;
-it is a soft goal and never filters a route (D20, D52).
+it is a soft goal and never filters a route (ADR 0056, 0088).
 
 ## 9. Generation
 
-As built (D39, D52, D70, D82–D87, D92, D94):
+As built (ADR 0075, 0088, ADR 0106, 0118–ADR 0123, 0128, ADR 0130):
 
 1. **Region.** The nodes within half the target distance of the start, with
    every edge's cost precomputed, plus a shortest-path tree out of the start and
@@ -241,11 +241,11 @@ As built (D39, D52, D70, D82–D87, D92, D94):
 3. **Vias.** Each via goes to the node within half the radius of its seed point
    whose way out from the start and back is cheapest per meter under the user's
    weights, preferring nodes whose network distance from the start is within
-   ±25 % of the wanted spoke (D94). Peaks and viewpoints don't pull it (D92).
+   ±25 % of the wanted spoke (ADR 0130). Peaks and viewpoints don't pull it (ADR 0128).
 4. **Legs.** A* through the vias with a repetition penalty (`repeat`, default
    ×5, for edges already used, except within `stem_m`, default 500 m, of the
    start); dead-end spurs at free vias are cut.
-   **Must-pass areas** (D110, up to 10) are ordered by the cheapest loop through
+   **Must-pass areas** (ADR 0146, up to 10) are ordered by the cheapest loop through
    them (exact Held-Karp over the leg costs). When that loop alone fits the
    distance, it is the only result and has no free vias; otherwise the free
    vias are inserted where they add the least detour. An out-and-back to a
@@ -257,7 +257,7 @@ As built (D39, D52, D70, D82–D87, D92, D94):
 6. **Pick.** Rank by distance error, climb error and preference. Only loops
    within ±10 % are kept; when none fits, the single closest one is returned
    flagged `distance_met: false`. Dedup at `max_overlap` (default 0.5) shared distance; up to `count`
-   loops, best score first (D79).
+   loops, best score first (ADR 0115).
 
 **A→B routes** (ADR 0014, 0015) take the same steps on a path branch: the region is
 the nodes within (D + |AB|) / 2 of the start (a point on a path of length D from A to
@@ -272,7 +272,7 @@ fit in answers "these stops need at least N km".
 mid-edge; geometry, distance and climb are sliced from those fractions.
 
 Seeds run in parallel with `rayon`. Generation takes tens to hundreds of ms, so
-there is no response cache (D39).
+there is no response cache (ADR 0075).
 
 ## 10. API
 
@@ -299,9 +299,9 @@ validated to `0..=4`; anything outside is a `422`.
 | `POST /api/route` | `{waypoints, profile, keep?}` | `{route}` |
 | `GET /api/health` | | `{status, graph_date}` |
 | `GET /api/coverage` | | GeoJSON FeatureCollection of two merged areas (`unary_union` of the `meta.json` borders, so no inner borders; holes are uncovered enclaves): `kind: routing` (every country with data; the client dims everything outside it) and `kind: transit` (countries with `transit.bin`; outside it the map menu greys out "Travel time from here") |
-| `GET /api/tiles/{layer}/{z}/{x}/{y}` | | 256 px PNG of a grid overlay: `view` from `view.bin` (D100), `town` / `roads` from `town.bin` / `roads.bin` (ADR 0019); 204 without data, 404 for an unknown layer or a missing file |
+| `GET /api/tiles/{layer}/{z}/{x}/{y}` | | 256 px PNG of a grid overlay: `view` from `view.bin` (ADR 0136), `town` / `roads` from `town.bin` / `roads.bin` (ADR 0019); 204 without data, 404 for an unknown layer or a missing file |
 | `POST /api/travel` | `{origins: [{lat, lon, minutes}]}` (1–8 origins, 10–240 min) | `{origins: [[[lon, lat, secs], …], …]}`: per origin, itself (0 s) and each station it reaches within its budget (ADR 0002, 0005); gzipped; 503 without `transit.bin` |
-| `GET /api/webcams` | `?bbox=north,east,south,west` (sides ≤ 3°) | GeoJSON webcams from Windy, cached 5 min (D102); 503 without `WINDY_API_KEY` |
+| `GET /api/webcams` | `?bbox=north,east,south,west` (sides ≤ 3°) | GeoJSON webcams from Windy, cached 5 min (ADR 0138); 503 without `WINDY_API_KEY` |
 | `GET /` | | static client |
 
 The profile's `weights.view` (default 0) adds the 360° view term. The importer bakes the
@@ -310,8 +310,8 @@ over its vertices, each node its 100 m cell, read from the edge's own country's 
 When the cells carry scores,
 routes carry a `view` score bar ("km with a wide view") and a `view` entry in `terms`.
 Editing a loop in the client makes an `A*` copy that keeps its own waypoints across setting
-changes; generated loops are re-picked (D101). The SchweizMobil overlay and its route popups
-(D103) were removed: "Marked trails" already draws those routes (ADR 0028). With "Marked trails" on, a map
+changes; generated loops are re-picked (ADR 0137). The SchweizMobil overlay and its route popups
+(ADR 0139) were removed: "Marked trails" already draws those routes (ADR 0028). With "Marked trails" on, a map
 click lists the marked routes there from the Waymarked Trails API, each linking to its official
 page when OSM has one, else to Waymarked Trails (ADR 0029, `map/info.ts`).
 
@@ -320,7 +320,7 @@ page when OSM has one, else to Waymarked Trails (ADR 0029, `map/info.ts`).
 official_share, distance_met, graph_date, climb_pressure, cost_per_m, in_tlm, surface}`.
 `climb_pressure` is what the route was generated with; the client sends it back
 in `profile.weights` when re-routing an edit. `cost_per_m` has one value per
-coordinate (the step leaving it) for the color-by-cost view (D54). `waypoints` are the via points the
+coordinate (the step leaving it) for the color-by-cost view (ADR 0090). `waypoints` are the via points the
 route was built from, so the client can place drag handles; `generate` returns
 them with every route. `in_tlm` has one bool per coordinate (the step leaving it): that
 step's way is on swisstopo's map (`IN_TLM`), for the blue/red drawing (ADR 0009).
@@ -329,11 +329,11 @@ step's way is on swisstopo's map (`IN_TLM`), for the blue/red drawing (ADR 0009)
 `profile.weights.slope_down` is the downhill strength; unset it follows `slope`, so old
 clients and links are unchanged (ADR 0012).
 
-Exclusion `mode` (D90, D97): `penalize` (soft avoid, cost ×5), `block` (hard
+Exclusion `mode` (ADR 0126, 0133): `penalize` (soft avoid, cost ×5), `block` (hard
 avoid, not traversable), `prefer` (soft prefer, cost ×0.5; the A* bound drops by
 the same factor), `must` (hard prefer: a fixed via in every generated loop, at
 most 10, ignored by `/api/route`). `profile` also carries the penalties
-`repeat`, `avoid_factor`, `prefer_factor`, `stem_m` and `max_overlap` (D109),
+`repeat`, `avoid_factor`, `prefer_factor`, `stem_m` and `max_overlap` (ADR 0145),
 each defaulting to the old constant. `climb: null` means no climb goal. `generate` answers `422` with "a must-pass
 area has no reachable trail", "must-pass areas need at least N km" (the shortest
 loop through them is over the distance tolerance), or "no loop fits the hard
@@ -352,13 +352,13 @@ entry per leg"; over 50 000 points `422` "keep too large"). A kept leg is routed
 edges whose every segment is a segment of its polyline, and is routed normally when those
 edges don't connect its ends.
 
-No response cache (D39). Generation is deterministic for one graph, so a share
-link (D91) reproduces the loop until the graph is rebuilt.
+No response cache (ADR 0075). Generation is deterministic for one graph, so a share
+link (ADR 0127) reproduces the loop until the graph is rebuilt.
 
 ## 11. Frontend
 
-- Left panel (Kursbuch look, D114): start (searched, picked on the map, or the
-  last one used; no default, D111), distance (one decimal), climb goal
+- Left panel (Kursbuch look, ADR 0150): start (searched, picked on the map, or the
+  last one used; no default, ADR 0147), distance (one decimal), climb goal
   (Off/Gentle/Hilly/Mountain/Max, meters, strictness), Find loops; the loops as
   timetable rows; then the preferences on the route card's score bars (ADR 0008):
   one row per bar, tapping it opens its controls, and an Advanced fold with the
@@ -366,8 +366,8 @@ link (D91) reproduces the loop until the graph is rebuilt.
   signed ruler sliders (ADR 0012, 0013): 0 is off, negative avoids the row's thing,
   positive prefers it, on a curved −100…+100 scale where the row's key factor is
   `1 + |n|`. Drag the ruler under the centre needle and let go to glide; it commits
-  once it stops, so changes regenerate live once per gesture (D55). The client
-  converts to the API's exponent weights (D51, `routes/signed.ts`), so stored weights
+  once it stops, so changes regenerate live once per gesture (ADR 0091). The client
+  converts to the API's exponent weights (ADR 0087, `routes/signed.ts`), so stored weights
   and share links don't change. Uphill (writes `uphill` ±1 + strength `slope`), Downhill (`downhill` ±1 +
   `slope_down`) and Harder grades (`technical` ±1 + `tech`) are signed sliders; "Running a trail
   twice" and the avoid/prefer-area penalties are signed, stem and overlap plain.
@@ -377,7 +377,7 @@ link (D91) reproduces the loop until the graph is rebuilt.
   Off, Preference (cost), Elevation, Gradient, Surface, or swisstopo (blue where
   `in_tlm`, red where not, in either mode; the default). Pure logic in
   `web/src/map/segments.ts`. Travel budget and the query card's climb fields keep scrub fields (drag,
-  Shift ×10, click to type). "Clear all" (D108, ADR 0010) leaves only the distance
+  Shift ×10, click to type). "Clear all" (ADR 0144, 0010) leaves only the distance
   and removes all map markers.
 - A "Round trip | A → B" switch heads the query card (ADR 0014–0016). A→B shows the
   start and the stops as a timetable station list (A, numbered stops, B = finish),
@@ -401,9 +401,9 @@ link (D91) reproduces the loop until the graph is rebuilt.
   MapLibre image source under the map's lines and labels. Hovering (a tap on
   touch screens) shows each origin's time to that spot or "over budget"
   (ADR 0005). Pointing at an origin's list row shows only its reach.
-- Home-screen install (D113): apple-touch-icon and a manifest, no service worker.
+- Home-screen install (ADR 0149): apple-touch-icon and a manifest, no service worker.
 - The selected loop is drag-editable with Undo/Reset and an optional
-  color-by-cost view (D54). Vias change only in map edit mode (ADR 0011, 0032): the
+  color-by-cost view (ADR 0090). Vias change only in map edit mode (ADR 0011, 0032): the
   Edit/Done toggle in the route card header turns it on and off; while editing, an ink
   edit bar at the map top shows the hint and a Done button, Esc exits, and the Layers
   card closes. It also ends when the loops are cleared or none is selected.
@@ -438,18 +438,18 @@ link (D91) reproduces the loop until the graph is rebuilt.
   waypoints. Dragging a segment midpoint inserts a new waypoint there, so a
   15 km loop can be shaped with more than two anchors. Live stats and score
   replace the card values.
-- Export: GPX download from the selected route. Checkpoints (D98) are written
+- Export: GPX download from the selected route. Checkpoints (ADR 0134) are written
   as `<wpt>` before the track, each on the track point nearest it (within
   100 m, else left out), in route order; COROS shows them as checkpoints.
-- Avoid and prefer areas (D90, D97, ADR 0035): long-press or right-click the map,
+- Avoid and prefer areas (ADR 0126, 0133, ADR 0035): long-press or right-click the map,
   "Must pass here" or "Must not pass here" (hard by default), then drag the circle's
   center or edge. Right-click an area for "Make soft" / "Make hard". Soft edges are dashed,
   hard ones solid; avoid in the costly end of the cost ramp, prefer in the cheap end.
-- Checkpoints (D98): with a loop selected, "Checkpoint here" snaps one to the
+- Checkpoints (ADR 0134): with a loop selected, "Checkpoint here" snaps one to the
   loop. Right-click it to rename or remove it.
 - State: Solid signals. Start, map layers, areas and checkpoints in
-  localStorage. A share link (D91) puts the query, the areas (with a kind/hard
-  flag, D97), the checkpoints, the selected loop and its edited points in the
+  localStorage. A share link (ADR 0127) puts the query, the areas (with a kind/hard
+  flag, ADR 0133), the checkpoints, the selected loop and its edited points in the
   URL query (older links: the hash, still read); opening it regenerates and
   re-applies the edit. `v=0` means OSM routing and a missing `v` means swisstopo only
   (ADR 0009); `v=0` opens in "show gaps". No router library.
@@ -472,7 +472,7 @@ link (D91) reproduces the loop until the graph is rebuilt.
   shared in `data/raw`.
 - `just data` fetches the sources: Natural Earth admin-0 GeoJSON, the Geofabrik
   CH PBF, swissALTI3D 2 m tiles for the region bbox (STAC API) or DHM25, and
-  the swissTLM3D Wanderwege GPKG. Only curl, jq and unzip; no GDAL (D37).
+  the swissTLM3D Wanderwege GPKG. Only curl, jq and unzip; no GDAL (ADR 0073).
   `just data de` fetches Natural Earth admin-0 GeoJSON, the Geofabrik Germany
   PBF, GLO-30 tiles N47–N55 × E005–E015 into `raw/glo30`, and the gtfs.de free
   Germany feed into `raw/gtfs-de` (ADR 0022). `just data hu` fetches the Geofabrik
@@ -484,15 +484,15 @@ link (D91) reproduces the loop until the graph is rebuilt.
 - `just transit [REGION]` (default `ch`) fetches the Swiss GTFS feed and builds
   `data/<region>/transit.bin` for the Travel time overlay (optional; without it
   `/api/travel` answers 503). `de` reads `raw/gtfs-de`.
-- `just import demo` builds cells for the Wattwil–Ziegelbrücke bbox (D34);
+- `just import demo` builds cells for the Wattwil–Ziegelbrücke bbox (ADR 0070);
   `just import ch` rebuilds all cells touching CH/LI; `just import de` rebuilds
   all cells touching DE (reading CH's extract for shared border cells when CH is
-  covered). The DEM source is configurable (D33); it defaults to alti3d for
+  covered). The DEM source is configurable (ADR 0069); it defaults to alti3d for
   CH/LI edges, glo30 otherwise.
 - `docker compose up` is the full-stack path: a `view` service, then an `import`
   service that exits immediately if `data/<REGION>/meta.json` exists (otherwise
   builds `REGION`, default `demo`), and a `server` service that serves `/data`.
-- `Dockerfile` (D64): multi-stage. `node:26.13.1-slim` builds the client
+- `Dockerfile` (ADR 0100): multi-stage. `node:26.13.1-slim` builds the client
   (glibc, because the Solid compiler ships per-libc native binaries),
   `rust:1.100.0-alpine` builds static musl binaries, and the final stage is
   `distroless/static-debian12:nonroot` with `trail-calc-server`,

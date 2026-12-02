@@ -1,5 +1,5 @@
 //! A loop from Alt St. Johann over all seven Churfirsten with every cost off and the shortest
-//! distance (D110). Needs CH cells in `data/cells`:
+//! distance (ADR 0146). Needs CH cells in `data/cells`:
 //! `cargo test --release --test churfirsten -- --ignored --nocapture`. Writes
 //! `target/churfirsten.gpx` for review.
 

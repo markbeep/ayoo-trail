@@ -9,7 +9,7 @@ export const COLOR_BY: readonly [ColorBy, string][] = [
   ["off", "Off"], ["cost", "Preference"], ["elevation", "Elevation"], ["gradient", "Gradient"], ["surface", "Surface"], ["tlm", "Mapped ways"],
 ];
 
-/** Upper cost/m bound of each cost color but the last; 0.63 is a flat official forest trail (D32). */
+/** Upper cost/m bound of each cost color but the last; 0.63 is a flat official forest trail (ADR 0068). */
 export const COST_STOPS = [0.8, 1.1, 1.6, 2.4];
 /** Index into the cost ramp for a cost per meter. */
 export const costBucket = (c: number) => { const i = COST_STOPS.findIndex((s) => c <= s); return i < 0 ? COST_STOPS.length : i; };

@@ -7,7 +7,7 @@ export interface Health {
   status: string;
   graph_date: string | null;
   bbox: { min_lat: number; min_lon: number; max_lat: number; max_lon: number } | null;
-  /** The server has 360° view scores (D100). */
+  /** The server has 360° view scores (ADR 0136). */
   view: boolean;
   countries: { code: string; bbox: { min_lat: number; min_lon: number; max_lat: number; max_lon: number }; osm_date: string; view: boolean }[];
 }
@@ -30,10 +30,10 @@ export const getHealth = (signal?: AbortSignal) => call<Health>("/api/health", s
 /** Each country's border, for dimming the map outside them. */
 export const getCoverage = () => call<Coverage>("/api/coverage");
 
-/** Zones as server exclusions (D90, D97). */
+/** Zones as server exclusions (ADR 0126, 0133). */
 const exclude = (zones: readonly Zone[]) => zones.map((z) => ({ lat: z.lat, lon: z.lon, radius_m: z.radius_m, mode: zoneMode(z) }));
 
-/** `climb_target_m` adds the Elevation bar and counts it in the score (D63). */
+/** `climb_target_m` adds the Elevation bar and counts it in the score (ADR 0099). */
 export const routeVia = (
   waypoints: LatLon[], weights: Weights, max_sac: number, climb_target_m: number | null, zones: readonly Zone[], penalties: Penalties,
   tlm_only: boolean, signal?: AbortSignal, keep?: ([number, number][] | null)[],
@@ -45,7 +45,7 @@ export const routeVia = (
     signal,
   });
 
-/** `target_m: null` asks for as much climb as possible (D52). */
+/** `target_m: null` asks for as much climb as possible (ADR 0088). */
 export interface ClimbGoal { target_m: number | null; strictness: number }
 
 export const generate = (

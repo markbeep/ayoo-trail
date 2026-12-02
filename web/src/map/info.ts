@@ -1,4 +1,4 @@
-// Map click info: Windy webcams through our server (D102) and the marked hiking routes at a spot from
+// Map click info: Windy webcams through our server (ADR 0138) and the marked hiking routes at a spot from
 // Waymarked Trails. Popups are built with DOM nodes, never innerHTML: titles come from third parties.
 
 import type { LatLon } from "../routes/types";

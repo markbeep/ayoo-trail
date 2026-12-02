@@ -1,4 +1,4 @@
-// Share links (D91): the query, the selected loop and its dragged points in the URL query
+// Share links (ADR 0127): the query, the selected loop and its dragged points in the URL query
 // (ADR 0006; `#` before it, still read).
 // Pure: no state imports, so `node --test` can run it.
 import type { Checkpoint, LatLon, Penalties, Weights } from "./routes/types";
@@ -17,7 +17,7 @@ export interface Share {
   maxSac: number;
   zones: Zone[];
   checkpoints: Checkpoint[];
-  /** Index of the selected loop (ids are `loop-<i>`, best first, D79). */
+  /** Index of the selected loop (ids are `loop-<i>`, best first, ADR 0115). */
   loop: number;
   /** The loop's waypoints when it was edited, else null. */
   wps: LatLon[] | null;
@@ -28,7 +28,7 @@ export interface Share {
   stops: LatLon[];
 }
 
-/** The server's defaults (`Profile::default`, D109). */
+/** The server's defaults (`Profile::default`, ADR 0145). */
 export const DEFAULT_PENALTIES: Penalties = { repeat: 5, avoid_factor: 5, prefer_factor: 0.5, stem_m: 500, max_overlap: 0.5 };
 /** Order in `n=` and each value's range, as `Profile::validate` checks them. */
 const PENALTIES: [keyof Penalties, number, number][] = [
@@ -41,10 +41,10 @@ const pt = (p: LatLon) => `${r5(p.lat)},${r5(p.lon)}`;
 /** Weight order in `w=`; new terms go at the end so older links still parse. */
 const WEIGHTS = ["slope", "uphill", "downhill", "surface", "tech", "technical", "official", "forest", "urban", "traffic", "view", "slope_down"] as const;
 const HILLS = new Set(["uphill", "downhill", "technical"]);
-/** Strength-only terms: 0–100; the rest −100–100 (D106). */
+/** Strength-only terms: 0–100; the rest −100–100 (ADR 0142). */
 const STRENGTH = new Set(["slope", "tech", "slope_down"]);
 const PRESETS = ["gentle", "hilly", "mountain"];
-/** Zone flag in `z=` (D97): absent = soft avoid, as in links before it. */
+/** Zone flag in `z=` (ADR 0133): absent = soft avoid, as in links before it. */
 const ZONE_FLAGS: Record<string, Pick<Zone, "kind" | "hard">> = {
   A: { kind: "avoid", hard: true }, p: { kind: "prefer", hard: false }, P: { kind: "prefer", hard: true },
 };

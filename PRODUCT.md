@@ -10,7 +10,7 @@ web
 
 Settled in `docs/design.md` §5–6 before init: Rust (axum) server that also
 serves the static client; TypeScript + SolidJS + MapLibre GL client built with
-Vite. No SSR, no PWA/offline (D23).
+Vite. No SSR, no PWA/offline (ADR 0059).
 
 ## Users
 
@@ -45,11 +45,11 @@ official-trail share honestly instead of hiding weak data.
   fetched directly from `wmts.geo.admin.ch`. Satellite exists to confirm that a
   trail is real.
 - Default base map is an own-styled OSM vector map (Europe-wide, colors follow
-  the UI); swisstopo Topo and Satellite are alternates (D40).
+  the UI); swisstopo Topo and Satellite are alternates (ADR 0076).
 - Everything else is a toggleable overlay on any base map: relief, marked
-  trails, forest now; 360° view and webcams next (D100–D102; SchweizMobil
-  routes were dropped, ADR 0028); popular trails, path steepness and sun/shade later (D41, D42).
-  Snow is dropped (D99).
+  trails, forest now; 360° view and webcams next (ADR 0136–0138; SchweizMobil
+  routes were dropped, ADR 0028); popular trails, path steepness and sun/shade later (ADR 0077, 0078).
+  Snow is dropped (ADR 0135).
 - Output goes to GPX, then to a sports watch (e.g. Coros).
 
 ## Capabilities and Constraints
@@ -59,14 +59,14 @@ official-trail share honestly instead of hiding weak data.
 - Quick path is minimal (start, distance, hilliness, one button); power controls
   (weight sliders, max SAC grade, exclusion markers) exist but stay collapsed.
 - Current stage: real loops from `/api/generate` on the demo region
-  (Wattwil–Ziegelbrücke, D34); drag editing and GPX come next. Manual
-  click-to-draw is not in scope (D13).
+  (Wattwil–Ziegelbrücke, ADR 0070); drag editing and GPX come next. Manual
+  click-to-draw is not in scope (ADR 0049).
 - Attribution required: ©swisstopo on the map, © OpenStreetMap contributors.
 - Undecided: tiering/paywalls for layers (later).
 
 ## Brand Commitments
 
-Product name is "ayoo", always written lowercase (D65). The code and binaries use the stable internal name `trail-calc`. No logo, voice or visual assets
+Product name is "ayoo", always written lowercase (ADR 0101). The code and binaries use the stable internal name `trail-calc`. No logo, voice or visual assets
 exist yet.
 
 ## Evidence on Hand

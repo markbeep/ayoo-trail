@@ -27,7 +27,7 @@ Facts found:
 - Vias already move when weights change: `via_near` (`src/region.rs:313`) picks the
   node with the cheapest out-and-back cost per meter within r·0.5 of the seed
   point. A view cost term therefore pulls vias on its own. A node-level view
-  bonus on top of that gives the "pull" that D92 deferred.
+  bonus on top of that gives the "pull" that ADR 0128 deferred.
 - The full swissALTI3D (43k tiles, `data/raw/alti3d`) is already used through
   `Alti3dTiles`/`ElevationSource` (`src/import/alti3d.rs`, `dem.rs`).
 - `ch.astra.wanderland`: WMTS
@@ -48,14 +48,14 @@ Each step: failing test → implement → pass → `jj commit`.
 
 0. **Docs first (same turn as the decisions).**
    - `docs/decisions.md`:
-     - D99: snow dropped.
-     - D100: viewshed scope, metric and default weight 0.
-     - D101: setting changes re-pick vias of generated loops. Editing creates
+     - ADR 0135: snow dropped.
+     - ADR 0136: viewshed scope, metric and default weight 0.
+     - ADR 0137: setting changes re-pick vias of generated loops. Editing creates
        an A\* copy that keeps its points and has Delete instead of Reset.
-       Refines D54/D55.
-     - D102: Windy webcams, popup with thumbnail and link, served through a server proxy.
-     - D103: SchweizMobil Wanderland overlay with an identify popup.
-     - D104: info clicks off while editing.
+       Refines ADR 0090/0091.
+     - ADR 0138: Windy webcams, popup with thumbnail and link, served through a server proxy.
+     - ADR 0139: SchweizMobil Wanderland overlay with an identify popup.
+     - ADR 0140: info clicks off while editing.
    - `docs/brief.md`: remove the snow rows, add a hikr open question (Q27),
      narrow Q10 to the Windy and SchweizMobil terms.
    - `docs/layers.md`: remove the Snow section and its precompute row. Rewrite
@@ -110,7 +110,7 @@ Each step: failing test → implement → pass → `jj commit`.
      like `FOREST_FACTORS`.
    - `via_near`: multiply `ratio` by the node's `view_factor^w`.
    - Score: add a "Views" bar. **Inference to confirm:** the total score
-     includes it only when its weight is > 0, so default scores stay unchanged (D44).
+     includes it only when its weight is > 0, so default scores stay unchanged (ADR 0080).
    - Tests: the table is monotonic. In a synthetic region with view weight > 0,
      the via picks the high-view node, and at weight 0 the result is unchanged.
 

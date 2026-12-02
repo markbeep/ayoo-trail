@@ -7,7 +7,7 @@ mq.addEventListener("change", (e) => setNarrow(e.matches));
 
 // iOS scrolls the whole page up to keep a focused field above the keyboard and doesn't always
 // scroll back when the keyboard closes, leaving the sheet stranded. The page itself never
-// scrolls, so put it back once no field has focus or the keyboard is gone (D80).
+// scrolls, so put it back once no field has focus or the keyboard is gone (ADR 0116).
 const unscroll = () => { if (window.scrollY !== 0) window.scrollTo(0, 0); };
 document.addEventListener("focusout", () => setTimeout(() => {
   if (!document.activeElement?.matches("input, textarea, select")) unscroll();

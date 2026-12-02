@@ -127,14 +127,14 @@ fn slope_preference_is_per_direction() {
         "steep climb penalized"
     );
 
-    // Default is any up, gentle down (D45).
+    // Default is any up, gentle down (ADR 0081).
     assert_eq!(
         (Weights::default().uphill, Weights::default().downhill),
         (0.0, -1.0)
     );
     let w: Weights = serde_json::from_str(r#"{"uphill":1,"downhill":0}"#).unwrap();
     assert_eq!((w.uphill, w.downhill), (1.0, 0.0));
-    // Halfway between any and steep is halfway between their factors (D53).
+    // Halfway between any and steep is halfway between their factors (ADR 0089).
     let half = edge_factors(&g, 0, B, &with(0.5, 0.0)).slope;
     let steep = edge_factors(&g, 0, B, &with(1.0, 0.0)).slope;
     assert!(
@@ -197,7 +197,7 @@ fn weights_scale_around_neutral() {
     assert!((edge_factors(&g, 0, F, &w).official - 0.7).abs() < 1e-5);
     w.official = 0.0;
     assert!((edge_factors(&g, 0, F, &w).official - 1.0).abs() < 1e-6);
-    // Weights are exponents (D51): 2 squares the factor, 4 lets one term dominate.
+    // Weights are exponents (ADR 0087): 2 squares the factor, 4 lets one term dominate.
     w.official = 2.0;
     assert!((edge_factors(&g, 0, F, &w).official - 0.49).abs() < 1e-5);
     w.official = 4.0;
@@ -325,7 +325,7 @@ fn extreme_weight_cannot_make_cost_non_positive() {
 #[test]
 fn score_follows_d44() {
     assert!((score(0.63) - 100.0).abs() < 1e-4);
-    // Geometric mean over the six terms (D44): twice the reference cost is 100 * 0.5^(1/6).
+    // Geometric mean over the six terms (ADR 0080): twice the reference cost is 100 * 0.5^(1/6).
     assert!((score(1.26) - 89.089_87).abs() < 1e-3);
     assert!((score(0.63 * 64.0) - 50.0).abs() < 1e-3);
     assert_eq!(score(0.5), 100.0);
@@ -457,7 +457,7 @@ fn profile_json_defaults_and_validation() {
 
 #[test]
 fn technical_preference_avoids_ignores_or_seeks_harder_grades() {
-    // D81: −1 avoid (the D31 table), 0 grade doesn't matter, +1 seek (its mirror); untagged stays 1.3.
+    // ADR 0117: −1 avoid (the ADR 0067 table), 0 grade doesn't matter, +1 seek (its mirror); untagged stays 1.3.
     let tech = |sac: u8, t: f32| {
         let mut a = gravel();
         a.sac = sac;
@@ -503,7 +503,7 @@ fn best_tech_factor_respects_the_grade_limit() {
 
 #[test]
 fn busy_roads_cost_more_and_weight_zero_switches_it_off() {
-    // D93: same asphalt, a main road costs more than a residential street.
+    // ADR 0129: same asphalt, a main road costs more than a residential street.
     let road = |h: Highway| EdgeAttrs {
         surface: Surface::Asphalt,
         highway: h,
@@ -584,7 +584,7 @@ fn view_is_neutral_at_weight_zero_and_cheaper_with_a_better_view() {
     assert_eq!(factor(255, 0.0), 1.0);
     assert_eq!(factor(0, 4.0), 1.0, "no data stays neutral");
     assert!(factor(255, 1.0) < factor(128, 1.0) && factor(128, 1.0) < factor(1, 1.0));
-    assert_eq!(Weights::default().view, 0.0, "off by default (D100)");
+    assert_eq!(Weights::default().view, 0.0, "off by default (ADR 0136)");
 }
 
 #[test]

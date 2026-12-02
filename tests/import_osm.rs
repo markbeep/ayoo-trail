@@ -116,7 +116,7 @@ fn forest_multipolygon_with_hole() {
 
 #[test]
 fn place_node_is_not_a_settlement() {
-    // D77: a hamlet/village/town node used to become a 300 m–2 km circle; only mapped areas count now.
+    // ADR 0113: a hamlet/village/town node used to become a 300 m–2 km circle; only mapped areas count now.
     let (_w, _stats, extras) = read_one("forest_mp.osm", None);
     assert!(extras.residential.is_empty());
 }

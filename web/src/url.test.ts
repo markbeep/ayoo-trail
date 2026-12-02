@@ -58,7 +58,7 @@ test("old links without zone flags or checkpoints still parse", () => {
   const d = decodeShare("#s=47.2985,9.095&d=15&c=hilly&t=0.8&x=3&w=1,0,-1,1,1,-1,1,2.5,1,0&z=47.31,9.1,300");
   assert.deepEqual(d?.zones, [{ lat: 47.31, lon: 9.1, radius_m: 300 }]);
   assert.deepEqual(d?.checkpoints, []);
-  assert.equal(d?.weights.view, 0, "links from before the view term keep it off (D100)");
+  assert.equal(d?.weights.view, 0, "links from before the view term keep it off (ADR 0136)");
   assert.equal(decodeShare(encodeShare(share).replace("z=47.31,9.1,300", "z=47.31,9.1,300,q")), null);
 });
 

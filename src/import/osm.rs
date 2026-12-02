@@ -28,7 +28,7 @@ pub struct ImportStats {
 pub struct OsmExtras {
     /// x = lon, y = lat; holes kept as interiors.
     pub forest: Vec<Polygon<f64>>,
-    /// Settlement polygons (landuse residential, commercial, industrial, retail; D77).
+    /// Settlement polygons (landuse residential, commercial, industrial, retail; ADR 0113).
     pub residential: Vec<Polygon<f64>>,
     /// `natural=peak` with `ele` (1.0 when missing or unparseable).
     pub peaks: Vec<(LatLon, f32)>,
@@ -307,7 +307,7 @@ fn walkable(highway: &str, tags: &[(&str, &str)]) -> Option<Highway> {
     Some(h)
 }
 
-/// Tag → attribute mapping (D31). `length_m` is filled per edge.
+/// Tag → attribute mapping (ADR 0067). `length_m` is filled per edge.
 fn edge_attrs(highway: Highway, tags: &[(&str, &str)]) -> EdgeAttrs {
     use Surface as S;
     let mut f = 0;

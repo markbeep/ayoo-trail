@@ -168,7 +168,7 @@ export function QueryCard() {
           </Show>
         </div>
         <Show when={errorMsg()}>{(m) => {
-          // Matches `MustPassTooFar`'s and `TooShort`'s messages in src/server.rs (D110, ADR 0014).
+          // Matches `MustPassTooFar`'s and `TooShort`'s messages in src/server.rs (ADR 0146, 0014).
           // flush: Solid 2 applies the set at the next flush, and findRoutes must read the new distance.
           const need = () => Number(/need at least (\d+(?:\.\d)?) km/.exec(m())?.[1] ?? NaN);
           return (

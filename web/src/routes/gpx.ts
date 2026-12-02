@@ -1,5 +1,5 @@
-// GPX 1.1 export of one route (D47): a single track with elevation per point, and the
-// user's checkpoints as waypoints (D98), which COROS shows as checkpoints.
+// GPX 1.1 export of one route (ADR 0083): a single track with elevation per point, and the
+// user's checkpoints as waypoints (ADR 0134), which COROS shows as checkpoints.
 import type { Checkpoint, LatLon, Route } from "./types";
 
 /** Checkpoints further than this from the exported loop are left out. */

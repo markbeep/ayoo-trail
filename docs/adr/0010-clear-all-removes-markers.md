@@ -1,6 +1,6 @@
 # 0010: Clear all also removes checkpoints and travel origins
 
-Date: 2026-11-29. Source: owner. Extends D108.
+Date: 2026-11-29. Source: owner. Extends ADR 0144.
 
 ## Decision
 

@@ -9,7 +9,7 @@ related_targets: []
 
 Mode: Operate. Trail runners plan loops on a laptop and tweak them on a phone at the trailhead.
 Job: pick a start and distance, read and tune every routing setting, compare loops, edit, export.
-Constraints: map stays the main work area; map attribution and scale stay uncovered; phone bottom sheet behaviour (D105) stays.
+Constraints: map stays the main work area; map attribution and scale stay uncovered; phone bottom sheet behaviour (ADR 0141) stays.
 Owner direction (2026-11-22): much less rounding, much less padding, dense rows, power-user friendly, no generic AI look.
 
 ## Direction contract

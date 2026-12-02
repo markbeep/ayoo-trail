@@ -1,6 +1,6 @@
 import type { Weights } from "./types.ts";
 
-// Signed −100…+100 strength scale for preferences (ADR 0012); the API keeps exponent weights (D51).
+// Signed −100…+100 strength scale for preferences (ADR 0012); the API keeps exponent weights (ADR 0087).
 export const MAX_N = 100;
 export type Row = "official" | "surface" | "forest" | "urban" | "traffic" | "view" | "uphill" | "downhill" | "technical";
 

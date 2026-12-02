@@ -1,4 +1,4 @@
-//! Windy webcams proxy (D102): `GET /api/webcams?bbox=north,east,south,west` → GeoJSON points.
+//! Windy webcams proxy (ADR 0138): `GET /api/webcams?bbox=north,east,south,west` → GeoJSON points.
 //! The server holds the API key, and results are cached for 5 minutes, under the ~10 minute
 //! expiry of free-tier image URLs.
 

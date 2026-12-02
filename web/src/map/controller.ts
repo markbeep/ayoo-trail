@@ -38,7 +38,7 @@ export interface MapColors extends RouteColors {
   /** Hillshade shadow and the forest overlay tint. */
   shade: string;
   forest: string;
-  /** Cost-per-meter ramp, cheapest first, for COST_STOPS (D54). */
+  /** Cost-per-meter ramp, cheapest first, for COST_STOPS (ADR 0090). */
   cost: string[];
   /** Selected loop stretches on / off swisstopo's map (ADR 0009). */
   tlm: { on: string; off: string };
@@ -189,11 +189,11 @@ export interface MapHandlers {
   onMoveStart?: () => void;
   /** Pointer over the selected route (null when it leaves). */
   onRouteHover?: (p: LatLon | null) => void;
-  /** Drag edits on the selected route (D54): `i` indexes its waypoints, `leg` the leg after waypoint `leg`. */
+  /** Drag edits on the selected route (ADR 0090): `i` indexes its waypoints, `leg` the leg after waypoint `leg`. */
   onWaypointMove?: (i: number, p: LatLon) => void;
   onWaypointInsert?: (leg: number, p: LatLon) => void;
   onWaypointRemove?: (i: number) => void;
-  /** Avoid areas (D90): drag the center to move one, the edge handle to resize it. */
+  /** Avoid areas (ADR 0126): drag the center to move one, the edge handle to resize it. */
   onZoneMove?: (i: number, p: LatLon) => void;
   onZoneResize?: (i: number, radius_m: number) => void;
   /** Travel origins (ADR 0002): drag one to move it. */
@@ -447,7 +447,7 @@ export class MapController {
     this.map.addLayer({ id: "coverage-mask", type: "fill", source: COVERAGE, paint: { "fill-color": c.unavailable, "fill-opacity": 0.28 } });
     this.map.addLayer({ id: "coverage-edge", type: "line", source: COVERAGE, paint: { "line-color": c.unavailableEdge, "line-width": 1.5, "line-opacity": 0.6 } });
     // Areas sit under the routes: avoid in the "avoided" end of the cost ramp, prefer in the
-    // cheap end (D97). Soft edges dashed, hard edges solid and heavier.
+    // cheap end (ADR 0133). Soft edges dashed, hard edges solid and heavier.
     const avoid = c.cost[c.cost.length - 1]!;
     const prefer = c.cost[0]!;
     const tint: ExpressionSpecification = ["case", ["==", ["get", "kind"], "prefer"], prefer, avoid];
@@ -487,7 +487,7 @@ export class MapController {
       filter: isSel,
       paint: { "line-color": c.selected, "line-width": TUBE.core.off, "line-gap-width": 0 },
     });
-    // Debug view: the selected line colored by cost per meter (D54).
+    // Debug view: the selected line colored by cost per meter (ADR 0090).
     this.map.addLayer({
       id: "route-cost", type: "line", source: ROUTES, layout: { ...join, visibility: "none" },
       filter: isSel,
@@ -522,7 +522,7 @@ export class MapController {
         "circle-stroke-width": 2.5,
       },
     });
-    // GPX checkpoints (D98): small flags on the route, named.
+    // GPX checkpoints (ADR 0134): small flags on the route, named.
     this.map.addLayer({
       id: "checkpoints", type: "circle", source: CHECKPOINTS,
       paint: { "circle-radius": 5.5, "circle-color": c.casing, "circle-stroke-color": c.selected, "circle-stroke-width": 3 },
@@ -601,7 +601,7 @@ export class MapController {
 
   private visible = (layer: string) => this.map.getLayoutProperty(layer, "visibility") === "visible";
   private webcamSeq = 0;
-  /** Webcams for the current view, from zoom WEBCAM_MIN_ZOOM up, while that overlay is on (D102). */
+  /** Webcams for the current view, from zoom WEBCAM_MIN_ZOOM up, while that overlay is on (ADR 0138). */
   private async loadWebcams() {
     if (!this.map.getLayer("overlay-webcams") || !this.visible("overlay-webcams")) return;
     const src = this.map.getSource("webcams") as GeoJSONSource;
@@ -614,7 +614,7 @@ export class MapController {
 
   private popup: maplibregl.Popup | null = null;
   private infoSeq = 0;
-  /** A plain map click (no route, no drag, not picking the start; D104): webcam info, else the
+  /** A plain map click (no route, no drag, not picking the start; ADR 0140): webcam info, else the
    * marked routes there while "Marked trails" is on. */
   async showInfo(p: LatLon) {
     await this.ready;
@@ -756,7 +756,7 @@ export class MapController {
     (this.map.getSource(HERE) as GeoJSONSource).setData(point(p));
   }
 
-  /** Avoid areas (D90). */
+  /** Avoid areas (ADR 0126). */
   async setZones(zones: readonly Zone[]) {
     this.zones = zones;
     await this.ready;
@@ -803,7 +803,7 @@ export class MapController {
     src.updateImage({ image: new ImageData(img.data, img.width, img.height), coordinates: [[w, n], [e, n], [e, s], [w, s]] });
   }
 
-  /** GPX checkpoints (D98). */
+  /** GPX checkpoints (ADR 0134). */
   async setCheckpoints(cps: readonly Checkpoint[]) {
     await this.ready;
     (this.map.getSource(CHECKPOINTS) as GeoJSONSource).setData({

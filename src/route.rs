@@ -370,7 +370,7 @@ pub fn route_via_cancellable(
 
 /// Routes consecutive legs via `leg(from, to, visited)`, marking traversed edges with `mark`
 /// into `visited` (loop generation). When `hold(i)` holds, edges of the leg ending at `snaps[i]`
-/// count as visited only from the leg after next (D110).
+/// count as visited only from the leg after next (ADR 0146).
 pub(crate) fn route_legs_with_cancellable(
     g: &Graph,
     snaps: &[Snap],
@@ -430,7 +430,7 @@ pub(crate) fn route_legs_with_cancellable(
 
 /// Cancels immediate out-and-backs (along an edge, then straight back along it), so a via point
 /// on a dead end does not leave a spur in a generated loop. Stack-based, so multi-edge spurs
-/// unwind fully. A turnaround exactly at a `keep` snap (a must-pass summit, D110) stays. `cost`
+/// unwind fully. A turnaround exactly at a `keep` snap (a must-pass summit, ADR 0146) stays. `cost`
 /// is kept from the input; distance, climb and descent are recomputed.
 pub fn drop_backtracks(g: &Graph, r: Route, keep: &[Snap]) -> Route {
     let mut out: Vec<RouteStep> = Vec::with_capacity(r.steps.len());
@@ -595,7 +595,7 @@ pub fn route_surface(g: &Graph, r: &Route) -> Vec<u8> {
 
 /// Per step: the `route_geometry` vertex it starts at, and each term's factor relative to the
 /// best that term can be under `p` (1 = ideal). Consecutive equal steps are merged.
-/// Shows which term makes a stretch expensive (D61).
+/// Shows which term makes a stretch expensive (ADR 0097).
 pub fn route_term_steps(g: &Graph, r: &Route, p: &Profile) -> Vec<(usize, Breakdown)> {
     let best = term_minima(&p.weights);
     let rel = |f: f32, b: f32| {
@@ -646,18 +646,18 @@ pub struct RouteStats {
     pub forest_m: f64,
     /// Index = urban class 0..=2.
     pub urban_m: [f64; 3],
-    /// Meters on unclassified/residential, tertiary, secondary and primary roads (D93).
+    /// Meters on unclassified/residential, tertiary, secondary and primary roads (ADR 0129).
     pub traffic_m: [f64; 4],
-    /// Meters with a view score of at least `cost::WIDE_VIEW` (D100).
+    /// Meters with a view score of at least `cost::WIDE_VIEW` (ADR 0136).
     pub wide_view_m: f64,
     pub missing_tags_m: f64,
     pub surface_inferred_m: f64,
-    /// Length-weighted mean of edge_factors under `weights.unit()` (D73).
+    /// Length-weighted mean of edge_factors under `weights.unit()` (ADR 0109).
     pub breakdown: Breakdown,
     /// Σ len * edge_factors(.., &Weights::default()).product() / distance.
     pub mean_factor_default: f64,
     /// Σ len * edge factors under the user's weights (no climb pressure) / distance, against the
-    /// smallest those weights allow: 1 = every meter as good as it gets. Ranks loops (D82).
+    /// smallest those weights allow: 1 = every meter as good as it gets. Ranks loops (ADR 0118).
     pub preference: f64,
     /// cost::score(mean_factor_default).
     pub score: f32,
@@ -765,7 +765,7 @@ pub fn route_stats(g: &Graph, r: &Route, p: &Profile) -> RouteStats {
 }
 
 /// Each term's bar value under `p`: 1 = the best its weights and grade limit allow, measured at
-/// unit weight (D73, D81).
+/// unit weight (ADR 0109, 0117).
 pub fn term_values(st: &RouteStats, p: &Profile) -> [(&'static str, f64); 8] {
     let unit = p.weights.unit();
     let best = Breakdown {

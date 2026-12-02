@@ -4,11 +4,11 @@
 
 **Goal:** Typed avoid/prefer multipliers and user-set penalties in one dense settings table, a clear-all, no default start, must-pass loops good enough for a 7-peak Churfirsten loop, and a denser UI.
 
-**Architecture:** The server keeps D51 exponent weights, only widened and signed; penalties become `Profile` fields with today's constants as serde defaults, so old clients and links are unchanged. The generator orders must-pass points by route cost, returns the must-only loop when it fits, and keeps summit spurs. The client converts exponents to multipliers in a pure module, edits them with a scrub field, and shows everything in one settings card.
+**Architecture:** The server keeps ADR 0087 exponent weights, only widened and signed; penalties become `Profile` fields with today's constants as serde defaults, so old clients and links are unchanged. The generator orders must-pass points by route cost, returns the must-only loop when it fits, and keeps summit spurs. The client converts exponents to multipliers in a pure module, edits them with a scrub field, and shows everything in one settings card.
 
 **Tech Stack:** Rust (axum, rayon), SolidJS 2 + MapLibre, Node's built-in test runner for pure client modules.
 
-**Spec:** `docs/superpowers/specs/2026-11-22-power-settings-design.md` (decisions D106–D112 in `docs/decisions.md`).
+**Spec:** `docs/superpowers/specs/2026-11-22-power-settings-design.md` (decisions ADR 0142–0148 in `docs/decisions.md`).
 
 ## Global Constraints
 
@@ -47,7 +47,7 @@
 - [ ] **Step 2:** `cargo test --test cost` → the range tests FAIL.
 - [ ] **Step 3:** In `validate`, split `ws` into `signed = [surface, official, forest, urban, traffic, view]` checked against `-MAX_WEIGHT..=MAX_WEIGHT` and `[slope, tech]` against `0.0..=MAX_WEIGHT`. Update the `#[error]` text to "terms −100–100 (slope, tech 0–100), uphill/downhill/technical −1–1, climb_pressure 0–1".
 - [ ] **Step 4:** `cargo test` → PASS.
-- [ ] **Step 5:** `jj commit -m "feat(cost): signed weights up to ±100 (D106)"`
+- [ ] **Step 5:** `jj commit -m "feat(cost): signed weights up to ±100 (ADR 0142)"`
 
 ### Task 2: User-set penalties on `Profile`
 
@@ -75,7 +75,7 @@
   - `Region::leg`: `pen` uses `p.repeat`; in `h`, multiply the two landmark terms (`f_end - tr.from[v]`, `tr.to[v] - t_end`) by `p.repeat.min(1.0)` (they assume penalties only raise costs; one-line comment saying so).
   - `generate.rs`: `away_from_start` reads `p.stem_m`; the overlap check reads `req.profile.max_overlap`.
 - [ ] **Step 4:** `cargo test` → PASS; `just smoke` → passes.
-- [ ] **Step 5:** `jj commit -m "feat(cost): user-set repeat, area, stem and overlap penalties (D109)"`
+- [ ] **Step 5:** `jj commit -m "feat(cost): user-set repeat, area, stem and overlap penalties (ADR 0145)"`
 
 ### Task 3: Must-pass loops: limit 10, cost order, must-only loop, summit spurs
 
@@ -97,7 +97,7 @@
 - [ ] **Step 2:** `cargo test --test generate` → FAIL.
 - [ ] **Step 3:** Implement. In `generate`: after `must_passes`, `order_musts` (unreachable → `MustPassUnreachable`); `shortest = route_loop(.., &ordered)`; `> target·(1+TOLERANCE)` → `MustPassTooFar`; `≥ target·(1−TOLERANCE)` → return `vec![GeneratedRoute]` of `shortest` alone (waypoints start, musts, start; `distance_met` as usual). Otherwise seeds run with `insert_vias(start, &ordered, &free_vias)`. In `route_loop`, pass the must snaps as `keep` to `drop_backtracks` and `hold = |i| snaps[i] is a must`.
 - [ ] **Step 4:** `cargo test` → PASS (all old must-pass tests too, including n = 1 in `every_loop_passes_the_must_pass_areas`).
-- [ ] **Step 5:** `jj commit -m "feat(generate): up to 10 must-pass points in cost order, kept summit spurs (D110)"`
+- [ ] **Step 5:** `jj commit -m "feat(generate): up to 10 must-pass points in cost order, kept summit spurs (ADR 0146)"`
 
 ### Task 4: Churfirsten check on the CH graph
 
@@ -113,7 +113,7 @@
   - Assert: every summit within 50 m of `route_geometry`; `distance_m <= min_m * 1.1`; meters on edges covered more than once, outside 1.5 km of any summit and the start, `< 10 %` of the distance.
   - Write `target/churfirsten.gpx` (trkpts from `route_geometry`) and print km, climb, max_sac.
 - [ ] **Step 2:** `cargo test --release --test churfirsten -- --ignored --nocapture`. If it fails, debug with superpowers:systematic-debugging before changing Task 3 code; record findings.
-- [ ] **Step 3:** `jj commit -m "test: Churfirsten 7-peak loop on the CH graph (D110)"`. Tell the owner the GPX path and the grade needed.
+- [ ] **Step 3:** `jj commit -m "test: Churfirsten 7-peak loop on the CH graph (ADR 0146)"`. Tell the owner the GPX path and the grade needed.
 
 ### Task 5: Client pure modules: multipliers, scrub, share links, climb off, penalties
 
@@ -158,7 +158,7 @@
 - [ ] **Step 1:** No pure unit to test; typecheck is the gate. Write the code.
 - [ ] **Step 2:** MapView: `start` null → `getHealth().then(h => h.bbox && c.fitBounds(h.bbox, props.padding()))`, else `flyTo(start, 12)`; `setStart(null)` clears the marker. `startLabel()` → "Pick a start" when null. Find button `disabled` when `!start()`; `findRoutes` returns early without a start; `shareLink` uses `start()!` (only reachable with loops).
 - [ ] **Step 3:** `cd web && npm run typecheck` → passes; `just dev`: a fresh browser profile (empty localStorage) opens on Switzerland with no marker and Find disabled; pick a start → Find works.
-- [ ] **Step 4:** `jj commit -m "feat(web): no default start, climb off, penalties and clear all in state (D108, D111)"`
+- [ ] **Step 4:** `jj commit -m "feat(web): no default start, climb off, penalties and clear all in state (ADR 0144, 0147)"`
 
 ### Task 7: Scrub field, settings card, read-only score bars
 
@@ -181,7 +181,7 @@
 - [ ] **Step 1:** Build `ScrubField`, then `SettingsCard`, then rewire `QueryCard`/`RouteCard`, then delete the dead code.
 - [ ] **Step 2:** `cd web && npm run typecheck` and `node --test web/src/*.test.ts web/src/routes/*.test.ts` → pass.
 - [ ] **Step 3:** `just dev`, manual: scrub Forest to ×0.01 → one live refresh on release; type "x100" in Busy roads → ×100, "abc" reverts; keyboard arrows step; with loops shown, Clear all removes the areas from the map and refreshes once (Review Focus 5); score bars show values and details, no Adjust.
-- [ ] **Step 4:** `jj commit -m "feat(web): dense settings card with scrub fields; read-only score bars (D106, D107)"`
+- [ ] **Step 4:** `jj commit -m "feat(web): dense settings card with scrub fields; read-only score bars (ADR 0142, 0143)"`
 
 ### Task 8: "Use X km" and analytics
 
@@ -194,7 +194,7 @@
 - [ ] **Step 1:** In the error block, `const km = /need at least (\d+) km/.exec(m())?.[1]` (comment: matches `MustPassTooFar`'s message in server.rs); when set, a `link-btn` "Use {km} km" → `setDistanceKm(Number(km)); void findRoutes()`. Raise the custom distance input max if the parsed km exceeds 60 (cap at the server's 80).
 - [ ] **Step 2:** Add `<script defer data-domain="ayoo.rkma.dev" src="https://plausible.rkma.dev/js/script.js"></script>` to `web/index.html` `<head>`.
 - [ ] **Step 3:** `npm run typecheck`; `just dev`: 7 must-pass areas at 10 km show the button, clicking it finds the loop; the network tab shows `script.js` requested.
-- [ ] **Step 4:** `jj commit -m "feat(web): use the must-pass minimum distance in one click; Plausible analytics (D110, D112)"`
+- [ ] **Step 4:** `jj commit -m "feat(web): use the must-pass minimum distance in one click; Plausible analytics (ADR 0146, 0148)"`
 
 ### Task 9: Dense redesign (impeccable)
 
@@ -204,7 +204,7 @@
 - [ ] **Step 1:** Invoke the `impeccable` skill for a redesign of the whole app against `PRODUCT.md`, `DESIGN.md`, `.impeccable/design-full.md`, with the owner's direction: much less rounding (square or ≤ 2 px corners), much less padding, dense rows, more power-user friendly, less generic "AI" look. The settings card from Task 7 is the reference surface.
 - [ ] **Step 2:** Check at 390 px and desktop widths: no horizontal scroll in the panel, scrub fields usable by touch (≥ 32 px tall hit area), sheet snaps still work.
 - [ ] **Step 3:** Run the `impeccable-finish-reviewer` agent; fix its material findings.
-- [ ] **Step 4:** `jj commit -m "style(web): dense, square redesign (D112)"`
+- [ ] **Step 4:** `jj commit -m "style(web): dense, square redesign (ADR 0148)"`
 - [ ] **Step 5:** Run the `impeccable-documenter` agent to rewrite `DESIGN.md` from the built UI; `jj commit -m "docs: DESIGN.md from the dense redesign"`.
 
 ### Task 10: Docs

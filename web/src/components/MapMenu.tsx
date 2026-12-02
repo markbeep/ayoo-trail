@@ -1,4 +1,4 @@
-// Map context menu (D46): right-click, or long-press on phones.
+// Map context menu (ADR 0082): right-click, or long-press on phones.
 import { createEffect, createSignal, onSettled, Show } from "solid-js";
 import { CircleDot, CircleSlash, Copy, Flag, MapPin, MapPinPlus, Repeat2, TrainFront, Trash2 } from "@lucide/solid";
 import type { LatLon } from "../routes/types";
@@ -12,7 +12,7 @@ import { MAX_ORIGINS } from "../routes/travel";
 import { inside } from "../map/coverage";
 import { MAX_STOPS } from "../routes/ab";
 
-/** `zone` / `checkpoint` / `origin`: what was long-pressed or right-clicked, if anything (D90, D97, D98, ADR 0002). */
+/** `zone` / `checkpoint` / `origin`: what was long-pressed or right-clicked, if anything (ADR 0126, 0133, ADR 0134, 0002). */
 export interface MenuState { p: LatLon; x: number; y: number; zone?: number | undefined; checkpoint?: number | undefined; origin?: number | undefined }
 
 export function MapMenu(props: { menu: MenuState; onClose: () => void }) {

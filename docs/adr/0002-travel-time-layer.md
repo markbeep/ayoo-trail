@@ -6,7 +6,7 @@ Date: 2026-11-24. Source: owner, planning session for commute times.
 
 A map overlay, **Travel time**, colours the places that the owner's travel
 origins reach by public transport and walking. It only draws: it has no effect
-on the start, the search or routing. It supersedes the deferral in D19.
+on the start, the search or routing. It supersedes the deferral in ADR 0055.
 
 - Data: GTFS from opentransportdata.swiss. Precomputed into `data/transit.bin`
   and queried on the server. Nothing live or real-time.

@@ -69,7 +69,7 @@ fn finds_a_loop_like_the_bichelsee_run() {
         distance_m: 15_000.0,
         climb: Some(ClimbGoal {
             target_m: Some(900.0),
-            strictness: 0.8, // the default (D63)
+            strictness: 0.8, // the default (ADR 0099)
         }),
         profile: p.clone(),
         count: 6,
@@ -124,7 +124,7 @@ fn finds_a_loop_like_the_bichelsee_run() {
 #[test]
 #[ignore = "needs CH cells in data/cells"]
 fn max_climb_climbs_at_least_as_much_as_a_target() {
-    // D96: "as much as possible" used to find 806 m here where a 900 m target found 852 m.
+    // ADR 0132: "as much as possible" used to find 806 m here where a 900 m target found 852 m.
     let g = assemble_around(Path::new("data/cells"), START, 20_000.0)
         .unwrap()
         .expect("CH cells in data/cells");

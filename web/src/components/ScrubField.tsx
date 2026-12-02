@@ -1,5 +1,5 @@
-// A number field you drag left/right to change, like Photoshop's (D106). A click without a drag
-// types a value; arrow keys step. It commits once per gesture, so a live refresh (D55) runs once.
+// A number field you drag left/right to change, like Photoshop's (ADR 0142). A click without a drag
+// types a value; arrow keys step. It commits once per gesture, so a live refresh (ADR 0091) runs once.
 import { createSignal, flush, Show } from "solid-js";
 import { parseNumber, scrub, type ScrubOpts } from "../routes/multipliers";
 

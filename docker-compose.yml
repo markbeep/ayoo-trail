@@ -1,6 +1,6 @@
 # `docker compose up --build`: builds cells, metadata and the 360° view scores into ./data/ for
 # <REGION> if missing, then serves ./data/ on :8080.
-# WINDY_API_KEY (optional) turns on the webcam overlay (D102).
+# WINDY_API_KEY (optional) turns on the webcam overlay (ADR 0138).
 # REGION=demo|ch|de|hu picks what the import builds; it needs `just data REGION=...` to have filled data/raw.
 services:
   import:

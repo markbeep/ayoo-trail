@@ -20,7 +20,7 @@
 - The swisstopo choice has two modes, `"swisstopo"` ("swisstopo only") and `"osm"` ("OSM"). `"mark"` no longer exists.
 - Default and Clear all colouring: `"tlm"` (swisstopo). It is always available and always compares swisstopo with OSM (`in_tlm`), whatever the routing mode. With swisstopo only, the whole line is blue.
 - Slope max: default 35°, range 10–60°, step 1. Clear below 15 % of the max.
-- Heat grids: 100 m cells. Road weights: tertiary 0.3, secondary 0.6, primary 0.8, trunk and motorway 1.0 (`_link` variants the same). Glow radius about 300 m for roads, about 500 m for towns. Towns are settlement polygons of at least 1 ha (D77).
+- Heat grids: 100 m cells. Road weights: tertiary 0.3, secondary 0.6, primary 0.8, trunk and motorway 1.0 (`_link` variants the same). Glow radius about 300 m for roads, about 500 m for towns. Towns are settlement polygons of at least 1 ha (ADR 0113).
 - Tiles answer 204 where there's no data and 404 when the grid file is missing, like `/api/tiles/view`.
 - Third-party text never goes through innerHTML. Mark every starting-point constant as tunable in a one-line comment.
 

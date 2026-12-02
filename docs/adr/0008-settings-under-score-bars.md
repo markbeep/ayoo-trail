@@ -1,6 +1,6 @@
 # 0008: Settings sit under the score bars
 
-Date: 2026-11-27. Source: owner. Refines D107, D115, D116; returns to D27's
+Date: 2026-11-27. Source: owner. Refines ADR 0143, 0151, ADR 0152; returns to ADR 0063's
 "explain, then adjust".
 
 ## Decision

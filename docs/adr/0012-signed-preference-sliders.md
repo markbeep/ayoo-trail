@@ -1,6 +1,6 @@
 # 0012: Preferences are signed sliders, −100 … +100
 
-Date: 2026-11-29. Source: owner. Replaces D106's multiplier fields for preferences.
+Date: 2026-11-29. Source: owner. Replaces ADR 0142's multiplier fields for preferences.
 
 ## Decision
 
@@ -16,7 +16,7 @@ Date: 2026-11-29. Source: owner. Replaces D106's multiplier fields for preferenc
 - Advanced: "Running a trail twice" is signed (default −4). The avoid-area slider runs only
   −100 … 0 (default −4), the prefer-area slider only 0 … +100 (default +1). Stem
   (metres) and overlap (%) become plain sliders.
-- The API keeps exponent weights (D51). The client converts, so stored weights, defaults
+- The API keeps exponent weights (ADR 0087). The client converts, so stored weights, defaults
   and old share links don't change.
 - The query card's climb fields and the travel budget keep their drag-number fields.
   They aren't preferences.

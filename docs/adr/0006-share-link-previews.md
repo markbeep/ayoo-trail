@@ -9,7 +9,7 @@ relief shading with the 360° view overlay, titled "Loop A · 15.6 km · 743 m
 climb".
 
 - Share links move from the URL hash to the query (`/?s=…&d=…`, same
-  parameters as D95). Preview crawlers never send the hash, so the server
+  parameters as ADR 0131). Preview crawlers never send the hash, so the server
   couldn't see the loop otherwise. Old `#` links still open, without a preview.
 - The server renders the image in Rust, with no browser: it regenerates the
   loop (and re-routes an edited copy through its points), draws hillshade from

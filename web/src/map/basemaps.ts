@@ -1,4 +1,4 @@
-// Map layer registry (D40–D42).
+// Map layer registry (ADR 0076–0078).
 //
 // Base maps are exclusive: exactly one is visible. Overlays stack on any base
 // map and are toggled independently; each overlay is one map layer
@@ -28,7 +28,7 @@ export interface OverlayDef {
 const WMTS = "https://wmts.geo.admin.ch/1.0.0";
 const SWISSTOPO = '<a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">© swisstopo</a>';
 
-/** OpenFreeMap planet tiles, OpenMapTiles schema, z0–14 (D40). */
+/** OpenFreeMap planet tiles, OpenMapTiles schema, z0–14 (ADR 0076). */
 export const OPENMAPTILES = "https://tiles.openfreemap.org/planet";
 export const GLYPHS = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
 export const OPENMAPTILES_ATTRIBUTION =
@@ -71,7 +71,7 @@ export const OVERLAYS: readonly OverlayDef[] = [
   { id: "travel", label: "Travel time", defaultOn: false },
 ];
 
-/** Our own 360° view tiles (D100), rendered by trail-calc-server from view.bin, zoom ≥ 9. MapLibre needs an absolute URL. */
+/** Our own 360° view tiles (ADR 0136), rendered by trail-calc-server from view.bin, zoom ≥ 9. MapLibre needs an absolute URL. */
 export const VIEW_SOURCE: RasterSource = {
   tiles: [`${globalThis.location?.origin ?? ""}/api/tiles/view/{z}/{x}/{y}`],
   tileSize: 256,

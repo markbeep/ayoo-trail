@@ -1,5 +1,5 @@
 //! Snapping a map point to the nearest edge via a fixed grid of geometry
-//! segments, built by the importer and stored in `graph.bin` (D50).
+//! segments, built by the importer and stored in `graph.bin` (ADR 0086).
 
 use std::ops::Range;
 

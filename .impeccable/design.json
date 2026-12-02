@@ -595,7 +595,7 @@
       {
         "name": "refresh-fade",
         "value": "opacity .2s to .35",
-        "purpose": "Figures about to be replaced by a live refresh (D75)."
+        "purpose": "Figures about to be replaced by a live refresh (ADR 0111)."
       },
       {
         "name": "reduced-motion",
@@ -681,7 +681,7 @@
   ],
   "narrative": {
     "northStar": "The Kursbuch",
-    "overview": "**Creative North Star: \"The Kursbuch\"**\n\nThe planner reads like a Swiss printed timetable. Loops and settings are rows in strict columns, figures are tabular, and structure is drawn with ink and hairline rules rather than with boxes floating over the map. One paper column, 400px wide, sits flush against the left edge at full height; the map fills everything else. On a phone the same column becomes the bottom sheet with a square top edge.\n\nDensity is the point. Rows are 28px, cell padding is 6px, section padding is 10–12px. The system is monochrome (one warm-grey neutral scale from paper to ink) and spends colour only where it carries meaning: signal red for the active loop and the one primary action, dark red and green for the words \"avoid\" and \"prefer\", amber for warnings, and the map's own palette underneath. It replaces the D43 rounded-card consumer look (D114); rounded floating cards with soft shadows and roomy padding are the confirmed anti-reference.",
+    "overview": "**Creative North Star: \"The Kursbuch\"**\n\nThe planner reads like a Swiss printed timetable. Loops and settings are rows in strict columns, figures are tabular, and structure is drawn with ink and hairline rules rather than with boxes floating over the map. One paper column, 400px wide, sits flush against the left edge at full height; the map fills everything else. On a phone the same column becomes the bottom sheet with a square top edge.\n\nDensity is the point. Rows are 28px, cell padding is 6px, section padding is 10–12px. The system is monochrome (one warm-grey neutral scale from paper to ink) and spends colour only where it carries meaning: signal red for the active loop and the one primary action, dark red and green for the words \"avoid\" and \"prefer\", amber for warnings, and the map's own palette underneath. It replaces the ADR 0079 rounded-card consumer look (ADR 0150); rounded floating cards with soft shadows and roomy padding are the confirmed anti-reference.",
     "keyCharacteristics": [
       "One flush paper column, ruled into sections by 1px ink lines.",
       "Visible column rules: 1px hairlines between every column of a table row.",

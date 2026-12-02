@@ -1,5 +1,5 @@
 //! Elevation sources in the native Swiss grid, and applying one to the graph:
-//! node and geometry Z, gain/loss and the per-edge grade histogram (D30).
+//! node and geometry Z, gain/loss and the per-edge grade histogram (ADR 0066).
 
 use std::fs::File;
 use std::io::{BufRead, BufReader};

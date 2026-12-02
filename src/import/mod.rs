@@ -62,7 +62,7 @@ pub struct Region {
     pub osm: &'static str,
 }
 
-/// "demo" → Wattwil–Ziegelbrücke (D34); "ch" → all of Switzerland; "de" → Germany; "hu" → Hungary.
+/// "demo" → Wattwil–Ziegelbrücke (ADR 0070); "ch" → all of Switzerland; "de" → Germany; "hu" → Hungary.
 pub fn region(name: &str) -> Option<Region> {
     let (name, min_lat, max_lat, min_lon, max_lon, crs, swiss, labels, osm) = match name {
         "demo" => (
@@ -628,7 +628,7 @@ pub fn import_region(cfg: &ImportConfig) -> Result<ImportSummary, ImportError> {
         "landcover"
     );
 
-    // View scores (D100, ADR 0026, 0027) come from each covered country's `view.bin`; this
+    // View scores (ADR 0136, 0026, 0027) come from each covered country's `view.bin`; this
     // import builds its own when missing. Each edge reads its own country's grid first.
     ensure_view(cfg, &countries)?;
     let t = Instant::now();

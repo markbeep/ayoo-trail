@@ -1,6 +1,7 @@
 # 0001: Decisions move from docs/decisions.md to ADR files
 
 Date: 2026-11-24. Source: owner, during setup of the engineering skills.
+Superseded by ADR 0153.
 
 ## Decision
 

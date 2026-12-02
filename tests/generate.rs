@@ -97,7 +97,7 @@ fn loops_start_and_end_at_the_start_and_hit_the_distance() {
     let start = at(2000.0, 2000.0);
     let routes = generate(&g, &req(start, 6000.0)).unwrap();
     assert!(!routes.is_empty());
-    // D87: when a loop fits the distance, only loops that fit come back.
+    // ADR 0123: when a loop fits the distance, only loops that fit come back.
     assert!(routes.iter().all(|r| r.distance_met));
     for r in &routes {
         let geom = route_geometry(&g, &r.route);
@@ -123,7 +123,7 @@ fn loops_start_and_end_at_the_start_and_hit_the_distance() {
 fn impossible_target_returns_closest_with_flag() {
     let g = grid(5, 200.0);
     let routes = generate(&g, &req(at(400.0, 400.0), 40_000.0)).unwrap();
-    // D87: nothing fits, so only the single closest loop comes back, flagged.
+    // ADR 0123: nothing fits, so only the single closest loop comes back, flagged.
     assert_eq!(routes.len(), 1);
     assert!(!routes[0].distance_met);
 }
@@ -292,7 +292,7 @@ fn tlm_only_loops_use_only_tlm_ways() {
 
 #[test]
 fn loops_go_where_the_user_preferences_are_cheap() {
-    // D82: the east half is T3, the west half T1. The default score avoids technical trails;
+    // ADR 0118: the east half is T3, the west half T1. The default score avoids technical trails;
     // a user who seeks them strongly should get loops that run mostly east.
     let (n, step) = (21, 200.0);
     let mut w = grid_writer(n, step);

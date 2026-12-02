@@ -1,4 +1,4 @@
-// Avoid and prefer areas (D90, D97): circles the router penalizes, blocks, discounts or must
+// Avoid and prefer areas (ADR 0126, 0133): circles the router penalizes, blocks, discounts or must
 // pass. Pure helpers, no map or state.
 import type { LatLon } from "./types";
 

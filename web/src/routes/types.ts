@@ -12,9 +12,9 @@ export interface RouteGeometry {
   coordinates: [number, number, number][];
 }
 
-/** Cost weights (D51): each term is `factor^w`, w in 0–4, 0 ignores it, 1 is the default.
- * `uphill`/`downhill` run −1 gentle … 0 any … +1 steep (D53). */
-/** User-set penalties (D109), sent in the profile. */
+/** Cost weights (ADR 0087): each term is `factor^w`, w in 0–4, 0 ignores it, 1 is the default.
+ * `uphill`/`downhill` run −1 gentle … 0 any … +1 steep (ADR 0089). */
+/** User-set penalties (ADR 0145), sent in the profile. */
 export interface Penalties { repeat: number; avoid_factor: number; prefer_factor: number; stem_m: number; max_overlap: number }
 
 export interface Weights {
@@ -25,21 +25,21 @@ export interface Weights {
   downhill: number;
   surface: number;
   tech: number;
-  /** −1 avoid harder grades … 0 any … +1 seek them (D81). */
+  /** −1 avoid harder grades … 0 any … +1 seek them (ADR 0117). */
   technical: number;
   official: number;
   forest: number;
   urban: number;
-  /** Busy roads (D93). */
+  /** Busy roads (ADR 0129). */
   traffic: number;
-  /** 360° view (D100), off by default. */
+  /** 360° view (ADR 0136), off by default. */
   view: number;
-  /** 0–1, set by the generator per route (D52); 0 for anything the user asks for. */
+  /** 0–1, set by the generator per route (ADR 0088); 0 for anything the user asks for. */
   climb_pressure?: number;
 }
 
 export type BreakdownKey = "climb" | "official" | "surface" | "slope" | "tech" | "forest" | "urban" | "traffic" | "view";
-/** The cost terms; "climb" is the Elevation bar, present only with a climb target (D63). */
+/** The cost terms; "climb" is the Elevation bar, present only with a climb target (ADR 0099). */
 export type TermKey = Exclude<BreakdownKey, "climb">;
 
 /** One term of the score, normalized so 1 is ideal. */
@@ -70,12 +70,12 @@ export interface Route {
   in_tlm?: boolean[];
   /** `Surface` byte (0 asphalt … 6 rock, 7 unknown) of the step leaving each coordinate (ADR 0018). */
   surface?: number[];
-  /** From coordinate `i` on, each term relative to its best possible value (1 = ideal), D61. */
+  /** From coordinate `i` on, each term relative to its best possible value (1 = ideal), ADR 0097. */
   terms: ({ i: number } & Record<TermKey, number>)[];
   graph_date: string | null;
-  /** Set on an edited copy (D101): the id of the generated loop it was made from. */
+  /** Set on an edited copy (ADR 0137): the id of the generated loop it was made from. */
   copyOf?: string;
 }
 
-/** A named GPX checkpoint the user placed on the route (D98). */
+/** A named GPX checkpoint the user placed on the route (ADR 0134). */
 export interface Checkpoint { lat: number; lon: number; name: string }

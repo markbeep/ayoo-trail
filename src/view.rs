@@ -1,4 +1,4 @@
-//! 360° view score (D100): per 100 m LV95 cell, "how far you see", the mean
+//! 360° view score (ADR 0136): per 100 m LV95 cell, "how far you see", the mean
 //! log-scaled distance to the skyline over 32 azimuths. Built offline into
 //! `view.bin` by the import, which also bakes the scores into the cells (ADR 0026, 0027);
 //! the server renders the overlay from it.
@@ -318,7 +318,7 @@ pub fn build_view(src: &dyn ElevationSource, crs: Crs, bbox: crate::graph::Bbox)
     }
 }
 
-/// Bakes view scores into an import (D100, ADR 0026): each edge gets the mean score over its
+/// Bakes view scores into an import (ADR 0136, 0026): each edge gets the mean score over its
 /// vertices, each node its cell's score. A sample tries grid `own(edge)` first (the edge's
 /// country), then every grid in order until one has data; a node follows its first edge.
 pub fn apply_view(

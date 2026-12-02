@@ -1,4 +1,4 @@
-// The start field (D57): type to search places (Photon), or press the crosshair to tap the map.
+// The start field (ADR 0093): type to search places (Photon), or press the crosshair to tap the map.
 // A→B stop rows reuse it with their own props (ADR 0016).
 import { createSignal, For, Show } from "solid-js";
 import { Crosshair, LoaderCircle, MapPin } from "@lucide/solid";

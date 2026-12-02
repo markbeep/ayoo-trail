@@ -1,6 +1,6 @@
 # 0018: One "Color by" picker for the route line and the elevation chart
 
-Date: 2026-11-30. Source: owner. Supersedes the "Color by preference" switch (D54) and the
+Date: 2026-11-30. Source: owner. Supersedes the "Color by preference" switch (ADR 0090) and the
 colouring half of ADR 0009; closes Q29.
 
 ## Decision

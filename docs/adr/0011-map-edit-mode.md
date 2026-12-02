@@ -1,6 +1,6 @@
 # 0011: Vias are edited only in map edit mode
 
-Date: 2026-11-29. Source: owner. Refines D54 and D101.
+Date: 2026-11-29. Source: owner. Refines ADR 0090 and 0137.
 
 ## Decision
 

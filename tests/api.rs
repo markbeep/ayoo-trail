@@ -469,7 +469,7 @@ async fn generate_returns_loops_with_waypoints() {
         assert!((0.0..=0.6 + 1e-6).contains(&cp), "{cp}");
         assert!(r["geometry"]["coordinates"].as_array().unwrap().len() >= 2);
     }
-    // Best score first, ids in that order (D79).
+    // Best score first, ids in that order (ADR 0115).
     for (i, w) in routes.windows(2).enumerate() {
         assert!(
             w[0]["score"].as_f64() >= w[1]["score"].as_f64(),
@@ -627,7 +627,7 @@ async fn climb_target_adds_an_elevation_bar_that_counts_in_the_score() {
         (c - climb.clamp(1.0, 500.0) / climb.max(500.0)).abs() < 1e-6,
         "{c} for {climb} m of 500"
     );
-    // D84, D93: score = 100 · (preference · climb match)^(1/8): a missed target lowers it.
+    // ADR 0120, 0129: score = 100 · (preference · climb match)^(1/8): a missed target lowers it.
     let pref = b["stats"]["preference"].as_f64().unwrap();
     assert!(
         (b["score"].as_f64().unwrap() - 100.0 * (pref * c).powf(1.0 / 8.0)).abs() < 0.05,
@@ -638,7 +638,7 @@ async fn climb_target_adds_an_elevation_bar_that_counts_in_the_score() {
 
 #[tokio::test]
 async fn score_is_how_close_the_loop_gets_to_the_best_the_weights_allow() {
-    // D84, D93: 100 · preference^(1/7); preference is 1 when every meter is as good as it gets, and
+    // ADR 0120, 0129: 100 · preference^(1/7); preference is 1 when every meter is as good as it gets, and
     // all weights off makes every meter ideal.
     for w in [
         json!({}),

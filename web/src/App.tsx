@@ -74,7 +74,7 @@ export function App() {
     open();
     window.addEventListener("hashchange", open);
     attachSheetDrag(handle, panel);
-    // Typing on a phone (D105): open the sheet fully so the field sits near the top of the screen,
+    // Typing on a phone (ADR 0141): open the sheet fully so the field sits near the top of the screen,
     // above the keyboard, and put it back where it was once typing ends. Android shrinks the page
     // for the keyboard (index.html interactive-widget); iOS doesn't, but a field near the top stays
     // visible without Safari scrolling the page.

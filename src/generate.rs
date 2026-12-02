@@ -1,6 +1,6 @@
-//! Loop generation (D39): triangle and 3-via seeds at fixed headings, each via placed where the
-//! user's costs are lowest nearby (D82; peaks and viewpoints don't pull it, D92), radius rescaled until
-//! the length fits and climb pressure tuned until the climb fits (D52), then ranked by the
+//! Loop generation (ADR 0075): triangle and 3-via seeds at fixed headings, each via placed where the
+//! user's costs are lowest nearby (ADR 0118; peaks and viewpoints don't pull it, ADR 0128), radius rescaled until
+//! the length fits and climb pressure tuned until the climb fits (ADR 0088), then ranked by the
 //! user's score and deduplicated.
 
 use std::collections::HashMap;
@@ -23,11 +23,11 @@ const HEADINGS: usize = 12;
 const DETOUR: f64 = 1.3;
 const VIA_SNAP_M: f32 = 500.0;
 const TOLERANCE: f64 = 0.10;
-/// Via points may move this share of the seed radius to reach cheaper terrain (D85).
+/// Via points may move this share of the seed radius to reach cheaper terrain (ADR 0121).
 const VIA_SEARCH: f64 = 0.5;
 /// Weight of a loop's preference (0–1) in its rank, against distance and climb error.
 const PREFERENCE_RANK: f64 = 1.0;
-/// With hard avoids, a closest loop further off the distance than this is no loop (D97).
+/// With hard avoids, a closest loop further off the distance than this is no loop (ADR 0133).
 const WALLED_ERR: f64 = 0.5;
 const ATTEMPTS: usize = 8;
 /// Search region radius over the target distance. A loop of length D stays within D/2 of
@@ -35,7 +35,7 @@ const ATTEMPTS: usize = 8;
 const REGION_RADIUS: f64 = 0.5;
 /// Below this bracket width the climb-pressure bisection stops: the loops barely change.
 const MIN_PRESSURE_STEP: f32 = 0.05;
-/// Accepted climb error at strictness 0 and 1: "roughly" is ±15 %, "exactly" ±3 % (D63).
+/// Accepted climb error at strictness 0 and 1: "roughly" is ±15 %, "exactly" ±3 % (ADR 0099).
 const CLIMB_TOLERANCE: [f64; 2] = [0.15, 0.03];
 /// Via-point bearings around the seed heading: a triangle, and a 3-via loop that can cross
 /// more hills.
@@ -45,7 +45,7 @@ const DETOUR_SHAPES: [&[f64]; 4] = [&[0.5], &[0.25], &[0.75], &[0.3, 0.7]];
 /// Most stops an A→B route takes; the server enforces it (ADR 0015).
 pub const MAX_STOPS: usize = 8;
 
-/// How much climb the generator chases (D52).
+/// How much climb the generator chases (ADR 0088).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ClimbGoal {
     /// Meters of climb to aim for; None = as much as possible.
@@ -78,9 +78,9 @@ pub struct GeneratedRoute {
 pub enum GenerateError {
     StartOffNetwork,
     StartBlocked,
-    /// A must-pass area has no trail the start can reach (D97).
+    /// A must-pass area has no trail the start can reach (ADR 0133).
     MustPassUnreachable,
-    /// The shortest loop through the must-pass areas is this long, over the distance (D97).
+    /// The shortest loop through the must-pass areas is this long, over the distance (ADR 0133).
     MustPassTooFar {
         min_m: f64,
     },
@@ -165,7 +165,7 @@ pub fn generate_cancellable(
                 min_m: shortest.distance_m,
             });
         }
-        // D110: when the must-pass points alone fill the distance, they are the vias.
+        // ADR 0146: when the must-pass points alone fill the distance, they are the vias.
         if shortest.distance_m >= target * (1.0 - TOLERANCE) {
             return Ok(vec![GeneratedRoute {
                 distance_met: true,
@@ -380,7 +380,7 @@ fn generate_path(
     if cancel.load(Ordering::Relaxed) {
         return Err(GenerateError::Cancelled);
     }
-    // The direct route as a fallback: when no detour works, D87 returns it as the closest.
+    // The direct route as a fallback: when no detour works, ADR 0123 returns it as the closest.
     let (err, _, rank) = judge(g, req, p, &direct);
     cands.push(Candidate {
         vias: inner.to_vec(),
@@ -395,7 +395,7 @@ fn generate_path(
         .collect())
 }
 
-/// Sorted by fit and rank, cut to the distance tolerance (D87), deduplicated by overlap.
+/// Sorted by fit and rank, cut to the distance tolerance (ADR 0123), deduplicated by overlap.
 fn pick(
     g: &Graph,
     mut cands: Vec<Candidate>,
@@ -407,12 +407,12 @@ fn pick(
             .cmp(&(b.err > TOLERANCE))
             .then(a.rank.total_cmp(&b.rank))
     });
-    // D87: only loops within the distance tolerance; when none fits, the single closest.
+    // ADR 0123: only loops within the distance tolerance; when none fits, the single closest.
     if cands.iter().any(|c| c.err <= TOLERANCE) {
         cands.retain(|c| c.err <= TOLERANCE);
     } else if let Some(i) = (0..cands.len()).min_by(|&a, &b| cands[a].err.total_cmp(&cands[b].err))
     {
-        // D97: hard avoids that leave only a stub of the distance count as no loop.
+        // ADR 0133: hard avoids that leave only a stub of the distance count as no loop.
         let walled = p.exclude.iter().any(|x| x.mode == ExclusionMode::Block);
         if walled && cands[i].err > WALLED_ERR {
             return Err(GenerateError::NoLoop);
@@ -478,7 +478,7 @@ fn seed(
     let sac = req.profile.access();
     let home = g.edge_component(start.edge, sac);
     let mut r = r0;
-    // Climb pressure is bisected inside [lo, hi] like the radius is rescaled (D52).
+    // Climb pressure is bisected inside [lo, hi] like the radius is rescaled (ADR 0088).
     let goal = req.climb.filter(|c| c.strictness > 0.0);
     let (mut lo, mut hi) = (0.0f32, goal.map_or(0.0, |c| c.strictness));
     let mut pressure = goal.map_or(0.0, |c| c.strictness * 0.5);
@@ -491,7 +491,7 @@ fn seed(
         let p = &pp;
         let mut vias: Option<Vec<Snap>> = Some(Vec::new());
         for pt_ideal in ideal(r) {
-            // D82, D92: the via goes where the user's costs are low; peaks don't pull it.
+            // ADR 0118, 0128: the via goes where the user's costs are low; peaks don't pull it.
             let pt = region
                 .via_near_cancellable(pressure, pt_ideal, r * VIA_SEARCH, r * DETOUR, cancel)?
                 .unwrap_or(pt_ideal);
@@ -519,7 +519,7 @@ fn seed(
             continue;
         }
         let (err, climb_err, rank) = judge(g, req, p, &route);
-        // D96: "as much as possible" walks the bracket like an unreachable target. Climb isn't
+        // ADR 0132: "as much as possible" walks the bracket like an unreachable target. Climb isn't
         // monotonic in pressure, so the best-ranked attempt (most climb per km) is kept.
         let climb_err = climb_err.or(goal.map(|_| f64::NEG_INFINITY));
         let scale = (target / route.distance_m).clamp(0.5, 2.0);
@@ -561,7 +561,7 @@ fn seed(
     Ok(best)
 }
 
-/// Must-pass areas snapped onto a reachable trail inside them (D97). Reachability past hard
+/// Must-pass areas snapped onto a reachable trail inside them (ADR 0133). Reachability past hard
 /// avoids is checked by the caller.
 fn must_passes(g: &Graph, p: &Profile, start: Snap) -> Result<Vec<Snap>, GenerateError> {
     let home = g.edge_component(start.edge, p.access());
@@ -581,7 +581,7 @@ fn must_passes(g: &Graph, p: &Profile, start: Snap) -> Result<Vec<Snap>, Generat
         .collect()
 }
 
-/// The must-pass points in the order of the cheapest loop start → all of them → start (D110):
+/// The must-pass points in the order of the cheapest loop start → all of them → start (ADR 0146):
 /// exact Held-Karp over the leg costs, at most `MAX_MUST` points. None if a leg is unreachable.
 fn order_musts(
     g: &Graph,
@@ -723,7 +723,7 @@ fn route_seq(
             None => route_cancellable(g, p, a, b, v, cancel),
         }
     };
-    // D110: the way straight back from a fixed point (a summit, a stop) is free of the repeat
+    // ADR 0146: the way straight back from a fixed point (a summit, a stop) is free of the repeat
     // penalty, and its out-and-back is not cut.
     let hold = |i: usize| i < snaps.len() - 1 && fixed.contains(&snaps[i]);
     let Some(route) = route_legs_with_cancellable(g, snaps, &mut visited, mark, leg, hold, cancel)?
@@ -741,7 +741,7 @@ fn route_seq(
 }
 
 /// Distance error, signed climb error (None without a target) and rank of a loop: distance and
-/// climb error minus how close every meter is to the best the user's weights allow (D82).
+/// climb error minus how close every meter is to the best the user's weights allow (ADR 0118).
 fn judge(g: &Graph, req: &GenerateRequest, p: &Profile, route: &Route) -> (f64, Option<f64>, f64) {
     let target = req.distance_m;
     let err = (route.distance_m - target).abs() / target;
@@ -759,7 +759,7 @@ fn judge(g: &Graph, req: &GenerateRequest, p: &Profile, route: &Route) -> (f64, 
             strictness,
         }) => (
             // Total climb over the asked distance, not per km of this loop: a shorter loop
-            // shouldn't win on rate while climbing less (D96).
+            // shouldn't win on rate while climbing less (ADR 0132).
             -(0.25 + 4.0 * strictness as f64) * route.climb_m / target / 0.1,
             None,
         ),

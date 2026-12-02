@@ -13,7 +13,7 @@ use crate::graph::{AnchorKind, GraphWriter};
 
 const SAMPLE_SPACING_M: f64 = 25.0;
 const URBAN_NEAR_M: f64 = 50.0;
-/// Settlement areas smaller than this (single farmsteads) don't count as built-up (D77).
+/// Settlement areas smaller than this (single farmsteads) don't count as built-up (ADR 0113).
 const URBAN_MIN_AREA_M2: f64 = 10_000.0;
 
 /// Polygons in a `crs` grid: their bboxes and all their ring segments, each tagged
@@ -81,7 +81,7 @@ impl PolyIndex {
     }
 }
 
-/// Settlement polygons that count as built-up: at least 1 ha (D77).
+/// Settlement polygons that count as built-up: at least 1 ha (ADR 0113).
 pub fn settlements(extras: &OsmExtras) -> Vec<Polygon<f64>> {
     extras
         .residential

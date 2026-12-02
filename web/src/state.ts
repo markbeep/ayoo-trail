@@ -47,7 +47,7 @@ export type RouteMode = "loop" | "ab";
 /** A stop after the start (ADR 0014); `name` as for the start. Not `Stop`: routes/travel has one. */
 export type RouteStop = LatLon & { name: string | null };
 
-/** Climb: a preset follows the distance, meters are fixed, "max" asks for as much as possible (D52). */
+/** Climb: a preset follows the distance, meters are fixed, "max" asks for as much as possible (ADR 0088). */
 export type Climb = { preset: Hilliness } | { m: number } | "max" | "off";
 export const CLIMB_STEP_M = 10;
 export const climbMaxM = () => Math.max(1500, Math.ceil((150 * distanceKm()) / 100) * 100);
@@ -69,23 +69,23 @@ function save(patch: Stored) {
 }
 const stored = load();
 
-/** No default start (D111): null until the user picks one; a stored start comes back. */
+/** No default start (ADR 0147): null until the user picks one; a stored start comes back. */
 export const [start, setStartRaw] = createSignal<LatLon | null>(stored.start ?? null);
-/** Name of a searched start (D57); null when it was picked on the map. */
+/** Name of a searched start (ADR 0093); null when it was picked on the map. */
 export const [startName, setStartName] = createSignal<string | null>(stored.start ? (stored.startName ?? null) : null);
 export const [distanceKm, setDistanceKm] = createSignal(15);
 export const [climb, setClimbRaw] = createSignal<Climb>({ preset: "hilly" });
 export const [strictness, setStrictnessRaw] = createSignal(0.8);
 export const [weights, setWeights] = createSignal<Weights>({ ...DEFAULT_WEIGHTS });
-/** Hardest SAC grade a loop may use, T1–T6 (D81). */
+/** Hardest SAC grade a loop may use, T1–T6 (ADR 0117). */
 export const [maxSac, setMaxSacRaw] = createSignal(3);
 /** Which ways routes use (ADR 0009): swisstopo only, swisstopo preferred, or all of OSM. */
 export const [tlmMode, setTlmModeRaw] = createSignal<TlmMode>(DEFAULT_TLM);
-/** Repeat, area, stem and overlap penalties (D109). */
+/** Repeat, area, stem and overlap penalties (ADR 0145). */
 export const [penalties, setPenaltiesRaw] = createSignal<Penalties>({ ...DEFAULT_PENALTIES });
-/** Avoid areas (D90). */
+/** Avoid areas (ADR 0126). */
 export const [zones, setZonesRaw] = createSignal<readonly Zone[]>(Array.isArray(stored.zones) ? stored.zones.slice(0, MAX_ZONES) : []);
-/** GPX checkpoints (D98): kept across loops, exported when near the loop. */
+/** GPX checkpoints (ADR 0134): kept across loops, exported when near the loop. */
 export const [checkpoints, setCheckpointsRaw] = createSignal<readonly Checkpoint[]>(
   Array.isArray(stored.checkpoints) ? stored.checkpoints.slice(0, MAX_CHECKPOINTS) : [],
 );
@@ -96,7 +96,7 @@ export const [selectedId, setSelectedId] = createSignal<string | null>(null);
 /** Map edit mode for the selected loop's vias (ADR 0011); MapView ends it when nothing is selected. */
 export const [editMode, setEditMode] = createSignal(false);
 export const [status, setStatus] = createSignal<"idle" | "loading" | "error">("idle");
-/** A live refresh (D55) is in flight; unlike `status` it doesn't move the sheet. */
+/** A live refresh (ADR 0091) is in flight; unlike `status` it doesn't move the sheet. */
 export const [refreshing, setRefreshing] = createSignal(false);
 export const [errorMsg, setErrorMsg] = createSignal<string | null>(null);
 export const [queryOpen, setQueryOpen] = createSignal(true);
@@ -177,7 +177,7 @@ export const reorderStop = (from: number, to: number) => { setPickingStop(false)
 /** Shortest A→B distance through the stops, in meters; null in loop mode, without stops, or on error. */
 export const [directM, setDirectM] = createSignal<number | null>(null);
 export const [directError, setDirectError] = createSignal<string | null>(null);
-/** Edited copies (D101): earlier versions per copy id for Undo. */
+/** Edited copies (ADR 0137): earlier versions per copy id for Undo. */
 export const [history, setHistory] = createSignal<Record<string, Route[]>>({});
 export const [editError, setEditError] = createSignal<string | null>(null);
 
@@ -315,7 +315,7 @@ export function climbLabel() {
   return "preset" in c ? HILLINESS[c.preset].label : `${c.m} m up`;
 }
 
-// Setting changes regenerate shortly after the user lets go, while routes are shown (D55).
+// Setting changes regenerate shortly after the user lets go, while routes are shown (ADR 0091).
 export const setDistance = (km: number) => reqCtl.setDistance(km);
 export const setMaxSac = (v: number) => reqCtl.setMaxSac(v);
 /** A slider's whole new weights (ADR 0012's `withN`), one refresh. */
@@ -324,7 +324,7 @@ export const setClimb = (c: Climb) => reqCtl.setClimb(c);
 export const setTlmMode = (m: TlmMode) => reqCtl.setTlmMode(m);
 export const setPenalty = (k: keyof Penalties, v: number) => reqCtl.setPenalty(k, v);
 const CLEAR_WEIGHTS: Weights = { slope: 0, slope_down: 0, uphill: 0, downhill: 0, surface: 0, tech: 0, technical: 0, official: 0, forest: 0, urban: 0, traffic: 0, view: 0 };
-/** Clear all (D108, ADR 0010): only the distance drives the route; checkpoints and travel origins go too. */
+/** Clear all (ADR 0144, 0010): only the distance drives the route; checkpoints and travel origins go too. */
 export function clearAll() {
   const routingChanged = !sameWeights(weights(), CLEAR_WEIGHTS)
     || !sameClimb(climb(), "off")
@@ -395,7 +395,7 @@ export const MAX_WAYPOINTS = 20;
 
 const replaceRoute = (id: string, r: Route) => setRoutes((rs) => rs.map((x) => (x.id === id ? r : x)));
 
-/** Edit a loop's waypoints (D101): a generated loop gets a new copy, a copy changes in place with Undo. */
+/** Edit a loop's waypoints (ADR 0137): a generated loop gets a new copy, a copy changes in place with Undo. */
 export async function editWaypoints(id: string, wps: LatLon[], keep?: ([number, number][] | null)[]) {
   const r = routes().find((x) => x.id === id);
   if (!r || wps.length > MAX_WAYPOINTS) return;
@@ -458,7 +458,7 @@ export function findRoutes(opts: { keepOpen?: boolean } = {}) {
   return reqCtl.findRoutes(opts);
 }
 
-/** A link that reopens this query, the selected loop and its edits (D91). */
+/** A link that reopens this query, the selected loop and its edits (ADR 0127). */
 export function shareLink(): string {
   const r = selected();
   // A copy is shared as its original's slot plus the copy's points; opening the link recreates the copy.

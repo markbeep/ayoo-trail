@@ -139,7 +139,7 @@ components:
 
 The planner reads like a Swiss printed timetable. Loops and settings are rows in strict columns, figures are tabular, and structure is drawn with ink and hairline rules rather than with boxes floating over the map. One paper column, 400px wide, sits flush against the left edge at full height; the map fills everything else. On a phone the same column becomes the bottom sheet with a square top edge.
 
-Density is the point. Rows are 28px, cell padding is 6px, section padding is 10–12px. The system is monochrome (one warm-grey neutral scale from paper to ink) and spends colour only where it carries meaning: signal red for the active loop and the one primary action, dark red and green for the words "avoid" and "prefer", amber for warnings, and the map's own palette underneath. It replaces the D43 rounded-card consumer look (D114); rounded floating cards with soft shadows and roomy padding are the confirmed anti-reference.
+Density is the point. Rows are 28px, cell padding is 6px, section padding is 10–12px. The system is monochrome (one warm-grey neutral scale from paper to ink) and spends colour only where it carries meaning: signal red for the active loop and the one primary action, dark red and green for the words "avoid" and "prefer", amber for warnings, and the map's own palette underneath. It replaces the ADR 0079 rounded-card consumer look (ADR 0150); rounded floating cards with soft shadows and roomy padding are the confirmed anti-reference.
 
 **Key Characteristics:**
 - One flush paper column, ruled into sections by 1px ink lines.
@@ -171,7 +171,7 @@ A one-scale monochrome of warm paper and near-black ink, with a single signal re
 - **Route Candidate** (route-candidate) and **Route Casing** (route-casing): unselected loops on the map and the white casing under every loop line.
 
 ### Map and cost
-The outdoor base map (map-land through map-forest) is quiet and warm so the red loop reads above it. The five-step cost ramp (cost-1 green through cost-5 red, cheap to expensive) belongs to the "colour by cost" debug view (D54) only.
+The outdoor base map (map-land through map-forest) is quiet and warm so the red loop reads above it. The five-step cost ramp (cost-1 green through cost-5 red, cheap to expensive) belongs to the "colour by cost" debug view (ADR 0090) only.
 
 ### Named Rules
 **The Signal Rule.** Red marks exactly one thing per screen: the active loop (its map line and score) and the action that produces loops. Never use signal red for a heading, a link, a decoration or a second button.
@@ -224,7 +224,7 @@ Square. Every radius is 0, including MapLibre's attribution, its info button and
 ## Components
 
 ### Buttons
-- **Primary** ("Find loops"): signal fill, white 800 text, square, 38px min height (fills its grid cell in the query). Hover and active darken to deep signal. Busy keeps deep signal with a spinning loader. With no start chosen (D111) it goes plainly unavailable: stone well, muted text, hairline border, not-allowed cursor.
+- **Primary** ("Find loops"): signal fill, white 800 text, square, 38px min height (fills its grid cell in the query). Hover and active darken to deep signal. Busy keeps deep signal with a spinning loader. With no start chosen (ADR 0147) it goes plainly unavailable: stone well, muted text, hairline border, not-allowed cursor.
 - **Icon button** (map tools): 36px paper square, 1px ink border, stone hover. On the route card, 30px squares with a hairline border that turns ink on hover.
 - **Link button** ("Change", "Clear all"): ink 700 text with a hairline underline offset 3px; the underline turns ink on hover.
 - **Focus:** a 2px ink outline everywhere, offset 1px (inset −2px inside fields and menus).
@@ -263,7 +263,7 @@ Paper panels with a 1px ink border, square. Section titles are Archivo Narrow ov
 A full-width line inside the route card, 13px 700: stale results get a dashed ink border (state by line form), an edited route a solid ink border.
 
 ### Header bar and icon
-The ink bar carries the wordmark in paper with the trail mark in signal red. The home-screen icon (D113) is the same mark: a red trail line from a paper-white start square on ink.
+The ink bar carries the wordmark in paper with the trail mark in signal red. The home-screen icon (ADR 0149) is the same mark: a red trail line from a paper-white start square on ink.
 
 ## Do's and Don'ts
 

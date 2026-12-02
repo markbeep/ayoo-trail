@@ -41,7 +41,7 @@ pub struct ServerConfig {
     pub static_dir: PathBuf,
     /// Continuous cell world (ADR 0023); an empty world runs the server without routing.
     pub world: Arc<World>,
-    /// Windy Webcams API key (D102); `None` answers `/api/webcams` with 503.
+    /// Windy Webcams API key (ADR 0138); `None` answers `/api/webcams` with 503.
     pub windy_key: Option<String>,
 }
 
@@ -135,7 +135,7 @@ struct RouteRequest {
     waypoints: Vec<LatLon>,
     #[serde(default)]
     profile: Profile,
-    /// The climb the user asked for; adds the Elevation bar and counts in the score (D63).
+    /// The climb the user asked for; adds the Elevation bar and counts in the score (ADR 0099).
     climb_target_m: Option<f64>,
     /// Per leg, the [lon, lat] polyline to keep, or null to route it; empty routes every leg
     /// (ADR 0030).
@@ -348,7 +348,7 @@ fn route_json(
         "distance_m": r.distance_m,
         "climb_m": r.climb_m,
         "descent_m": r.descent_m,
-        // D84: how close the loop gets to the best the user's weights allow, the measure the
+        // ADR 0120: how close the loop gets to the best the user's weights allow, the measure the
         // generator ranks by; a climb target adds its match as a seventh term.
         "score": match climb_target_m {
             Some(t) => 100.0 * (stats.preference * climb_match(r.climb_m, t)).powf(1.0 / 8.0),
@@ -530,7 +530,7 @@ fn compute_loops_cancellable(
     Ok(json!({ "routes": best_first(out) }))
 }
 
-/// Loops ordered by score, best first, then named `loop-0`, `loop-1`â¦ in that order (D79).
+/// Loops ordered by score, best first, then named `loop-0`, `loop-1`â¦ in that order (ADR 0115).
 fn best_first(mut routes: Vec<Value>) -> Vec<Value> {
     let score = |r: &Value| r["score"].as_f64().unwrap_or(0.0);
     routes.sort_by(|a, b| score(b).total_cmp(&score(a)));
@@ -540,8 +540,8 @@ fn best_first(mut routes: Vec<Value>) -> Vec<Value> {
     routes
 }
 
-/// Per-term score items: 1 means the route hit the best factor, on the unit-weight scale (D73).
-/// The view bar only shows when the server has `view.bin` (D100).
+/// Per-term score items: 1 means the route hit the best factor, on the unit-weight scale (ADR 0109).
+/// The view bar only shows when the server has `view.bin` (ADR 0136).
 fn breakdown(s: &RouteStats, p: &Profile, climb_target_m: Option<f64>, has_view: bool) -> Value {
     let vals = term_values(s, p);
     let value = |k: &str| vals.iter().find(|t| t.0 == k).map_or(0.0, |t| t.1);
@@ -586,7 +586,7 @@ fn breakdown(s: &RouteStats, p: &Profile, climb_target_m: Option<f64>, has_view:
     Value::Array(bars)
 }
 
-/// `GET /api/tiles/{layer}/{z}/{x}/{y}`: a grid overlay as a 256 px PNG, `view` (D100), `town` or
+/// `GET /api/tiles/{layer}/{z}/{x}/{y}`: a grid overlay as a 256 px PNG, `view` (ADR 0136), `town` or
 /// `roads` (ADR 0019). 404 for an unknown layer, missing grid, `z > 16`, or out-of-range `x`/`y`;
 /// 204 below zoom 9 or where the tile has no data. Countries' tiles are merged, the first
 /// country's pixel winning where they overlap.
@@ -649,7 +649,7 @@ struct BboxQuery {
     bbox: String,
 }
 
-/// `GET /api/webcams?bbox=north,east,south,west`: Windy webcams as GeoJSON (D102).
+/// `GET /api/webcams?bbox=north,east,south,west`: Windy webcams as GeoJSON (ADR 0138).
 async fn webcams(
     State(w): State<Arc<Webcams>>,
     Query(q): Query<BboxQuery>,
