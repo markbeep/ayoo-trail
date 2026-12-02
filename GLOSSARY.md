@@ -62,13 +62,13 @@ _Avoid_: multiplier, weight (in UI copy)
 
 ## Ways
 
-**Way on swisstopo's map**:
-A road or path that matches swissTLM3D. With "swisstopo only" on, only these are routed (ADR 0007, 0018).
-_Avoid_: verified way, TLM-backed way, existing way
+**Mapped way**:
+A way counted as real: in Switzerland one on swisstopo's map (swissTLM3D); elsewhere one in an OSM hiking relation, or any road or track. With "Mapped ways" on, only these are routed; "All OSM" routes every way (ADR 0007, 0018, 0022).
+_Avoid_: verified way, TLM-backed way, way on swisstopo's map
 
-**swisstopo coloring**:
-The "Color by: swisstopo" view of a route: blue where its way is on swisstopo's map, red where it is OSM only. The default coloring (ADR 0018).
-_Avoid_: mark gaps, verify, validate
+**Mapped-ways coloring**:
+The "Color by: Mapped ways" view of a route: blue on mapped ways, red elsewhere. The default coloring (ADR 0018).
+_Avoid_: mark gaps, swisstopo coloring, verify
 
 **Marked trail**:
 A way on the official hiking network: swisstopo's Wanderwege in Switzerland, OSM hiking relations elsewhere (ADR 0022).

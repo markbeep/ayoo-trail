@@ -48,17 +48,18 @@ Open licensing questions are Q10 in `docs/open-questions.md`.
 - **Elsewhere** (ADR 0022): ways in an OSM `route=hiking` relation count as
   official (category from `sac_scale`), read in the same OSM pass.
 
-## Ways on swisstopo's map (ADR 0007)
+## Mapped ways (ADR 0007, 0022)
 
 - **Source**: `TLM_STRASSE.shp` from the swissTLM3D SHP release, OGD. Only that
   zip entry is fetched by HTTP Range (`trail-calc-zip-entry`): 434 MB of the
   3.6 GB zip. Every road and path in CH and FL.
 - **Derivation**: same match as official trails (≥ 50 % of 10 m samples within
   20 m); sets the edge flag `IN_TLM`. 92.6 % of the CH graph's length matches.
-- **Modes** (ADR 0009, 0018): "swisstopo only" routes on `IN_TLM` ways; "OSM"
-  (default) routes on all ways. Independently, "Color by: swisstopo" (the default
-  coloring) draws the route blue where `IN_TLM`, red elsewhere (outside CH/FL
-  everything is red).
+- **Outside CH** (ADR 0022): a way in an OSM hiking relation, or any road or
+  track, gets `IN_TLM`; only plain paths and footways outside relations don't.
+- **Modes** (ADR 0009, 0018): "Mapped ways" routes on `IN_TLM` ways only; "All OSM"
+  (default) routes on all ways. Independently, "Color by: Mapped ways" (the default
+  coloring) draws the route blue where `IN_TLM`, red elsewhere.
 
 ## Forest
 

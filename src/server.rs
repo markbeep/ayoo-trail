@@ -13,7 +13,7 @@
 //! | `GET /api/tiles/{layer}/{z}/{x}/{y}` | | 256 px PNG of `view`, `town` or `roads`; 204 without data |
 //! | `POST /api/travel` | `{origins: [{lat, lon, minutes}]}` (1–8, 10–240 min) | stations reached per origin (ADR 0002, 0005); 503 without `transit.bin` |
 //! | `GET /api/webcams` | `?bbox=north,east,south,west` | Windy webcams as GeoJSON, cached 5 min (ADR 0138); 503 without `WINDY_API_KEY` |
-//! | `GET /`, `GET /og.jpg` | share-link query | page with link previews, preview image (ADR 0006) |
+//! | `GET /`, `GET /api/og.jpg` | share-link query | page with link previews, preview image (ADR 0006) |
 //!
 //! `profile` is one explicit shape, never a server-side preset: `weights` (exponents,
 //! `cost::MAX_WEIGHT` = 100 either way, see `cost::Weights`), `max_sac`, `exclude`
