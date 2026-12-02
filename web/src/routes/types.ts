@@ -1,4 +1,4 @@
-// Route payload, mirroring `docs/design.md` §10. The server will return this
+// Route payload, mirroring the API in `src/server.rs`. The server returns this
 // shape from `POST /api/generate` and `POST /api/route`.
 
 export interface LatLon {
@@ -57,7 +57,7 @@ export interface Route {
   distance_m: number;
   climb_m: number;
   descent_m: number;
-  /** 0–100, see design §8. */
+  /** 0–100, how close the route gets to the best the weights allow (ADR 0120). */
   score: number;
   /** Share of distance on the official hiking network, 0–1. */
   official_share: number;

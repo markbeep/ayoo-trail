@@ -1,5 +1,34 @@
-//! Graph file format (`docs/design.md` section 7): a single little-endian,
-//! struct-of-arrays file read zero-copy from an mmap or an aligned buffer.
+//! Graph format: a single little-endian, struct-of-arrays layout read zero-copy
+//! from an mmap or an aligned buffer, both inside a cell file (`cellfile`) and
+//! assembled in memory (`Graph::concat`). The header carries magic, version, OSM
+//! date and counts; every section is 8-byte aligned.
+//!
+//! | Section | Fields |
+//! |---|---|
+//! | Node | `f32 lat`, `f32 lon`, `i16 elev_m`, `u8 view` |
+//! | Adjacency (CSR) | `u32 node_first[n+1]`, `u32 adj[2m]` = `edge << 1 \| reversed` |
+//! | Edge | `u32 from`, `u32 to`, `u32 length_cm`, `i16 gain_m`, `i16 loss_m`, `u8 grade[9]`, `u8 surface`, `u8 sac`, `u8 highway`, `u8 forest_pct`, `u8 urban`, `u8 official_category`, `u8 flags`, `u8 view`, `u32 geom_start`, `u32 geom_len` |
+//! | Geometry | `f32 lat`, `f32 lon` pairs, referenced by edges |
+//! | Geometry Z | `i16 elev_m` per geometry vertex, parallel to Geometry |
+//! | Anchors | `f32 lat`, `f32 lon`, `u8 kind`, `f32 weight` |
+//! | Snap index (ADR 0086) | `u32 cell_first[cells+1]`, `u32 seg[k]` = global geometry index of a segment's first vertex |
+//!
+//! Each edge is stored once; reverse traversal swaps gain and loss and reads
+//! `grade` backwards. `official_category` is 0 for none, 1–3 for the official
+//! class (yellow/red/blue). `flags` holds informal / missing-tag / bridge / tunnel
+//! / ferry / surface-inferred / `IN_TLM` (on swisstopo's map, ADR 0007). Gain and
+//! loss use a 2 m deadband and serve climb statistics only. Edges split at
+//! junctions only. `view` is baked in at import (ADR 0026).
+//!
+//! `grade` (ADR 0066) is the share of the edge's length (sum 255) in nine signed
+//! bands: ≤ −25, −25…−20, −20…−15, −15…−8, −8…8, 8…15, 15…20, 20…25, ≥ 25 %,
+//! from the DEM sampled every ~10 m over ~25 m windows; bridges and tunnels
+//! interpolate between their endpoints.
+//!
+//! The snap index is a fixed 250 m grid in the local projection at the bbox
+//! mid-latitude; a segment is listed in every grid cell its bbox touches, and its
+//! edge is found by binary search over `geom_start`. An assembled graph has an
+//! empty index and snaps through each cell file's own index instead.
 //!
 //! [`layout`] is the one place that knows where every section lives; the
 //! writer and the reader both use it.

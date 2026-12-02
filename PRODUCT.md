@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-Settled in `docs/design.md` §5–6 before init: Rust (axum) server that also
+Rust (axum) server that also
 serves the static client; TypeScript + SolidJS + MapLibre GL client built with
 Vite. No SSR, no PWA/offline (ADR 0059).
 
@@ -26,8 +26,8 @@ route on a phone before a run.
 
 ## Product Purpose
 
-Generate scenic trail-running loops from a start point, a target distance and a
-few preferences, quickly enough to replace manual planning. Success: open the
+Generate scenic trail-running loops, or A→B routes through ordered stops, from a
+start point, a target distance and a few preferences, quickly enough to replace manual planning. Success: open the
 site, set start, distance and hilliness, get several genuinely different loops
 that already respect trail existence, surface, technicality and steepness, drag
 a point to adjust, export the GPX.
@@ -36,38 +36,34 @@ a point to adjust, export the GPX.
 
 Routes are generated against verification data a runner otherwise checks by
 hand: official Swiss hiking-network membership, swisstopo maps and imagery,
-slope direction (steep up preferred over steep down). Each route states its
+whether uphills and downhills should be steep or gentle. Each route states its
 official-trail share honestly instead of hiding weak data.
 
 ## Operating Context
 
-- Map-centric: swisstopo topographic map (default) and SWISSIMAGE satellite,
-  fetched directly from `wmts.geo.admin.ch`. Satellite exists to confirm that a
-  trail is real.
-- Default base map is an own-styled OSM vector map (Europe-wide, colors follow
-  the UI); swisstopo Topo and Satellite are alternates (ADR 0076).
-- Everything else is a toggleable overlay on any base map: relief, marked
-  trails, forest now; 360° view and webcams next (ADR 0136–0138; SchweizMobil
-  routes were dropped, ADR 0028); popular trails, path steepness and sun/shade later (ADR 0077, 0078).
-  Snow is dropped (ADR 0135).
+- Map-centric. Default base map is an own-styled OSM vector map (Europe-wide,
+  colors follow the UI); swisstopo Topo and SWISSIMAGE Satellite (CH only, fetched
+  directly from `wmts.geo.admin.ch`) are alternates (ADR 0076). Satellite exists
+  to confirm that a trail is real.
+- Everything else is a toggleable overlay on any base map: relief, marked trails,
+  forest, 360° view, loud roads, slope, webcams and travel time (ADR 0077, 0136,
+  0138, 0002, 0019, 0020).
 - Output goes to GPX, then to a sports watch (e.g. Coros).
 
 ## Capabilities and Constraints
 
-- v1 was Switzerland only; coverage now grows country by country toward Europe-wide
+- Covers Switzerland, Germany and Hungary; countries are added one by one
   (`docs/adding-a-country.md`). Loops and A→B routes; no accounts, billing or database.
 - Quick path is minimal (start, distance, hilliness, one button); power controls
   (weight sliders, max SAC grade, exclusion markers) exist but stay collapsed.
-- Current stage: real loops from `/api/generate` on the demo region
-  (Wattwil–Ziegelbrücke, ADR 0070); drag editing and GPX come next. Manual
-  click-to-draw is not in scope (ADR 0049).
+- Built: generation, drag editing, avoid/prefer areas, share links, GPX with
+  checkpoints. Manual click-to-draw is not in scope (ADR 0049).
 - Attribution required: ©swisstopo on the map, © OpenStreetMap contributors.
-- Undecided: tiering/paywalls for layers (later).
 
 ## Brand Commitments
 
-Product name is "ayoo", always written lowercase (ADR 0101). The code and binaries use the stable internal name `trail-calc`. No logo, voice or visual assets
-exist yet.
+Product name is "ayoo", always written lowercase (ADR 0101). The code and binaries use the stable internal name `trail-calc`. The home-screen icon is the
+Kursbuch mark (ADR 0149); no logo or voice beyond that.
 
 ## Evidence on Hand
 

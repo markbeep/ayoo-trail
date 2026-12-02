@@ -132,7 +132,7 @@ components:
 
 # Design System: ayoo
 
-This file covers the visual system only. The architecture spec (server, graph format, cost model, API) is in `docs/design.md`, which is a separate document.
+This file covers the visual system only. The architecture spec (server, graph format, cost model, API) is in the code (`src/graph.rs`, `src/cellfile.rs`, `src/server.rs`) and the ADRs in `docs/adr/`.
 
 ## Overview
 

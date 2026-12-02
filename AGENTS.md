@@ -1,45 +1,54 @@
 # ayoo
 
-Read this first, then `docs/brief.md`.
+A web app that generates trail-running routes: give it a start, a distance and
+preference layers (views, surface, technicality, forest, away from towns,
+quiet roads, avoid/prefer areas) and it returns scored, distinct routes, as
+round-trip loops or A→B routes through ordered stops (ADR 0014). Quick defaults
+for casual use, many more controls for power users. Covers Switzerland, Germany
+and Hungary as one continuous map in H3 cells (ADR 0023).
 
-## Phase
+## Why
 
-**v1 built** (2026-11-20, `docs/milestones.md`): import, generator, API, client
-with drag editing, avoid areas, share links and GPX, Docker image. Next work
-comes from the backlog and open questions in `docs/brief.md`.
+The owner plans runs in a manual chain of tools: relief maps to find hills, SBB
+for travel time (≤ ~1 h each way), TrailRouter to generate a loop, gpx.studio and
+satellite imagery to check the trails exist, swisstopo to verify the official
+network, webcams for conditions, then the watch. Typical run: ~15 km, ~1000 m
+climb, round trip, nature over city. ayoo collapses that chain into one screen,
+with the verification data inline. So:
+
+- Trail existence and official-network membership are quality requirements,
+  not cosmetic layers. Views matter, but after terrain and trail quality.
+- **Fast**: a few options, routes in well under a second. **Deep**: full
+  control for power users. **Extensible**: layers are pluggable and may sit
+  behind tiers later.
+- Personal deployment: no accounts, no billing. Heavy computation runs on the
+  server; the client (SolidJS + MapLibre) stays light.
+
+Prior art: TrailRouter (loops, diverse alternatives), bikerouter/BRouter (cost
+profiles), gpx.studio (dragging), Chronotrains (travel time), the owner's
+[zill](https://github.com/markbeep/zill) (reference only, ADR 0046).
 
 ## Layout
 
-- `src/` — Rust crate (`trail-calc`, lib `trail_calc`), `src/bin/server.rs` is `trail-calc-server`.
+- `src/` — Rust crate (`trail-calc`, lib `trail_calc`). Graph and cell format
+  are documented in `src/graph.rs` and `src/cellfile.rs`, the API in `src/server.rs`.
 - `web/` — Vite + Solid + MapLibre client. Routes come from `/api/generate`
   (`web/src/state.ts`); the layer registry is in `web/src/map/basemaps.ts`.
-- `PRODUCT.md`, `.impeccable/` — impeccable design context. The surface brief
-  `.impeccable/surfaces/web-src-app-tsx.md` is the visual direction contract.
+- `examples/` — timing binaries over `data/cells` (`prof`, `assemble_prof`), not tests.
+- `PRODUCT.md`, `DESIGN.md`, `.impeccable/` — impeccable design context. The surface
+  brief `.impeccable/surfaces/web-src-app-tsx.md` is the visual direction contract.
 - `just dev` (server + Vite), `just web`, `just check`, `just smoke`.
-
-## What it is
-
-A web app that generates trail-running routes algorithmically: give it a
-distance and a set of preference layers (views, surface, technicality,
-forest, away from towns, avoid/prefer areas) and it returns scenic routes, as
-round-trip loops or A→B routes through ordered stops (ADR 0014) — quick
-defaults for casual use, many more controls for power users. Layers are
-pluggable, and layer gating/tiers may come later.
 
 ## Docs
 
-| File | Role |
-|------|------|
-| `docs/brief.md` | Vision, goals, feature backlog, open questions. |
-| `docs/adr/` | One file per decision (`NNNN-slug.md`), from 2026-11-24 on. |
-| `docs/decisions.md` | Closed log of decisions ADR 0037–0152; read-only. |
-| `docs/agents/` | Config for the engineering skills (issue tracker, labels, domain docs). |
-| `docs/layers.md` | Per-layer data sources, licenses, algorithms, precompute cost. |
-| `docs/design.md` | As-built design: architecture, graph format, cost model, generation, API, frontend, setup. |
-| `docs/milestones.md` | v1 plan status (done). |
-| `docs/adding-a-country.md` | Recipe for a new country or region: code, downloads, view/import/transit builds, verification, deploy; also re-imports after a format change. |
-| `PRODUCT.md` | Product context for design work (impeccable). |
-| `DESIGN.md` | Visual design system (impeccable), written from the built UI. |
+| File | Read when |
+|------|-----------|
+| `docs/adr/` | Working in an area: its decisions, one file each (`NNNN-slug.md`). The only decision record. |
+| `docs/open-questions.md` | Something is undecided: open questions for the owner. |
+| `docs/layers.md` | Touching a data source: sources, licenses, how each layer is built. |
+| `docs/adding-a-country.md` | Adding a country or re-importing after a format change. |
+| `docs/agents/` | Using the engineering skills (issue tracker, labels, domain docs). |
+| `docs/superpowers/` | Tracing why something was built a certain way: past plans and specs, historical. |
 
 ## Working rules
 
@@ -47,14 +56,12 @@ pluggable, and layer gating/tiers may come later.
   `jj log`, `jj commit -m "..."`, `jj bookmark set`.
 - Work in small steps: failing test, implement, pass, `jj commit`. Do not skip
   the test step or widen a step's scope.
-- Do not invent product decisions. Anything unclear goes into the Open Questions
-  section of `docs/brief.md` and gets asked.
-- The owner wants to be asked about details rather than have choices made for
-  them, especially for product scope, UX, and data sources. Technical
+- Ask the owner about product scope, UX and data sources rather than choosing:
+  put the question in `docs/open-questions.md` and ask it. Technical
   implementation choices may be proposed as a default with the reason.
-- Record every settled decision as a new ADR in `docs/adr/` in the same turn,
-  and move the question out of the open list. `docs/decisions.md` is closed
-  at ADR 0152; read it, don't append to it.
+- Record every settled decision as a new ADR in `docs/adr/` in the same turn
+  (next number = highest + 1), and remove its question from the open list.
+  ADR 0037–0152 are the old D1–D116 (ADR 0153).
 - Mark inferences as inferences; never present a guess as a requirement.
 
 ## Agent skills
@@ -69,4 +76,4 @@ The default five: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-hu
 
 ### Domain docs
 
-Single-context: root `GLOSSARY.md` plus `docs/adr/` (ADR 0037–0152 stay in `docs/decisions.md`). See `docs/agents/domain.md`.
+Single-context: root `GLOSSARY.md` plus `docs/adr/`. See `docs/agents/domain.md`.

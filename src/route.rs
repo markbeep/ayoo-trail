@@ -1,4 +1,4 @@
-//! Forward A* between snaps, route assembly and per-route metrics (design §8–§10).
+//! Forward A* between snaps, route assembly and per-route metrics.
 
 use std::cell::RefCell;
 use std::cmp::Reverse;

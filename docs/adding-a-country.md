@@ -4,7 +4,7 @@ Recipe for a new region `<cc>` (ISO 3166-1 alpha-2, lowercase). Hungary (ADR 002
 worked example: `jj log -r 'description(glob:"*Hungary region*")'` shows the full diff.
 
 Data sources, the grid projection and transit feeds are owner decisions (AGENTS.md): put
-each open one in `docs/brief.md` Open Questions and ask before choosing. The defaults below
+each open one in `docs/open-questions.md` and ask before choosing. The defaults below
 are what ADR 0022 and 0025 settled for non-Swiss countries.
 
 ## Steps
@@ -28,8 +28,8 @@ are what ADR 0022 and 0025 settled for non-Swiss countries.
    tiles' south-west corners covering the bbox). Done when `just --summary` parses.
 4. **Record the decision.** A new ADR (`docs/adr/NNNN-<country>-region.md`) for the sources
    and projection, with inferences under "Builder's calls"; any open data question (transit
-   feed, licence) as a new row in `docs/brief.md` Open Questions. Update the region lists
-   in `docs/design.md` §12 and the `REGION=` comment in `docker-compose.yml`.
+   feed, licence) as a new row in `docs/open-questions.md`. Update the region list
+   in the README and the `REGION=` comment in `docker-compose.yml`.
 5. **Check and commit.** `just check`, then `jj commit`.
 6. **Build the data**, in this order (log each to `data/<cc>-build-logs/`):
    - `just data <cc>`: OSM extract and GLO-30 tiles into `data/raw/` (Hungary: 8.5 min).
@@ -45,7 +45,7 @@ are what ADR 0022 and 0025 settled for non-Swiss countries.
    hills, border) answers 200 with routes; `/api/tiles/{view,town,roads}/10/x/y` answer 200
    inside the country; `scripts/ch-baseline.sh compare data` stays all `ok`. Stop the
    server by its PID: `pkill -f trail-calc-server` also matches other sessions' servers.
-8. **Record numbers** (durations, cells, nodes, edges, sizes) in `docs/milestones.md` and
+8. **Record numbers** (durations, cells, nodes, edges, sizes) in the country's ADR and
    commit.
 
 ## Reference

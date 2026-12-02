@@ -1,4 +1,4 @@
-//! Edge cost model, routing profile and route score (design §8, ADR 0067, 0068, ADR 0071).
+//! Edge cost model, routing profile and route score (ADR 0067, 0068, 0071).
 
 use serde::{Deserialize, Serialize};
 

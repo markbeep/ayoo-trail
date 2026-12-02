@@ -1,4 +1,11 @@
 //! Cell files: partitioning a graph into H3 cells and reading/writing `<cell>.bin` (ADR 0023).
+//!
+//! Stored as `$DATA_DIR/cells/<res2 parent hex>/<cell hex>.bin`: 8-byte magic
+//! `AYCELL01`, `u64` graph byte length, the packed `Graph` (format in `graph`),
+//! padded to 8 bytes, then a `u32` boundary-node count and `(u32 local_node,
+//! u64 stitch_key)` pairs sorted by local node id. Requests assemble the cells
+//! they need by concatenating their columns (`Graph::concat`), renumbering the
+//! stitched nodes.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};

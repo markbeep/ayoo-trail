@@ -2,6 +2,31 @@
 //!
 //! `/api/*` is the JSON API. Every other path serves the built client from
 //! `static_dir`, falling back to `index.html` so client-side deep links work.
+//! Same origin as the client: no auth, no CORS.
+//!
+//! | Endpoint | Body / query | Returns |
+//! |---|---|---|
+//! | `POST /api/generate` | `{start, stops?, distance_m, climb?: {target_m: number \| null, strictness: 0–1}, profile, count}` | `{routes}` |
+//! | `POST /api/route` | `{waypoints (2–20), profile, keep?}` | `{route}` |
+//! | `GET /api/health` | | `{status, graph_date, …}` |
+//! | `GET /api/coverage` | | GeoJSON: merged `routing` and `transit` areas |
+//! | `GET /api/tiles/{layer}/{z}/{x}/{y}` | | 256 px PNG of `view`, `town` or `roads`; 204 without data |
+//! | `POST /api/travel` | `{origins: [{lat, lon, minutes}]}` (1–8, 10–240 min) | stations reached per origin (ADR 0002, 0005); 503 without `transit.bin` |
+//! | `GET /api/webcams` | `?bbox=north,east,south,west` | Windy webcams as GeoJSON, cached 5 min (ADR 0138); 503 without `WINDY_API_KEY` |
+//! | `GET /`, `GET /og.jpg` | share-link query | page with link previews, preview image (ADR 0006) |
+//!
+//! `profile` is one explicit shape, never a server-side preset: `weights` (exponents,
+//! `cost::MAX_WEIGHT` = 100 either way, see `cost::Weights`), `max_sac`, `exclude`
+//! areas (`penalize`, `block`, `prefer`, `must`; ADR 0126, 0133), the penalties
+//! `repeat`, `avoid_factor`, `prefer_factor`, `stem_m`, `max_overlap` (ADR 0145) and
+//! `tlm_only` (ADR 0007). Anything out of range is a `422`. `stops` (at most 8)
+//! makes an A→B route (ADR 0014). `route` carries per-coordinate `cost_per_m`,
+//! `in_tlm` and `surface` for the client's colorings, `terms` for hover (ADR 0097),
+//! and the `climb_pressure` it was built with, which the client sends back when
+//! re-routing an edit. `/api/route` never applies the repeat penalty and re-routes
+//! only the legs whose `keep` entry is `null` (ADR 0030). No response cache:
+//! generation is deterministic for one graph, so share links reproduce a loop
+//! until the graph is rebuilt (ADR 0127).
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, RawQuery, State};
