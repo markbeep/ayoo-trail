@@ -22,8 +22,6 @@ Add areas that you prefer to pass (soft-requirement) or areas the route **must**
 
 Each metric is a cost term determining how much it should be preferred or avoided. The generator places turning points where your weighted costs are low and routes between them.
 
-**Built**
-
 - **Distance**: loops within ±10 % of the target.
 - **Elevation**: a climb target (Gentle, Hilly, Mountain or meters) and how closely to match it, or as much as possible.
 - **Gradient**: whether you like steep or gentle uphills and downhills.
@@ -37,14 +35,10 @@ Each metric is a cost term determining how much it should be preferred or avoide
 - **Views**: how far you see from each spot; off by default, and turning it up pulls loops toward
   ridges and peaks.
 
-**Planned**
-
-- Popular trails.
-
 ## Map layers
 
-Base maps: Outdoor, Swiss topo and Satellite (both Switzerland only). Overlays: relief shading, marked trails, forest,
-360° view, towns, loud roads, webcams and **Travel time**.
+Base maps: Outdoor, Swiss topo and Satellite (both Switzerland only). Overlays: relief shading, slope, marked trails, forest,
+360° view, loud roads, webcams and **Travel time**.
 
 Travel time is only a map layer, not a cost term: it colours where one or more travel origins
 get by public transport within their own time budgets (Saturday morning). It is dark where
