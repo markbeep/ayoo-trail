@@ -55,9 +55,10 @@ Open licensing questions are Q10 in `docs/open-questions.md`.
   3.6 GB zip. Every road and path in CH and FL.
 - **Derivation**: same match as official trails (≥ 50 % of 10 m samples within
   20 m); sets the edge flag `IN_TLM`. 92.6 % of the CH graph's length matches.
-- **Modes** (ADR 0009): "swisstopo only" routes on `IN_TLM` ways; "OSM, show gaps"
-  (default) routes on all ways and draws the loop blue where `IN_TLM`, red elsewhere
-  (outside CH/FL everything is red); "OSM only" routes the same, drawn plain.
+- **Modes** (ADR 0009, 0018): "swisstopo only" routes on `IN_TLM` ways; "OSM"
+  (default) routes on all ways. Independently, "Color by: swisstopo" (the default
+  coloring) draws the route blue where `IN_TLM`, red elsewhere (outside CH/FL
+  everything is red).
 
 ## Forest
 
