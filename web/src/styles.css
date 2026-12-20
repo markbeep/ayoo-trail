@@ -263,7 +263,7 @@ input { caret-color: var(--signal); }
 .map-menu small { flex-basis: 100%; margin: -8px 0 5px 24px; font-weight: 500; font-size: 12px; color: var(--muted); }
 .map-menu input { width: 100%; min-height: 34px; padding: 0 10px; background: var(--well); border: 0; border-bottom: 1px solid var(--ink); font-weight: 700; font-size: 13px; }
 .map-menu input:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
-@media (pointer: coarse) { .map-menu input { font-size: 16px; } }
+@media (pointer: coarse) { .map-menu input { font-size: 16px; } .map-menu button, .map-menu input { min-height: 40px; } }
 
 .travel-tip {
   position: absolute; z-index: 2; margin: 14px 0 0 14px; padding: 4px 8px; pointer-events: none;
