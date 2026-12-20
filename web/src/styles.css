@@ -66,6 +66,7 @@
   --surface-6: #6aa84f;
   --surface-7: #7b6f93;
   --surface-8: #c9c9c9;
+  --surface-9: #a39a6c;
 
   /* Outdoor base map (map/outdoorStyle.ts) and overlays: quiet, warm, under the route. */
   --map-land: #f2efe9;

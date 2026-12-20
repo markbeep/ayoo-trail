@@ -6,7 +6,7 @@ import {
   checkpoints, mode, colorBy, setColorBy, editError, editMode, setEditMode, findRoutes, deleteCopy, hoverIndex, refreshing, shareLink, stale, undoEdit,
 } from "../state";
 import { termBucket } from "../map/controller";
-import { COLOR_BY, costBucket, SURFACES, segmentColors, segmentLabel, type SegmentPalette } from "../map/segments";
+import { COLOR_BY, costBucket, SURFACES, segmentColors, surfaceIndex, segmentLabel, type SegmentPalette } from "../map/segments";
 import { narrow } from "../layout";
 import { setSnap } from "./Sheet";
 import { downloadGpx } from "../routes/gpx";
@@ -19,7 +19,7 @@ const PREFERENCE = ["preferred", "good", "fine", "avoided", "strongly avoided"];
 /** The map's color tokens as CSS variables, so the chart follows the same theme (ADR 0018). */
 const CSS_PALETTE: SegmentPalette = {
   ramp: [1, 2, 3, 4, 5].map((i) => `var(--cost-${i})`),
-  surface: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `var(--surface-${i})`),
+  surface: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => `var(--surface-${i})`),
   tlm: { on: "var(--tlm-on)", off: "var(--tlm-off)" },
 };
 
@@ -40,7 +40,7 @@ export function RouteCard(props: { route: Route; label: { name: string; star: st
   };
   const zRange = (): [number, number] => { const zs = r().geometry.coordinates.map((c) => c[2]); return [Math.min(...zs), Math.max(...zs)]; };
   /** Surface bytes on this route, in legend order. */
-  const surfacesHere = () => [...new Set(r().surface ?? [])].map((s) => Math.min(s, 7)).sort((a, b) => a - b);
+  const surfacesHere = () => [...new Set((r().surface ?? []).map(surfaceIndex))].sort((a, b) => a - b);
   /** Each term at the hovered point (ADR 0097), or null when nothing is hovered. */
   const termsHere = () => {
     const i = hoverIndex(), ts = r().terms;
