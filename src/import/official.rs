@@ -131,8 +131,9 @@ pub fn read_tlm_shp(
         }
         let cat = belag.get(records).copied().unwrap_or(1);
         records += 1;
+        // A polyline record starts with 44 bytes: shape type, bbox, part and point counts.
         if len < 44 || !matches!(i32le(c), 3 | 13 | 23) {
-            continue; // null shape
+            continue; // null shape, or not a polyline
         }
         let bbox = [f64le(c + 4), f64le(c + 12), f64le(c + 20), f64le(c + 28)];
         if clip_lv95
