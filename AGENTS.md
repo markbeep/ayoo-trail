@@ -47,6 +47,7 @@ profiles), gpx.studio (dragging), Chronotrains (travel time), the owner's
 | `docs/open-questions.md` | Something is undecided: open questions for the owner. |
 | `docs/layers.md` | Touching a data source: sources, licenses, how each layer is built. |
 | `docs/adding-a-country.md` | Adding a country or re-importing after a format change. |
+| `docs/research/` | Choosing a data source: research notes with sources, one file per question. Not decisions. |
 | `docs/agents/` | Using the engineering skills (issue tracker, labels, domain docs). |
 | `docs/superpowers/` | Tracing why something was built a certain way: past plans and specs, historical. |
 
