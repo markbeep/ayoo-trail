@@ -40,7 +40,7 @@ const at = (p: LatLon) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
  * Google Maps pinned at a point with its imagery layer on (`!5m1!1e5`: Street View lines and 360° photos), and the
  * Komoot planner centred on it. Not the documented `map_action=pano` link: that one opens a black panorama where
  * Google has no photo. shortcut: the layer parameter is undocumented; if Google drops it the link still opens the map.
- * Google's mobile site already drops it: on a phone's browser the link shows the pin without the layer (Q37).
+ * Google's mobile site already drops it: on a phone's browser the link shows the pin without the layer (ADR 0157).
  */
 export const streetViewUrl = (p: LatLon) => `https://www.google.com/maps/place/${at(p)}/@${at(p)},17z/data=!5m1!1e5`;
 export const komootUrl = (p: LatLon) => `https://www.komoot.com/plan/@${at(p)},15z`;
