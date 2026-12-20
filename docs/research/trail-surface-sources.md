@@ -159,6 +159,10 @@ primary. Photos from one keyless bbox query per source.
   Google Maps pinned at the point with the imagery layer on: Street View lines,
   photo paths and 360° photo dots. Keyless. The `!5m1!1e5` parameter is not
   documented.
+  On a phone's browser it loses the layer (V, headless Chromium as Pixel 7 and
+  iPhone 14, 2026-12-20): Google's mobile site shows the pin and "This link is
+  not supported in the mobile version of Google Maps". The `map_action=pano`
+  link opened a panorama there. The Google Maps app was not tested.
 - Knowing inside ayoo whether a panorama exists (V, read 2026-12-20): the Street
   View Static API metadata request
   (<https://developers.google.com/maps/documentation/streetview/metadata>)
