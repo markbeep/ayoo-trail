@@ -24,7 +24,7 @@
 
 ## Base branch
 
-This branch starts from `main`, where the menu has at most seven rows. The Street View and Komoot rows are on `feature/i-m-working-on-a-tra-6e95a1`. Tasks 1–3 work on either base. Task 4 needs the Street View row: do it when that row exists in `web/src/components/MapMenu.tsx`, otherwise leave it unchecked and say so in the hand-off. When the two branches meet, both change the `style()` lines in `MapMenu.tsx`: keep this branch's version (the `innerHeight - 390` line is deleted).
+This branch sits on top of `feature/i-m-working-on-a-tra-6e95a1` (rebased 2026-12-20), so the menu has the Street View and Komoot rows: seven rows for a round trip, nine with A→B and a route selected. All four tasks apply.
 
 ## Review Focus
 
@@ -90,8 +90,8 @@ test("a menu larger than the area starts at the edge", () => {
 ### Task 2: `MapMenu` places itself from its measured size
 
 **Files:**
-- Modify: `web/src/components/MapMenu.tsx` (the `style()` block at lines 51–55, `style={style()}` on the root `div`, the `onSettled` block, the reopen effect at lines 23–27)
-- Modify: `web/src/styles.css:250` (`.map-menu`)
+- Modify: `web/src/components/MapMenu.tsx` (the `style()` block at lines 52–56, `style={style()}` on the root `div`, the `onSettled` block at line 38, the reopen effect at lines 24–28)
+- Modify: `web/src/styles.css:251` (`.map-menu`)
 - Test: browser check script below, run from a temp directory
 
 **Interfaces:**
@@ -191,7 +191,7 @@ process.exit(failed ? 1 : 0);
 ### Task 3: 40 px rows on touch screens
 
 **Files:**
-- Modify: `web/src/styles.css:261` (the `@media (pointer: coarse)` rule for `.map-menu`)
+- Modify: `web/src/styles.css:262` (the `@media (pointer: coarse)` rule for `.map-menu`)
 - Test: the browser check from Task 2 with a minimum row height
 
 - [ ] **Step 1: Run** `node menu-check.mjs http://localhost:5173/ 40` — expected: exit 1, `minRow` is 34.
@@ -204,10 +204,8 @@ process.exit(failed ? 1 : 0);
 
 ### Task 4: Street View subtitle on one line
 
-Only on a base that has the "Street View here" row (see Base branch).
-
 **Files:**
-- Modify: `web/src/components/MapMenu.tsx` (the `<small>` of the "Street View here" button)
+- Modify: `web/src/components/MapMenu.tsx` (the `<small>` of the "Street View here" button, line 130)
 
 - [ ] **Step 1: Measure before.** With the dev server running, open the menu in the dev tools' phone mode at 390×844 and read the height of the "Street View here" row — expected: 56 px, the subtitle on two lines.
 

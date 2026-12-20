@@ -2,8 +2,6 @@
 
 Date: 2026-12-20. Refines ADR 0082.
 
-Numbered 0157 because 0154–0156 are taken on `feature/i-m-working-on-a-tra-6e95a1`.
-
 ## Decision
 
 The map menu opens beside the pressed point where it fits, on the other side of the point where that fits, and otherwise slides back inside the screen. Its position comes from its measured size, not from fixed numbers. A menu taller than the screen scrolls inside itself. On touch screens every row is at least 40 px tall. The Street View entry's subtitle is one line: "Photos on Google Maps" (builder's wording).
