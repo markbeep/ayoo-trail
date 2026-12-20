@@ -135,7 +135,7 @@ export function MapMenu(props: { menu: MenuState; onClose: () => void }) {
         <Copy size={16} /><Show when={copied()} fallback={<>Copy coordinates<small>{coords()}</small></>}>Copied</Show>
       </button>
       <button role="menuitem" onClick={() => { window.open(streetViewUrl(props.menu.p), "_blank", "noopener"); props.onClose(); }}>
-        <Camera size={16} />Street View here<small>Google Maps, where it has photos</small>
+        <Camera size={16} />Street View here<small>Photos on Google Maps</small>
       </button>
       <button role="menuitem" onClick={() => { window.open(komootUrl(props.menu.p), "_blank", "noopener"); props.onClose(); }}>
         <Images size={16} />Komoot here<small>Opens the Komoot planner</small>
