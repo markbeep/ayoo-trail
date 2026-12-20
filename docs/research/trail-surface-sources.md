@@ -152,7 +152,26 @@ primary. Photos from one keyless bbox query per source.
   maps for German or Hungarian billing addresses, but keep the other bans (V).
 - What remains allowed: a plain link. `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=LAT,LON&heading=DEG`
   opens the nearest panorama, needs no key and costs nothing (V,
-  <https://developers.google.com/maps/documentation/urls/get-started>).
+  <https://developers.google.com/maps/documentation/urls/get-started>). Where
+  Google has no photo it opens a black panorama (owner, 2026-12-20).
+- A link that shows where photos are (V, headless browser, 2026-12-20):
+  `https://www.google.com/maps/place/LAT,LON/@LAT,LON,17z/data=!5m1!1e5` opens
+  Google Maps pinned at the point with the imagery layer on: Street View lines,
+  photo paths and 360° photo dots. Keyless. The `!5m1!1e5` parameter is not
+  documented.
+- Knowing inside ayoo whether a panorama exists (V, read 2026-12-20): the Street
+  View Static API metadata request
+  (<https://developers.google.com/maps/documentation/streetview/metadata>)
+  answers for a point with `OK` or `ZERO_RESULTS`, the panorama's own position,
+  date and `pano_id`; "available at no charge. No quota is consumed". It needs
+  an API key, so a Google Cloud project with billing set up. The image request
+  documents `radius` (default 50 m) and `source=outdoor`; the metadata page does
+  not say they apply to it (U). The Maps URL accepts `pano=ID`, which would open
+  that exact panorama. Terms §3.2.3(e) forbid using the service "with or near a
+  non-Google Map in a Customer Application", so under the standard terms this
+  is not allowed in ayoo (my reading, not legal advice). The EEA terms allow
+  mixing, but Switzerland is not in the EEA (inference: they follow the billing
+  address).
 
 ## 2. Other photo sources
 

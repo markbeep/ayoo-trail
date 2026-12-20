@@ -1,6 +1,6 @@
 // Map context menu (ADR 0082): right-click, or long-press on phones.
 import { createEffect, createSignal, onSettled, Show } from "solid-js";
-import { CircleDot, CircleSlash, Copy, Flag, MapPin, MapPinPlus, Repeat2, TrainFront, Trash2 } from "@lucide/solid";
+import { Camera, CircleDot, CircleSlash, Copy, Flag, Images, MapPin, MapPinPlus, Repeat2, TrainFront, Trash2 } from "@lucide/solid";
 import type { LatLon } from "../routes/types";
 import {
   addCheckpoint, addOrigin, addStop, addZone, checkpoints, mode, stops, origins, removeCheckpoint, removeOrigin, removeZone, renameCheckpoint, selected, setStart,
@@ -10,6 +10,7 @@ import { MAX_CHECKPOINTS } from "../url";
 import { isMust, MAX_MUST, MAX_ZONES } from "../routes/zones";
 import { MAX_ORIGINS } from "../routes/travel";
 import { inside } from "../map/coverage";
+import { komootUrl, streetViewUrl } from "../map/info";
 import { MAX_STOPS } from "../routes/ab";
 
 /** `zone` / `checkpoint` / `origin`: what was long-pressed or right-clicked, if anything (ADR 0126, 0133, ADR 0134, 0002). */
@@ -51,7 +52,7 @@ export function MapMenu(props: { menu: MenuState; onClose: () => void }) {
   // Keep the menu inside the map: open leftward/upward near the right/bottom edge.
   const style = () => ({
     left: `${props.menu.x}px`, top: `${props.menu.y}px`,
-    transform: `translate(${props.menu.x > innerWidth - 240 ? "-100%" : "0"}, ${props.menu.y > innerHeight - 290 ? "-100%" : "0"})`,
+    transform: `translate(${props.menu.x > innerWidth - 240 ? "-100%" : "0"}, ${props.menu.y > innerHeight - 390 ? "-100%" : "0"})`,
   });
 
   const cp = () => (props.menu.checkpoint === undefined ? undefined : checkpoints()[props.menu.checkpoint]);
@@ -124,6 +125,12 @@ export function MapMenu(props: { menu: MenuState; onClose: () => void }) {
         void navigator.clipboard?.writeText(coords()).then(() => { setCopied(true); closing = setTimeout(props.onClose, 700); }, props.onClose);
       }}>
         <Copy size={16} /><Show when={copied()} fallback={<>Copy coordinates<small>{coords()}</small></>}>Copied</Show>
+      </button>
+      <button role="menuitem" onClick={() => { window.open(streetViewUrl(props.menu.p), "_blank", "noopener"); props.onClose(); }}>
+        <Camera size={16} />Street View here<small>Google Maps, where it has photos</small>
+      </button>
+      <button role="menuitem" onClick={() => { window.open(komootUrl(props.menu.p), "_blank", "noopener"); props.onClose(); }}>
+        <Images size={16} />Komoot here<small>Opens the Komoot planner</small>
       </button>
       </Show>
     </div>

@@ -35,6 +35,15 @@ export function webcamPopup(w: WebcamProps): HTMLElement {
   return box;
 }
 
+const at = (p: LatLon) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
+/**
+ * Google Maps pinned at a point with its imagery layer on (`!5m1!1e5`: Street View lines and 360° photos), and the
+ * Komoot planner centred on it. Not the documented `map_action=pano` link: that one opens a black panorama where
+ * Google has no photo. shortcut: the layer parameter is undocumented; if Google drops it the link still opens the map.
+ */
+export const streetViewUrl = (p: LatLon) => `https://www.google.com/maps/place/${at(p)}/@${at(p)},17z/data=!5m1!1e5`;
+export const komootUrl = (p: LatLon) => `https://www.komoot.com/plan/@${at(p)},15z`;
+
 const WMT = "https://hiking.waymarkedtrails.org";
 /** Web-mercator half-width of the world, in metres. */
 const HALF = 20037508.342789244;

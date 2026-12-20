@@ -1,7 +1,7 @@
 // Run with `node --test web/src/map/info.test.ts`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { routeLabel, routeLink, trailBbox } from "./info.ts";
+import { komootUrl, routeLabel, routeLink, streetViewUrl, trailBbox } from "./info.ts";
 
 test("the trail search box is a few pixels around the click, in web-mercator metres", () => {
   const [x0, y0, x1, y1] = trailBbox({ lat: 0, lon: 0 }, 0, 8);
@@ -29,4 +29,10 @@ test("a route is labelled by ref and name, else by where it runs", () => {
   assert.equal(routeLabel({}, { from: "Diessenhofen Schifflände", to: "Diessenhofen Bahnhof" }), "Diessenhofen Schifflände → Diessenhofen Bahnhof");
   assert.equal(routeLabel({ ref: "7" }, { from: "A" }), "7");
   assert.equal(routeLabel({}), "Unnamed route");
+});
+
+test("photo links open at the point, five decimals", () => {
+  const p = { lat: 47.349612, lon: 8.491549 };
+  assert.equal(streetViewUrl(p), "https://www.google.com/maps/place/47.34961,8.49155/@47.34961,8.49155,17z/data=!5m1!1e5");
+  assert.equal(komootUrl(p), "https://www.komoot.com/plan/@47.34961,8.49155,15z");
 });

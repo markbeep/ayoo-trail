@@ -85,8 +85,13 @@ route, which would look like photo locations and are not.
 
 - Two entries at the end of the map menu (right-click, long-press on phones):
   "Street View here" and "Komoot here", opening a new tab.
-- Street View: `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=LAT,LON`
-  (documented, keyless, opens the nearest panorama).
+- Street View: `https://www.google.com/maps/place/LAT,LON/@LAT,LON,17z/data=!5m1!1e5`.
+  Opens Google Maps pinned at the point with its imagery layer on, so the blue
+  Street View lines and 360° photo dots around the point are visible and one
+  click on them opens a real panorama. Checked in a headless browser on
+  2026-12-20 (Uetliberg). The layer parameter is undocumented. Changed the same
+  day from the documented `map_action=pano&viewpoint=` link, which opened a
+  black panorama wherever Google has no photo (owner's feedback).
 - Komoot: `https://www.komoot.com/plan/@LAT,LON,15z`. **Not verified**: Komoot's
   planner loads in the browser only, so the format could not be checked from
   here. If it opens without the position, the owner says so and the entry is
