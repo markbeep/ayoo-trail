@@ -5,10 +5,13 @@ swisstopo to see how that behaves".
 
 ## Decision
 
-In Switzerland the importer also takes surface from swissTLM3D, starting with the
-paved/unpaved attribute `belagsart`. It is a trial: the owner wants to see how it
-behaves. How the values map onto the surface values, and whether pathless
-stretches, stairs and the rock/scree land cover follow, is open (Q34).
+In Switzerland the importer also takes surface from swissTLM3D: the hard/natural
+attribute `BELAGSART` of `TLM_STRASSE`. It fills unknown surfaces and overwrites
+OSM values that contradict it (owner, same day: "use swisstopo to fill in unknows
+or overwrite wrong OSM data"). Hard becomes Paved, natural becomes a new value
+Unpaved; an OSM value of the same kind is kept. It is a trial: the owner wants to
+see how it behaves. Pathless stretches, stairs and rock/scree land cover are not
+part of it (Q34).
 
 ## Why
 

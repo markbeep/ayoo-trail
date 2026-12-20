@@ -9,8 +9,9 @@ classification".
 
 ayoo shows no photos from third-party services (Panoramax, KartaView, Wikimedia
 Commons) and does not classify surface from photos. For the visual check it
-links out: Google Street View and the Komoot planner, opened at a location. How
-the links appear on the map is open (Q34).
+links out: Google Street View and the Komoot planner, opened at a location from
+the map's right-click menu (owner: "A is good"). The map does not show where
+photos exist: neither service gives that out.
 
 ## Why
 

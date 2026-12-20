@@ -231,9 +231,22 @@ primary. Photos from one keyless bbox query per source.
   | Markierte Spur | 0 | 0 | 6,601 |
 
   Also 3,755 `Treppe`, 18,111 `Bruecke`, 890 `Furt`. These are counts, not
-  lengths, and cover the hiking network only. For other ways the same fields
-  should be in `swissTLM3D_TLM_STRASSE.dbf` (inference from the catalogue; the
-  justfile fetches only the `.shp` today).
+  lengths, and cover the hiking network only.
+- **Measured on `swissTLM3D_TLM_STRASSE.dbf`** (V, read 2026-12-20 from
+  `swisstlm3d_2026-02_2056_5728.shp.zip`; 83 MB packed, 2.1 GB unpacked; the
+  justfile fetches only the `.shp` today). 2,096,632 records, the same count as
+  the `.shp`. `BELAGSART` is text, 10 characters: `Hart` 1,433,191, `Natur`
+  640,283, `k_W` 23,158, nothing else. `OBJEKTART`, `KUNSTBAUTE` and
+  `WANDERWEGE` are there too. Largest groups:
+
+  | `OBJEKTART` | Hart | Natur | k_W |
+  |---|---|---|---|
+  | 1m Weg | 155,042 | 181,975 | 0 |
+  | 2m Weg | 287,586 | 422,910 | 0 |
+  | 3m Strasse | 375,393 | 27,027 | 0 |
+  | 4m Strasse | 424,864 | 705 | 0 |
+  | Markierte Spur | 0 | 0 | 6,748 |
+  | Verbindung | 0 | 0 | 16,236 |
 - **Germany.** ATKIS `AX_WegPfadSteig` and `AX_Fahrwegachse` have an optional
   `befestigung` attribute (V, Baden-Württemberg catalogue 7.1.2). Saxony's
   catalogue lists none (V). Open-data status per state beyond Baden-Württemberg
@@ -326,4 +339,4 @@ then the same code shows the owner's photos.
   archived copy.
 - Not checked: Mapillary, Google, Flickr and Windy counts at the probe points (no
   keys); Apple's MapKit terms; Outdooractive's price; German open-data status per
-  state; whether `TLM_STRASSE.dbf` carries the same columns as the GeoPackage.
+  state.
