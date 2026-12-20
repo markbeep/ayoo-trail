@@ -634,7 +634,7 @@ pub struct RouteStats {
     pub climb_m: f64,
     pub descent_m: f64,
     /// Indexed by `Surface as u8`.
-    pub surface_m: [f64; 8],
+    pub surface_m: [f64; 9],
     /// Travel direction (backward steps use reversed bands).
     pub grade_m: [f64; 9],
     /// Index = sac 0..=6.
@@ -678,7 +678,7 @@ pub fn route_stats(g: &Graph, r: &Route, p: &Profile) -> RouteStats {
         distance_m: r.distance_m,
         climb_m: r.climb_m,
         descent_m: r.descent_m,
-        surface_m: [0.0; 8],
+        surface_m: [0.0; 9],
         grade_m: [0.0; 9],
         sac_m: [0.0; 7],
         official_m: 0.0,
@@ -699,7 +699,7 @@ pub fn route_stats(g: &Graph, r: &Route, p: &Profile) -> RouteStats {
         let len = step_len(g, s);
         let a = g.edge_attrs(s.edge);
         let dir = s.direction();
-        st.surface_m[(a.surface as usize).min(7)] += len;
+        st.surface_m[(a.surface as usize).min(8)] += len;
         let sum: u32 = a.grade.iter().map(|&v| v as u32).sum();
         if sum == 0 {
             st.grade_m[FLAT_BAND] += len;

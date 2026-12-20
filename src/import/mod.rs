@@ -32,7 +32,8 @@ use self::dem::{apply_dem_where, AscGrid, DemStats, Fallback};
 use self::glo30::Glo30Tiles;
 use self::landcover::{apply_landcover, settlements};
 use self::official::{
-    apply_official_where, apply_tlm_where, read_official_gpkg, read_tlm_shp, OFFICIAL_TOLERANCE_M,
+    apply_official_where, apply_tlm_where, read_official_gpkg, read_tlm_belag, read_tlm_shp,
+    OFFICIAL_TOLERANCE_M,
 };
 use self::osm::{apply_hiking_relations, import_osm, OsmInput};
 
@@ -608,7 +609,14 @@ pub fn import_region(cfg: &ImportConfig) -> Result<ImportSummary, ImportError> {
         }
         if let Some(ref tlm) = cfg.tlm {
             let t = Instant::now();
-            let lines = read_tlm_shp(tlm, Some(clip))?;
+            let dbf = tlm.with_extension("dbf");
+            let belag = if dbf.exists() {
+                read_tlm_belag(&dbf)?
+            } else {
+                warn!(path = %dbf.display(), "no TLM attribute file: surfaces stay OSM-only");
+                Vec::new()
+            };
+            let lines = read_tlm_shp(tlm, Some(clip), &belag)?;
             let marked = apply_tlm_where(&mut w, &lines, OFFICIAL_TOLERANCE_M, swiss_mask);
             info!(lines = lines.len(), marked, elapsed = ?t.elapsed(), "tlm");
         }

@@ -217,6 +217,26 @@ fn route_via_allows_out_and_back() {
 }
 
 #[test]
+fn stats_count_unpaved_metres() {
+    let mut w = GraphWriter::new(0);
+    edge(
+        &mut w,
+        None,
+        None,
+        &[(0.0, 0.0, 0.0), (500.0, 0.0, 0.0)],
+        attrs(Surface::Unpaved, 500.0),
+    );
+    let g = Graph::from_bytes(w.finish()).unwrap();
+    let start = snap(&g, at(100.0, 0.0));
+    let end = snap(&g, at(400.0, 0.0));
+    let p = Profile::default();
+    let r = route(&g, &p, start, end, &empty(&g)).unwrap();
+    let s = route_stats(&g, &r, &p);
+    assert!((s.surface_m[8] - 300.0).abs() < 1.0, "{:?}", s.surface_m);
+    assert_eq!(s.surface_m[7], 0.0);
+}
+
+#[test]
 fn stats_sum_to_distance() {
     let mut w = GraphWriter::new(0);
     let b = w.add_node(at(500.0, 0.0), 0.0);

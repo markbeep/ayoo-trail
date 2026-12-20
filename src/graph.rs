@@ -16,9 +16,10 @@
 //! Each edge is stored once; reverse traversal swaps gain and loss and reads
 //! `grade` backwards. `official_category` is 0 for none, 1–3 for the official
 //! class (yellow/red/blue). `flags` holds informal / missing-tag / bridge / tunnel
-//! / ferry / surface-inferred / `IN_TLM` (on swisstopo's map, ADR 0007). Gain and
-//! loss use a 2 m deadband and serve climb statistics only. Edges split at
-//! junctions only. `view` is baked in at import (ADR 0026).
+//! / ferry / surface-inferred (cleared when swisstopo changes the surface, ADR 0155)
+//! / `IN_TLM` (on swisstopo's map, ADR 0007). Gain and loss use a 2 m deadband and
+//! serve climb statistics only. Edges split at junctions only. `view` is baked in
+//! at import (ADR 0026).
 //!
 //! `grade` (ADR 0066) is the share of the edge's length (sum 255) in nine signed
 //! bands: ≤ −25, −25…−20, −20…−15, −15…−8, −8…8, 8…15, 15…20, 20…25, ≥ 25 %,
@@ -77,10 +78,11 @@ pub enum Surface {
     Grass = 5,
     Rock = 6,
     Unknown = 7,
+    Unpaved = 8,
 }
 
 impl Surface {
-    /// Any value above 7 maps to `Unknown`.
+    /// Any value above 8 maps to `Unknown`.
     pub fn from_u8(v: u8) -> Surface {
         match v {
             0 => Surface::Asphalt,
@@ -90,6 +92,7 @@ impl Surface {
             4 => Surface::Dirt,
             5 => Surface::Grass,
             6 => Surface::Rock,
+            8 => Surface::Unpaved,
             _ => Surface::Unknown,
         }
     }

@@ -293,3 +293,10 @@ fn apply_view_prefers_the_edge_country_grid_then_the_first_with_data() {
         (111, 111, 222)
     );
 }
+
+#[test]
+fn surface_bytes_round_trip() {
+    assert_eq!(Surface::from_u8(8), Surface::Unpaved);
+    assert_eq!(Surface::from_u8(7), Surface::Unknown);
+    assert_eq!(Surface::from_u8(9), Surface::Unknown);
+}

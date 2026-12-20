@@ -16,5 +16,8 @@ part of it (Q34).
 ## Why
 
 OSM surface tags are too sparse on paths (ADR 0067 leaves them unknown). The
-Wanderwege GeoPackage the importer already reads carries `belagsart` for every
-segment (`docs/research/trail-surface-sources.md`).
+attribute comes from `TLM_STRASSE.dbf`, the attribute file of the shapefile the
+importer already matches for `IN_TLM`, because it has `BELAGSART` for every
+swisstopo way (2,096,632); the Wanderwege GeoPackage covers only the hiking
+network (409,276), and a road beside a hiking path would be matched to the path
+(`docs/research/trail-surface-sources.md`).
