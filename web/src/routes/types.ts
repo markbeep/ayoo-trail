@@ -68,7 +68,7 @@ export interface Route {
   /** Cost per meter at each coordinate (the step leaving it). */
   cost_per_m: number[];
   in_tlm?: boolean[];
-  /** `Surface` byte (0 asphalt … 6 rock, 7 unknown) of the step leaving each coordinate (ADR 0018). */
+  /** `Surface` byte (0 asphalt … 6 rock, 7 unknown, 8 unpaved) of the step leaving each coordinate (ADR 0018). */
   surface?: number[];
   /** From coordinate `i` on, each term relative to its best possible value (1 = ideal), ADR 0097. */
   terms: ({ i: number } & Record<TermKey, number>)[];

@@ -27,10 +27,16 @@ Open licensing questions are Q10 in `docs/open-questions.md`.
 
 ## Surface
 
-- **Source**: OSM `highway`, `surface`, `smoothness`, `tracktype`.
+- **Source**: OSM `highway`, `surface`, `smoothness`, `tracktype`; in CH also
+  `BELAGSART` (hard `Hart` / natural `Natur`) from `TLM_STRASSE.dbf` (ADR 0155).
 - **Derivation**: an enum at import (asphalt, paved, compacted, gravel, dirt,
-  grass, rock, unknown). Roads and tracks without a tag get one inferred from
-  the highway type, flagged as inferred; paths stay unknown (ADR 0067).
+  grass, rock, unknown, unpaved). Roads and tracks without a tag get one inferred
+  from the highway type, flagged as inferred; paths stay unknown (ADR 0067).
+- **swisstopo** (ADR 0155): an unknown OSM surface becomes Paved or Unpaved; an
+  inferred or tagged one is replaced only when swisstopo puts it in the other
+  class (hard: asphalt, paved; natural: compacted, gravel, dirt, grass, rock),
+  otherwise the finer OSM value stays. An unknown or inferred value changes when
+  more than half of the edge's samples agree, a tagged one only at 80 % or more.
 
 ## Technicality
 
@@ -52,7 +58,8 @@ Open licensing questions are Q10 in `docs/open-questions.md`.
 
 - **Source**: `TLM_STRASSE.shp` from the swissTLM3D SHP release, OGD. Only that
   zip entry is fetched by HTTP Range (`trail-calc-zip-entry`): 434 MB of the
-  3.6 GB zip. Every road and path in CH and FL.
+  3.6 GB zip. Every road and path in CH and FL. Its `TLM_STRASSE.dbf` (83 MB
+  more, 2.1 GB unpacked) gives the surface; without it surfaces stay OSM-only.
 - **Derivation**: same match as official trails (≥ 50 % of 10 m samples within
   20 m); sets the edge flag `IN_TLM`. 92.6 % of the CH graph's length matches.
 - **Outside CH** (ADR 0022): a way in an OSM hiking relation, or any road or

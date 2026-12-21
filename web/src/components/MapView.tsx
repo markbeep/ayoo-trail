@@ -63,7 +63,7 @@ export function MapView(props: { padding: () => { left: number; right: number; t
       forest: token("--map-forest"),
       cost: [1, 2, 3, 4, 5].map((i) => token(`--cost-${i}`)),
       tlm: { on: token("--tlm-on"), off: token("--tlm-off") },
-      surface: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => token(`--surface-${i}`)),
+      surface: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => token(`--surface-${i}`)),
       unavailable: token("--muted"),
       unavailableEdge: token("--ink"),
       palette: {

@@ -9,16 +9,26 @@ use rusqlite::{Connection, OpenFlags};
 
 use super::{sample_xy, ImportError, Seg};
 use crate::crs::Crs;
-use crate::graph::{flags, GraphWriter};
+use crate::graph::{flags, GraphWriter, Surface};
+use tracing::info;
 
 #[derive(Debug, Clone)]
 pub struct OfficialLine {
     pub lv95: Vec<[f64; 2]>,
+    /// GeoPackage: 1 hiking / 2 mountain / 3 alpine trail. Shapefile: 1 on swisstopo's map /
+    /// [`TLM_HARD`] / [`TLM_NATURAL`]. The two are never passed to the same call.
     pub category: u8,
 }
 
 pub const OFFICIAL_TOLERANCE_M: f64 = 20.0;
 const SAMPLE_SPACING_M: f64 = 10.0;
+/// Shapefile line categories from swissTLM3D `BELAGSART`; 1 means on swisstopo's map, no surface.
+pub const TLM_HARD: u8 = 2;
+pub const TLM_NATURAL: u8 = 3;
+/// An unknown or inferred surface takes swisstopo's reading when its share is above this.
+pub const TLM_FILL_SHARE: f32 = 0.5;
+/// A tagged OSM surface takes swisstopo's reading when its share is at least this.
+pub const TLM_OVERWRITE_SHARE: f32 = 0.8;
 const TABLE: &str = "tlm_strassen_strasse";
 const RTREE: &str = "rtree_tlm_strassen_strasse_geom";
 
@@ -94,10 +104,11 @@ pub fn read_official_gpkg(
 
 /// All lines of a PolyLine/PolyLineZ shapefile (swissTLM3D `TLM_STRASSE.shp`, LV95), each part
 /// its own line, keeping records whose bbox meets `clip_lv95` ([min_e, min_n, max_e, max_n]).
-/// The category is 1 for every line; only the geometry is read (ADR 0007).
+/// Lines of record `i` get category `belag[i]` (from [`read_tlm_belag`]), or 1 when `belag` is empty.
 pub fn read_tlm_shp(
     path: &Path,
     clip_lv95: Option<[f64; 4]>,
+    belag: &[u8],
 ) -> Result<Vec<OfficialLine>, ImportError> {
     let bad = |m: &str| ImportError::Format(format!("{}: {m}", path.display()));
     let file = std::fs::File::open(path).map_err(|e| bad(&e.to_string()))?;
@@ -110,6 +121,7 @@ pub fn read_tlm_shp(
     let f64le = |i: usize| f64::from_le_bytes(b[i..i + 8].try_into().unwrap());
     let mut out = Vec::new();
     let mut at = 100;
+    let mut records = 0;
     while at + 8 <= b.len() {
         let len = i32::from_be_bytes(b[at + 4..at + 8].try_into().unwrap()) as usize * 2;
         let c = at + 8;
@@ -117,8 +129,11 @@ pub fn read_tlm_shp(
         if at > b.len() {
             return Err(bad("truncated record"));
         }
+        let cat = belag.get(records).copied().unwrap_or(1);
+        records += 1;
+        // A polyline record starts with 44 bytes: shape type, bbox, part and point counts.
         if len < 44 || !matches!(i32le(c), 3 | 13 | 23) {
-            continue; // null shape
+            continue; // null shape, or not a polyline
         }
         let bbox = [f64le(c + 4), f64le(c + 12), f64le(c + 20), f64le(c + 28)];
         if clip_lv95
@@ -138,11 +153,63 @@ pub fn read_tlm_shp(
                 .map(|j| [f64le(pts_at + 16 * j), f64le(pts_at + 16 * j + 8)])
                 .collect();
             if lv95.len() >= 2 {
-                out.push(OfficialLine { lv95, category: 1 });
+                out.push(OfficialLine {
+                    lv95,
+                    category: cat,
+                });
             }
         }
     }
+    if !belag.is_empty() && belag.len() != records {
+        return Err(bad(&format!(
+            "{records} shapefile records but {} BELAGSART values",
+            belag.len()
+        )));
+    }
     Ok(out)
+}
+
+/// One category per record of the swissTLM3D `TLM_STRASSE.dbf`: [`TLM_HARD`] for `BELAGSART`
+/// `Hart`, [`TLM_NATURAL`] for `Natur`, 1 otherwise.
+pub fn read_tlm_belag(path: &Path) -> Result<Vec<u8>, ImportError> {
+    let bad = |m: &str| ImportError::Format(format!("{}: {m}", path.display()));
+    let file = std::fs::File::open(path).map_err(|e| bad(&e.to_string()))?;
+    // SAFETY: read-only map of an input file nobody writes during the import.
+    let b = unsafe { memmap2::Mmap::map(&file) }.map_err(|e| bad(&e.to_string()))?;
+    if b.len() < 32 {
+        return Err(bad("not a dBASE file"));
+    }
+    let records = u32::from_le_bytes(b[4..8].try_into().unwrap()) as usize;
+    let header = u16::from_le_bytes([b[8], b[9]]) as usize;
+    let rec_len = u16::from_le_bytes([b[10], b[11]]) as usize;
+    let (mut at, mut off, mut field) = (32, 1, None);
+    while at + 32 <= header.min(b.len()) && b[at] != 0x0D {
+        let d = &b[at..at + 32];
+        let name = d[..11].split(|&c| c == 0).next().unwrap_or_default();
+        if name == b"BELAGSART" {
+            field = Some((off, d[16] as usize));
+            break;
+        }
+        off += d[16] as usize;
+        at += 32;
+    }
+    let (off, width) = field.ok_or_else(|| bad("no BELAGSART field"))?;
+    if off + width > rec_len {
+        return Err(bad("BELAGSART field outside the record"));
+    }
+    if header + records * rec_len > b.len() {
+        return Err(bad("truncated file"));
+    }
+    Ok((0..records)
+        .map(|i| {
+            let s = header + i * rec_len + off;
+            match b[s..s + width].trim_ascii() {
+                b"Hart" => TLM_HARD,
+                b"Natur" => TLM_NATURAL,
+                _ => 1,
+            }
+        })
+        .collect())
 }
 
 fn bbox_overlaps(pts: &[[f64; 2]], [x0, y0, x1, y1]: [f64; 4]) -> bool {
@@ -248,7 +315,7 @@ pub fn apply_official_where(
     mask: impl Fn(u32) -> bool + Sync,
 ) -> u64 {
     let mut marked = 0;
-    for (e, c) in match_edges(w, lines, tolerance_m, &mask)
+    for (e, (c, _)) in match_edges(w, lines, tolerance_m, &mask)
         .into_iter()
         .enumerate()
     {
@@ -260,8 +327,8 @@ pub fn apply_official_where(
     marked
 }
 
-/// Sets `flags::IN_TLM` on edges that match a swissTLM3D way by the same rule (ADR 0007).
-/// Returns edges flagged.
+/// Sets `flags::IN_TLM` on edges that match a swissTLM3D way by the same rule (ADR 0007), and
+/// takes the way's surface per [`tlm_surface`] (ADR 0155). Returns edges flagged.
 pub fn apply_tlm(w: &mut GraphWriter, lines: &[OfficialLine], tolerance_m: f64) -> u64 {
     apply_tlm_where(w, lines, tolerance_m, |_| true)
 }
@@ -274,27 +341,74 @@ pub fn apply_tlm_where(
     mask: impl Fn(u32) -> bool + Sync,
 ) -> u64 {
     let mut marked = 0;
-    for (e, c) in match_edges(w, lines, tolerance_m, &mask)
+    // [filled, inferred changed, tagged overwritten] × [to paved, to unpaved]
+    let mut counts = [[0u64; 2]; 3];
+    for (e, (c, share)) in match_edges(w, lines, tolerance_m, &mask)
         .into_iter()
         .enumerate()
     {
-        if c > 0 {
-            w.edge_attrs_mut(e as u32).flags |= flags::IN_TLM;
-            marked += 1;
+        if c == 0 {
+            continue;
+        }
+        let a = w.edge_attrs_mut(e as u32);
+        a.flags |= flags::IN_TLM;
+        marked += 1;
+        let inferred = a.flags & flags::SURFACE_INFERRED != 0;
+        let kind = if a.surface == Surface::Unknown {
+            0
+        } else if inferred {
+            1
+        } else {
+            2
+        };
+        if let Some(s) = tlm_surface(a.surface, kind == 2, c, share) {
+            a.surface = s;
+            a.flags &= !flags::SURFACE_INFERRED;
+            counts[kind][usize::from(s == Surface::Unpaved)] += 1;
         }
     }
+    info!(
+        filled_paved = counts[0][0],
+        filled_unpaved = counts[0][1],
+        inferred_paved = counts[1][0],
+        inferred_unpaved = counts[1][1],
+        overwritten_paved = counts[2][0],
+        overwritten_unpaved = counts[2][1],
+        "tlm surface"
+    );
     marked
 }
 
-/// Per edge: the matched line category, 0 for no match.
+/// Surface an edge takes from a matched swisstopo way of `category` voted by `share` of its
+/// samples, or `None` to keep `osm`. `tagged` is false for `Unknown` and inferred surfaces.
+pub fn tlm_surface(osm: Surface, tagged: bool, category: u8, share: f32) -> Option<Surface> {
+    let tlm = match category {
+        TLM_HARD => Surface::Paved,
+        TLM_NATURAL => Surface::Unpaved,
+        _ => return None,
+    };
+    let hard = |s| matches!(s, Surface::Asphalt | Surface::Paved);
+    if osm != Surface::Unknown && hard(osm) == hard(tlm) {
+        return None;
+    }
+    let enough = if tagged {
+        share >= TLM_OVERWRITE_SHARE
+    } else {
+        share > TLM_FILL_SHARE
+    };
+    enough.then_some(tlm)
+}
+
+/// Per edge: the matched line category and the share of samples that voted for it, `(0, 0.0)`
+/// for no match.
 fn match_edges(
     w: &GraphWriter,
     lines: &[OfficialLine],
     tolerance_m: f64,
     mask: &(impl Fn(u32) -> bool + Sync),
-) -> Vec<u8> {
+) -> Vec<(u8, f32)> {
     if !(0..w.edge_count() as u32).any(mask) {
-        return vec![0; w.edge_count()];
+        return vec![(0, 0.0); w.edge_count()];
     }
     let segs: Vec<Seg> = lines
         .iter()
@@ -314,7 +428,7 @@ fn match_edges(
         .into_par_iter()
         .map(|e| {
             if !mask(e) {
-                return 0;
+                return (0, 0.0);
             }
             let samples = sample_xy(writer.edge_geometry(e), SAMPLE_SPACING_M, Crs::Lv95);
             // Votes per category (index 1..=3) of the nearest line within tolerance.
@@ -326,12 +440,65 @@ fn match_edges(
             }
             let matched: usize = votes.iter().sum();
             if samples.is_empty() || matched * 2 < samples.len() {
-                return 0;
+                return (0, 0.0);
             }
             // Ties go to the lower category.
-            (1..=3u8)
+            let c = (1..=3u8)
                 .max_by_key(|&c| (votes[c as usize], std::cmp::Reverse(c)))
-                .unwrap_or(0)
+                .unwrap_or(0);
+            (c, votes[c as usize] as f32 / samples.len() as f32)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tlm_surface_rule() {
+        use Surface as S;
+        // Unknown is filled when more than half of the samples agree.
+        assert_eq!(
+            tlm_surface(S::Unknown, false, TLM_HARD, 0.6),
+            Some(S::Paved)
+        );
+        assert_eq!(
+            tlm_surface(S::Unknown, false, TLM_NATURAL, 0.6),
+            Some(S::Unpaved)
+        );
+        // Half is not enough: a two-sample stub with one vote each way stays as it is.
+        assert_eq!(tlm_surface(S::Unknown, false, TLM_HARD, 0.5), None);
+        assert_eq!(tlm_surface(S::Asphalt, false, TLM_NATURAL, 0.5), None);
+        // Inferred values change when the class differs.
+        assert_eq!(
+            tlm_surface(S::Asphalt, false, TLM_NATURAL, 0.6),
+            Some(S::Unpaved)
+        );
+        assert_eq!(tlm_surface(S::Gravel, false, TLM_HARD, 0.6), Some(S::Paved));
+        // Same class keeps the finer OSM value.
+        for s in [
+            S::Compacted,
+            S::Gravel,
+            S::Dirt,
+            S::Grass,
+            S::Rock,
+            S::Unpaved,
+        ] {
+            assert_eq!(tlm_surface(s, true, TLM_NATURAL, 1.0), None);
+        }
+        for s in [S::Asphalt, S::Paved] {
+            assert_eq!(tlm_surface(s, true, TLM_HARD, 1.0), None);
+        }
+        // Tagged values need TLM_OVERWRITE_SHARE.
+        assert_eq!(tlm_surface(S::Asphalt, true, TLM_NATURAL, 0.79), None);
+        assert_eq!(
+            tlm_surface(S::Asphalt, true, TLM_NATURAL, 0.8),
+            Some(S::Unpaved)
+        );
+        assert_eq!(tlm_surface(S::Dirt, true, TLM_HARD, 0.9), Some(S::Paved));
+        // No surface on the swisstopo way, or no match.
+        assert_eq!(tlm_surface(S::Unknown, false, 1, 1.0), None);
+        assert_eq!(tlm_surface(S::Unknown, false, 0, 0.0), None);
+    }
 }

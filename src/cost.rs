@@ -3,7 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::geodesy::{closest_on_segment, haversine_m, LocalProjection};
-use crate::graph::{flags, Access, Direction, Graph, Highway, HotEdge, LatLon, GRADE_BANDS};
+use crate::graph::{
+    flags, Access, Direction, Graph, Highway, HotEdge, LatLon, Surface, GRADE_BANDS,
+};
 
 /// Slope factors for the four descent bands, steepest first (<=-25, -25..-20, -20..-15,
 /// -15..-8 %), for gentle / any / steep (ADR 0081, 0089). Starting points to tune (Q17).
@@ -30,7 +32,7 @@ pub const MAX_WEIGHT: f32 = 100.0;
 /// At full climb pressure, edge parts steeper than 8 % cost this share of their slope factor.
 const CLIMB_DISCOUNT: f32 = 0.8;
 
-const SURFACE_FACTORS: [f32; 8] = [2.0, 1.5, 1.1, 1.0, 0.95, 1.1, 1.2, 1.4];
+const SURFACE_FACTORS: [f32; 9] = [2.0, 1.5, 1.1, 1.0, 0.95, 1.1, 1.2, 1.4, 1.0];
 /// T1, T2, T3, T4+, untagged, for avoid / any / seek (ADR 0117). Untagged stays penalized either way.
 const TECH_FACTORS: [[f32; 5]; 3] = [
     [1.0, 1.05, 1.15, 1.4, 1.3], // avoid (ADR 0067)
@@ -389,7 +391,7 @@ pub fn edge_factors(g: &Graph, e: u32, dir: Direction, w: &Weights) -> Breakdown
 /// of ~14 `powf` per edge. Same values as computing them per edge.
 pub struct FactorTable {
     slope: [f32; GRADE_BANDS],
-    surface: [f32; 8],
+    surface: [f32; 9],
     tech: [f32; 5],
     official: [f32; 2],
     /// By forest share 0..=100 %.
@@ -448,7 +450,7 @@ impl FactorTable {
         };
         Breakdown {
             slope,
-            surface: self.surface[(a.surface as usize).min(7)],
+            surface: self.surface[Surface::from_u8(a.surface) as usize],
             tech: self.tech[tech],
             official: self.official[(a.official_category == 0) as usize],
             forest: self.forest[a.forest_pct.min(100) as usize],
@@ -633,6 +635,40 @@ pub fn climb_match(climb_m: f64, target_m: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::Surface;
+
+    #[test]
+    fn unpaved_costs_like_gravel() {
+        let t = FactorTable::new(&Weights::default());
+        assert_eq!(
+            t.surface[Surface::Unpaved as usize],
+            t.surface[Surface::Gravel as usize]
+        );
+        assert!(t.surface[Surface::Unknown as usize] > t.surface[Surface::Unpaved as usize]);
+    }
+
+    #[test]
+    fn surface_byte_above_unpaved_costs_like_unknown() {
+        let t = FactorTable::new(&Weights::default());
+        let e = HotEdge {
+            from: 0,
+            to: 1,
+            len_cm: 100,
+            grade: [0; GRADE_BANDS],
+            surface: 9,
+            sac: 0,
+            forest_pct: 0,
+            urban: 0,
+            official_category: 0,
+            flags: 0,
+            highway: 0,
+            view: 0,
+        };
+        assert_eq!(
+            t.hot_breakdown(&e, Direction::Forward).surface,
+            t.surface[Surface::Unknown as usize]
+        );
+    }
 
     #[test]
     fn term_minima_follow_the_tables_and_weights() {

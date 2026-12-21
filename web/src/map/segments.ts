@@ -17,7 +17,9 @@ export const costBucket = (c: number) => { const i = COST_STOPS.findIndex((s) =>
 /** Upper |grade| bound (%) of each gradient color but the last. Starting points to tune. */
 export const GRADE_STOPS = [3, 8, 15, 25];
 /** `Surface` byte → name, as in `src/graph.rs`. */
-export const SURFACES = ["Asphalt", "Paved", "Compacted", "Gravel", "Dirt", "Grass", "Rock", "Unknown"] as const;
+export const SURFACES = ["Asphalt", "Paved", "Compacted", "Gravel", "Dirt", "Grass", "Rock", "Unknown", "Unpaved"] as const;
+/** Index into `SURFACES` and the surface palette; bytes from a newer server read as Unknown. */
+export const surfaceIndex = (s: number) => (s < SURFACES.length ? s : 7);
 
 export interface SegmentPalette {
   /** Five colors, green (low/flat/preferred) to red. */
@@ -51,7 +53,7 @@ export function segmentColors(r: Route, by: ColorBy, p: SegmentPalette): string[
     case "off": return null;
     case "cost": return r.cost_per_m?.length ? r.cost_per_m.map((x) => ramp(costBucket(x))) : null;
     case "tlm": return r.in_tlm?.length ? r.in_tlm.map((on) => (on ? p.tlm.on : p.tlm.off)) : null;
-    case "surface": return r.surface?.length ? r.surface.map((s) => p.surface[Math.min(s, 7)]!) : null;
+    case "surface": return r.surface?.length ? r.surface.map((s) => p.surface[surfaceIndex(s)]!) : null;
     case "gradient": return c.length ? grades(c).map((g) => ramp(gradeBucket(g))) : null;
     case "elevation": {
       if (!c.length) return null;
@@ -65,7 +67,7 @@ export function segmentColors(r: Route, by: ColorBy, p: SegmentPalette): string[
 export function segmentLabel(r: Route, by: ColorBy, i: number): string | null {
   switch (by) {
     case "gradient": { const g = grades(r.geometry.coordinates)[i]; return g === undefined ? null : `${Math.round(g)} % grade`; }
-    case "surface": { const s = r.surface?.[i]; return s === undefined ? null : SURFACES[Math.min(s, 7)]!; }
+    case "surface": { const s = r.surface?.[i]; return s === undefined ? null : SURFACES[surfaceIndex(s)]!; }
     case "tlm": { const t = r.in_tlm?.[i]; return t === undefined ? null : t ? "mapped way" : "other OSM way"; }
     default: return null;
   }

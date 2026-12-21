@@ -2,12 +2,12 @@ use std::path::Path;
 
 use geo::{LineString, Polygon};
 use trail_calc::crs::Crs;
-use trail_calc::graph::{flags, AnchorKind, EdgeAttrs, Graph, GraphWriter, LatLon};
+use trail_calc::graph::{flags, AnchorKind, EdgeAttrs, Graph, GraphWriter, LatLon, Surface};
 use trail_calc::import::ch1903::{lv95_to_wgs84, wgs84_to_lv95};
 use trail_calc::import::landcover::{apply_landcover, collect_anchors};
 use trail_calc::import::official::{
     apply_official, apply_official_where, apply_tlm, apply_tlm_where, read_official_gpkg,
-    read_tlm_shp, OfficialLine, OFFICIAL_TOLERANCE_M,
+    read_tlm_belag, read_tlm_shp, OfficialLine, OFFICIAL_TOLERANCE_M, TLM_HARD, TLM_NATURAL,
 };
 use trail_calc::import::osm::OsmExtras;
 use trail_calc::import::region;
@@ -214,10 +214,128 @@ fn reads_lines_from_a_shapefile() {
     let far: &[[f64; 2]] = &[[2_700_000.0, 1_250_000.0], [2_700_100.0, 1_250_000.0]];
     std::fs::write(&path, shp_polyline_z(&[near, far])).unwrap();
     let clip = [2_599_000.0, 1_199_000.0, 2_601_000.0, 1_201_000.0];
-    let lines = read_tlm_shp(&path, Some(clip)).unwrap();
+    let lines = read_tlm_shp(&path, Some(clip), &[]).unwrap();
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0].lv95, near);
-    assert_eq!(read_tlm_shp(&path, None).unwrap().len(), 2);
+    assert_eq!(read_tlm_shp(&path, None, &[]).unwrap().len(), 2);
+}
+
+/// A dBASE III file of character fields, with the trailing 0x1A.
+fn dbf(fields: &[(&str, u8)], rows: &[&[&str]]) -> Vec<u8> {
+    let mut out = vec![0u8; 32];
+    out[0] = 0x03;
+    out[4..8].copy_from_slice(&(rows.len() as u32).to_le_bytes());
+    out[8..10].copy_from_slice(&((32 + 32 * fields.len() + 1) as u16).to_le_bytes());
+    let rec_len = 1 + fields.iter().map(|f| f.1 as usize).sum::<usize>();
+    out[10..12].copy_from_slice(&(rec_len as u16).to_le_bytes());
+    for (name, len) in fields {
+        let mut d = [0u8; 32];
+        d[..name.len()].copy_from_slice(name.as_bytes());
+        d[11] = b'C';
+        d[16] = *len;
+        out.extend(d);
+    }
+    out.push(0x0D);
+    for row in rows {
+        out.push(b' ');
+        for (v, (_, len)) in row.iter().zip(fields) {
+            out.extend(format!("{v:<w$}", w = *len as usize).bytes());
+        }
+    }
+    out.push(0x1A);
+    out
+}
+
+#[test]
+fn reads_belagsart_codes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.dbf");
+    let rows: &[&[&str]] = &[
+        &["1m Weg", "Natur"],
+        &["3m Strasse", "Hart"],
+        &["Markierte Spur", "k_W"],
+        &["1m Weg", ""],
+    ];
+    std::fs::write(&path, dbf(&[("OBJEKTART", 50), ("BELAGSART", 10)], rows)).unwrap();
+    assert_eq!(
+        read_tlm_belag(&path).unwrap(),
+        vec![TLM_NATURAL, TLM_HARD, 1, 1]
+    );
+}
+
+#[test]
+fn reads_belagsart_without_trailing_eof_byte() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.dbf");
+    let mut b = dbf(&[("BELAGSART", 10)], &[&["Hart"]]);
+    b.pop();
+    std::fs::write(&path, b).unwrap();
+    assert_eq!(read_tlm_belag(&path).unwrap(), vec![TLM_HARD]);
+}
+
+#[test]
+fn dbf_without_belagsart_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.dbf");
+    std::fs::write(&path, dbf(&[("OBJEKTART", 50)], &[&["1m Weg"]])).unwrap();
+    assert!(read_tlm_belag(&path).is_err());
+}
+
+#[test]
+fn truncated_dbf_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.dbf");
+    let mut b = dbf(
+        &[("OBJEKTART", 50), ("BELAGSART", 10)],
+        &[&["1m Weg", "Natur"], &["3m Strasse", "Hart"]],
+    );
+    b.truncate(b.len() - 5);
+    std::fs::write(&path, b).unwrap();
+    assert!(read_tlm_belag(&path).is_err());
+    std::fs::write(&path, [0x03u8; 10]).unwrap();
+    assert!(read_tlm_belag(&path).is_err());
+}
+
+#[test]
+fn shp_lines_take_their_records_belag() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.shp");
+    let near: &[[f64; 2]] = &[[2_600_000.0, 1_200_000.0], [2_600_100.0, 1_200_050.0]];
+    let far: &[[f64; 2]] = &[[2_700_000.0, 1_250_000.0], [2_700_100.0, 1_250_000.0]];
+    std::fs::write(&path, shp_polyline_z(&[far, near])).unwrap();
+    let clip = [2_599_000.0, 1_199_000.0, 2_601_000.0, 1_201_000.0];
+    let lines = read_tlm_shp(&path, Some(clip), &[TLM_HARD, TLM_NATURAL]).unwrap();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].lv95, near);
+    assert_eq!(
+        lines[0].category, TLM_NATURAL,
+        "the clipped record 0 still counts"
+    );
+}
+
+#[test]
+fn shp_without_belag_keeps_category_1() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.shp");
+    let a: &[[f64; 2]] = &[[2_600_000.0, 1_200_000.0], [2_600_100.0, 1_200_050.0]];
+    let b: &[[f64; 2]] = &[[2_700_000.0, 1_250_000.0], [2_700_100.0, 1_250_000.0]];
+    std::fs::write(&path, shp_polyline_z(&[a, b])).unwrap();
+    let lines = read_tlm_shp(&path, None, &[]).unwrap();
+    assert_eq!(lines.len(), 2);
+    assert!(lines.iter().all(|l| l.category == 1));
+}
+
+#[test]
+fn belag_count_mismatch_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.shp");
+    let a: &[[f64; 2]] = &[[2_600_000.0, 1_200_000.0], [2_600_100.0, 1_200_050.0]];
+    let b: &[[f64; 2]] = &[[2_700_000.0, 1_250_000.0], [2_700_100.0, 1_250_000.0]];
+    std::fs::write(&path, shp_polyline_z(&[a, b])).unwrap();
+    let err = read_tlm_shp(&path, None, &[TLM_HARD; 3])
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains('2') && err.contains('3'), "{err}");
 }
 
 /// Axis-aligned polygon in lon/lat (x = lon).
@@ -383,12 +501,17 @@ fn official_and_tlm_where_respect_mask() {
         lv95: vec![lv95(46.0, 7.0), lv95(46.0, 7.02)],
         category: 2,
     }];
+    // Category 1: in `apply_tlm_where` 2 is `TLM_HARD` and would change the surface.
+    let tlm = vec![OfficialLine {
+        lv95: lines[0].lv95.clone(),
+        category: 1,
+    }];
     assert_eq!(
         apply_official_where(&mut w, &lines, OFFICIAL_TOLERANCE_M, |e| e == 1),
         1
     );
     assert_eq!(
-        apply_tlm_where(&mut w, &lines, OFFICIAL_TOLERANCE_M, |e| e == 1),
+        apply_tlm_where(&mut w, &tlm, OFFICIAL_TOLERANCE_M, |e| e == 1),
         1
     );
     assert_eq!(w.edge_attrs(0).official_category, 0);
@@ -406,6 +529,7 @@ fn real_tlm_shp_smoke() {
     let lines = read_tlm_shp(
         Path::new("data/raw/tlm/TLM_STRASSE.shp"),
         Some([min_e, min_n, max_e, max_n]),
+        &[],
     )
     .unwrap();
     assert!(lines.len() > 10_000, "{} lines", lines.len());
@@ -413,4 +537,120 @@ fn real_tlm_shp_smoke() {
         .lv95
         .iter()
         .all(|p| p[0] > 2_480_000.0 && p[1] > 1_070_000.0)));
+}
+
+#[test]
+#[ignore = "reads the real swissTLM3D TLM_STRASSE.dbf from data/raw"]
+fn real_tlm_dbf_smoke() {
+    let belag = read_tlm_belag(Path::new("data/raw/tlm/TLM_STRASSE.dbf")).unwrap();
+    assert!(belag.len() > 2_000_000, "{} records", belag.len());
+    let count = |c: u8| belag.iter().filter(|&&b| b == c).count();
+    assert!(count(TLM_HARD) > 500_000, "{} hard", count(TLM_HARD));
+    assert!(
+        count(TLM_NATURAL) > 500_000,
+        "{} natural",
+        count(TLM_NATURAL)
+    );
+}
+
+#[test]
+fn tlm_fills_unknown_and_clears_inferred() {
+    let mut w = one_edge(&[(46.0, 7.0), (46.0, 7.01)]);
+    w.edge_attrs_mut(0).surface = Surface::Unknown;
+    let line = |category| {
+        vec![OfficialLine {
+            lv95: vec![lv95(46.0, 7.0), lv95(46.0, 7.01)],
+            category,
+        }]
+    };
+    assert_eq!(
+        apply_tlm(&mut w, &line(TLM_NATURAL), OFFICIAL_TOLERANCE_M),
+        1
+    );
+    assert_eq!(w.edge_attrs(0).surface, Surface::Unpaved);
+    assert_ne!(w.edge_attrs(0).flags & flags::IN_TLM, 0);
+
+    let mut w = one_edge(&[(46.0, 7.0), (46.0, 7.01)]);
+    w.edge_attrs_mut(0).surface = Surface::Gravel;
+    w.edge_attrs_mut(0).flags |= flags::SURFACE_INFERRED;
+    assert_eq!(apply_tlm(&mut w, &line(TLM_HARD), OFFICIAL_TOLERANCE_M), 1);
+    assert_eq!(w.edge_attrs(0).surface, Surface::Paved);
+    assert_eq!(w.edge_attrs(0).flags & flags::SURFACE_INFERRED, 0);
+}
+
+#[test]
+fn tlm_overwrites_a_tagged_surface_only_when_fully_covered() {
+    for (end, want) in [(7.01, Surface::Unpaved), (7.006, Surface::Asphalt)] {
+        let mut w = one_edge(&[(46.0, 7.0), (46.0, 7.01)]);
+        w.edge_attrs_mut(0).surface = Surface::Asphalt;
+        let lines = vec![OfficialLine {
+            lv95: vec![lv95(46.0, 7.0), lv95(46.0, end)],
+            category: TLM_NATURAL,
+        }];
+        assert_eq!(apply_tlm(&mut w, &lines, OFFICIAL_TOLERANCE_M), 1);
+        assert_eq!(w.edge_attrs(0).surface, want, "line to {end}");
+        assert_ne!(w.edge_attrs(0).flags & flags::IN_TLM, 0);
+    }
+}
+
+#[test]
+fn junction_stub_keeps_its_surface() {
+    let mut w = one_edge(&[(46.0, 7.0), (46.0, 7.0001)]);
+    w.edge_attrs_mut(0).surface = Surface::Unknown;
+    let lines = vec![
+        OfficialLine {
+            lv95: vec![lv95(46.0, 6.99), lv95(46.0, 7.0)],
+            category: TLM_HARD,
+        },
+        OfficialLine {
+            lv95: vec![lv95(46.0, 7.0001), lv95(46.0, 7.01)],
+            category: TLM_NATURAL,
+        },
+    ];
+    assert_eq!(apply_tlm(&mut w, &lines, OFFICIAL_TOLERANCE_M), 1);
+    assert_eq!(w.edge_attrs(0).surface, Surface::Unknown);
+    assert_ne!(w.edge_attrs(0).flags & flags::IN_TLM, 0);
+}
+
+#[test]
+fn parallel_ways_keep_their_own_surface() {
+    let mut w = one_edge(&[(46.0, 7.0), (46.0, 7.01)]);
+    w.edge_attrs_mut(0).surface = Surface::Asphalt;
+    let from = w.add_node(
+        LatLon {
+            lat: 46.00009,
+            lon: 7.0,
+        },
+        0.0,
+    );
+    let to = w.add_node(
+        LatLon {
+            lat: 46.00009,
+            lon: 7.01,
+        },
+        0.0,
+    );
+    let unknown = EdgeAttrs {
+        surface: Surface::Unknown,
+        ..EdgeAttrs::default()
+    };
+    w.add_edge(
+        from,
+        to,
+        unknown,
+        &[(46.00009, 7.0, 0.0), (46.00009, 7.01, 0.0)],
+    );
+    let lines = vec![
+        OfficialLine {
+            lv95: vec![lv95(46.0, 7.0), lv95(46.0, 7.01)],
+            category: TLM_HARD,
+        },
+        OfficialLine {
+            lv95: vec![lv95(46.00009, 7.0), lv95(46.00009, 7.01)],
+            category: TLM_NATURAL,
+        },
+    ];
+    assert_eq!(apply_tlm(&mut w, &lines, OFFICIAL_TOLERANCE_M), 2);
+    assert_eq!(w.edge_attrs(0).surface, Surface::Asphalt);
+    assert_eq!(w.edge_attrs(1).surface, Surface::Unpaved);
 }

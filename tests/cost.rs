@@ -346,6 +346,7 @@ fn min_cost_per_m_is_a_lower_bound() {
         Surface::Grass,
         Surface::Rock,
         Surface::Unknown,
+        Surface::Unpaved,
     ];
     let mut w = GraphWriter::new(0);
     let mut n = 0u32;

@@ -171,9 +171,14 @@ data REGION="demo":
       unzip -o -d "$raw/wanderwege" "$zip"
       rm -f "$zip"
     fi
-    # Only TLM_STRASSE.shp (434 MB of the 3.6 GB zip), by HTTP Range (ADR 0007).
+    # Only TLM_STRASSE.shp and its .dbf, not the whole zip, by HTTP Range (ADR 0007, 0155).
     if [ ! -f "$raw/tlm/TLM_STRASSE.shp" ]; then
       cargo run --release --bin trail-calc-zip-entry -- \
         https://data.geo.admin.ch/ch.swisstopo.swisstlm3d/swisstlm3d_2026-02/swisstlm3d_2026-02_2056_5728.shp.zip \
         'TLM_STRASSEN\swissTLM3D_TLM_STRASSE.shp' "$raw/tlm/TLM_STRASSE.shp"
+    fi
+    if [ ! -f "$raw/tlm/TLM_STRASSE.dbf" ]; then
+      cargo run --release --bin trail-calc-zip-entry -- \
+        https://data.geo.admin.ch/ch.swisstopo.swisstlm3d/swisstlm3d_2026-02/swisstlm3d_2026-02_2056_5728.shp.zip \
+        'TLM_STRASSEN\swissTLM3D_TLM_STRASSE.dbf' "$raw/tlm/TLM_STRASSE.dbf"
     fi

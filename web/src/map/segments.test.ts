@@ -10,7 +10,7 @@ const route = (zs: number[], extra: Partial<Route> = {}) =>
   ({ geometry: { type: "LineString", coordinates: line(zs) }, cost_per_m: [], terms: [], ...extra }) as unknown as Route;
 const p: SegmentPalette = {
   ramp: ["r0", "r1", "r2", "r3", "r4"],
-  surface: ["s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7"],
+  surface: ["s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"],
   tlm: { on: "on", off: "off" },
 };
 
@@ -39,6 +39,12 @@ test("gradient: 10 % falls in the 8–15 band", () => {
 test("surface: one color per surface byte, null without data", () => {
   assert.deepEqual(segmentColors(route([0, 0, 0], { surface: [3, 0, 0] }), "surface", p), ["s3", "s0", "s0"]);
   assert.equal(segmentColors(route([0, 0, 0]), "surface", p), null);
+});
+
+test("surface 8 is Unpaved, anything above is Unknown", () => {
+  assert.deepEqual(segmentColors(route([0, 0, 0], { surface: [8, 9, 7] }), "surface", p), ["s8", "s7", "s7"]);
+  assert.equal(segmentLabel(route([0, 0, 0], { surface: [8, 0, 0] }), "surface", 0), "Unpaved");
+  assert.equal(segmentLabel(route([0, 0, 0], { surface: [9, 0, 0] }), "surface", 0), "Unknown");
 });
 
 test("off, mapped ways and cost", () => {
