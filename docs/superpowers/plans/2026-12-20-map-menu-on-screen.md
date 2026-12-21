@@ -8,7 +8,7 @@
 
 **Tech Stack:** SolidJS 2.0 + TypeScript, plain CSS, `node --test`. Playwright only for the browser check, installed in a temp directory, not in the repo.
 
-**Spec:** `docs/superpowers/specs/2026-12-20-map-menu-on-screen-design.md` (decision: ADR 0157)
+**Spec:** `docs/superpowers/specs/2026-12-20-map-menu-on-screen-design.md` (decision: ADR 0158)
 
 ## Global Constraints
 
@@ -85,7 +85,7 @@ test("a menu larger than the area starts at the edge", () => {
 
 - [ ] **Step 4: Run** `node --test web/src/map/menuPlace.test.ts` — expected: 4 tests pass.
 
-- [ ] **Step 5: Commit** `jj describe -m "web: placeMenu, flip then slide into the area (ADR 0157)" && jj new`
+- [ ] **Step 5: Commit** `jj describe -m "web: placeMenu, flip then slide into the area (ADR 0158)" && jj new`
 
 ### Task 2: `MapMenu` places itself from its measured size
 
@@ -186,7 +186,7 @@ process.exit(failed ? 1 : 0);
 
 - [ ] **Step 6: Check desktop by eye.** At a desktop window size, right-click the map in the middle, near the right edge and near the bottom edge: the menu opens at the pointer, to its left, and above it, with a small gap and never over the pointer.
 
-- [ ] **Step 7: Commit** `jj describe -m "web: map menu measures itself and stays on screen (ADR 0157)" && jj new`
+- [ ] **Step 7: Commit** `jj describe -m "web: map menu measures itself and stays on screen (ADR 0158)" && jj new`
 
 ### Task 3: 40 px rows on touch screens
 
@@ -200,7 +200,7 @@ process.exit(failed ? 1 : 0);
 
 - [ ] **Step 3: Run** `node menu-check.mjs http://localhost:5173/ 40` — expected: every line `ok`, `minRow` at least 40, `cropped` 0, exit 0. On `640x360 all rows` the line shows `"scrolls":true` and `"lastRowReachable":true` when the menu is taller than 348 px.
 
-- [ ] **Step 4: Commit** `jj describe -m "web: map menu rows are 40 px on touch screens (ADR 0157)" && jj new`
+- [ ] **Step 4: Commit** `jj describe -m "web: map menu rows are 40 px on touch screens (ADR 0158)" && jj new`
 
 ### Task 4: Street View subtitle on one line
 

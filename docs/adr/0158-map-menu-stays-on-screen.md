@@ -1,4 +1,4 @@
-# 0157: The map menu stays on screen
+# 0158: The map menu stays on screen
 
 Date: 2026-12-20. Refines ADR 0082.
 

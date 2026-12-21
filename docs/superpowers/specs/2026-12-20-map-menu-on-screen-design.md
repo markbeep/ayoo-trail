@@ -1,6 +1,6 @@
 # Map menu stays on screen: design
 
-Date: 2026-12-20. Decision: ADR 0157 (refines ADR 0082).
+Date: 2026-12-20. Decision: ADR 0158 (refines ADR 0082).
 
 ## Intent
 
