@@ -1,6 +1,8 @@
 // Sun shade overlay's maths (ADR 0159): sun position and the day's steps. Pure, so
 // node --test can run it.
 
+import { mix, type Rgba } from "./slope.ts";
+
 /** `t` epoch ms; radians, `az` clockwise from north, `el` above the horizon. */
 export interface Sun { t: number; az: number; el: number }
 
@@ -82,4 +84,34 @@ export function sunWindow(elev: Float32Array, size: number, mPerPx: number, suns
     }
   }
   return { first, last };
+}
+
+/** First and last step of `day` at 47°N 8.5°E, the colour ramp's ends; 0, 0 without one. */
+export function dayScale(day: string): { t0: number; t1: number } {
+  const s = daySteps(day, 47, 8.5);
+  return { t0: s[0]?.t ?? 0, t1: s.at(-1)?.t ?? 0 };
+}
+
+// Last sun early (dark, cool) → late (light, warm), monotonic in lightness; starting points to tune.
+const RAMP: Rgba[] = [[38, 47, 107, 190], [92, 96, 158, 165], [168, 130, 168, 140], [224, 169, 138, 115], [246, 217, 168, 90]];
+export const NO_SUN: Rgba = [124, 133, 145, 170];
+
+/** Ramp colour at `f`, 0 = sun lost at `t0`, 1 = at `t1`. */
+export function shadeColor(f: number): Rgba {
+  const x = Math.min(1, Math.max(0, f)) * (RAMP.length - 1), i = Math.min(RAMP.length - 2, Math.floor(x));
+  return mix(RAMP[i]!, RAMP[i + 1]!, x - i);
+}
+
+/** Colours for `sunWindow`'s `last`: clear when lit to the last two steps or without a scale. */
+export function shadeRgba(last: Uint8Array, suns: readonly Sun[], t0: number, t1: number): Uint8ClampedArray<ArrayBuffer> {
+  const out = new Uint8ClampedArray(last.length * 4);
+  if (!suns.length || t1 <= t0) return out;
+  const lut = new Uint8ClampedArray(256 * 4); // per value of `last`
+  lut.set(NO_SUN);
+  for (let k = 1; k < suns.length - 1; k++) lut.set(shadeColor((suns[k - 1]!.t - t0) / (t1 - t0)), k * 4);
+  for (let i = 0, o = 0; i < last.length; i++, o += 4) {
+    const j = last[i]! * 4;
+    out[o] = lut[j]!; out[o + 1] = lut[j + 1]!; out[o + 2] = lut[j + 2]!; out[o + 3] = lut[j + 3]!;
+  }
+  return out;
 }

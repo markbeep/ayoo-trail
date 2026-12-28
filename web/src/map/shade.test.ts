@@ -1,7 +1,7 @@
 // Run with `node --test web/src/map/shade.test.ts`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clock, daySteps, sunPosition, sunWindow, todayCET, validDay } from "./shade.ts";
+import { clock, dayScale, daySteps, NO_SUN, shadeColor, shadeRgba, sunPosition, sunWindow, todayCET, validDay } from "./shade.ts";
 
 const DEG = Math.PI / 180, ZH = [47.3769, 8.5417] as const;
 const highest = (day: string) => daySteps(day, ...ZH).reduce((a, b) => (b.el > a.el ? b : a));
@@ -92,4 +92,28 @@ test("a side slope along an off-axis light is fully lit", () => {
   const az = 200 * DEG, sun = [{ t: 0, az, el: 10 * DEG }];
   const { last } = sunWindow(grid((x, y) => (x * Math.cos(az) + y * Math.sin(az)) * M * Math.tan(30 * DEG)), N, M, sun, 0, 0, N);
   assert.equal(last.filter((v) => v === 0).length, 0);
+});
+
+test("ground lit to within 20 min of the flat sunset is clear", () => {
+  const suns = daySteps("2026-12-28", 47, 8.5), { t0, t1 } = dayScale("2026-12-28");
+  const rgba = shadeRgba(Uint8Array.of(suns.length, suns.length - 1, suns.length - 2, 0), suns, t0, t1);
+  assert.equal(rgba[3], 0);
+  assert.equal(rgba[7], 0);
+  assert.ok(rgba[11]! > 0);
+  assert.deepEqual([...rgba.slice(12, 16)], NO_SUN);
+});
+
+test("an earlier last sun is a different colour", () => {
+  const suns = daySteps("2026-12-28", 47, 8.5), { t0, t1 } = dayScale("2026-12-28");
+  const rgba = shadeRgba(Uint8Array.of(10, 40), suns, t0, t1);
+  assert.notDeepEqual([...rgba.slice(0, 4)], [...rgba.slice(4, 8)]);
+});
+
+test("a day without sun gives a clear tile", () => {
+  assert.ok(shadeRgba(new Uint8Array(4), [], 0, 0).every((v) => v === 0));
+});
+
+test("times outside the scale are clamped", () => {
+  assert.deepEqual(shadeColor(-1), shadeColor(0));
+  assert.deepEqual(shadeColor(2), shadeColor(1));
 });
