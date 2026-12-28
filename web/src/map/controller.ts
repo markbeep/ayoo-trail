@@ -76,6 +76,14 @@ export const SHADE_MIN_ZOOM = 8, SHADE_MAX_ZOOM = 10;
 const shadeTiles = (day: string) => [`shade://{z}/{x}/{y}?date=${day}`];
 const shadeJobs = new Map<number, (png: ArrayBuffer | null) => void>();
 let shadeWorker: Worker | null = null, shadeSeq = 0;
+/** A failed worker answers its waiting tiles clear; the next request starts a fresh one. */
+const dropShadeWorker = () => {
+  shadeWorker?.terminate();
+  shadeWorker = null;
+  for (const done of shadeJobs.values()) done(null);
+  shadeJobs.clear();
+};
+const growImagePool = (n: number) => maplibregl.setMaxParallelImageRequests(maplibregl.getMaxParallelImageRequests() + n);
 maplibregl.addProtocol("shade", async (params, abort) => {
   const m = /^shade:\/\/(\d+)\/(\d+)\/(\d+)\?date=([^&]*)$/.exec(params.url);
   if (!m || !validDay(m[4]!)) return { data: await blankPng() };
@@ -85,18 +93,25 @@ maplibregl.addProtocol("shade", async (params, abort) => {
       shadeJobs.get(e.data.id)?.(e.data.png);
       shadeJobs.delete(e.data.id);
     };
+    shadeWorker.onerror = shadeWorker.onmessageerror = dropShadeWorker;
   }
   const w = shadeWorker, id = ++shadeSeq;
-  const png = await new Promise<ArrayBuffer | null>((resolve, reject) => {
-    shadeJobs.set(id, resolve);
-    abort.signal.addEventListener("abort", () => {
-      shadeJobs.delete(id);
-      w.postMessage({ id, kind: "cancel" });
-      reject(abort.signal.reason);
-    }, { once: true });
-    w.postMessage({ id, kind: "tile", z: +m[1]!, x: +m[2]!, y: +m[3]!, day: m[4]! });
-  });
-  return { data: png ?? await blankPng() };
+  // A tile waits in the worker's queue for seconds; it must not hold a slot of MapLibre's image-request pool, which every raster layer shares.
+  growImagePool(1);
+  try {
+    const png = await new Promise<ArrayBuffer | null>((resolve, reject) => {
+      shadeJobs.set(id, resolve);
+      abort.signal.addEventListener("abort", () => {
+        shadeJobs.delete(id);
+        w.postMessage({ id, kind: "cancel" });
+        reject(abort.signal.reason);
+      }, { once: true });
+      w.postMessage({ id, kind: "tile", z: +m[1]!, x: +m[2]!, y: +m[3]!, day: m[4]! });
+    });
+    return { data: png ?? await blankPng() };
+  } finally {
+    growImagePool(-1);
+  }
 });
 
 /** First view until /api/health gives the covered area. */
