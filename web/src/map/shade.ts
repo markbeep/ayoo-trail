@@ -51,25 +51,33 @@ const BIAS = 1; // m, against DEM noise
  * at (`ox`, `oy`) of a `size`² elevation grid, north row first. One sweep per sun along its light lines. */
 export function sunWindow(elev: Float32Array, size: number, mPerPx: number, suns: readonly Sun[], ox: number, oy: number, out: number): { first: Uint8Array; last: Uint8Array } {
   const first = new Uint8Array(out * out), last = new Uint8Array(out * out);
-  const top = new Float64Array(3 * size); // running max of w per light line, line c at c + size
+  const top = new Float64Array(3 * size); // running max of w per light line
+  const cols = new Float32Array(size * size); // transposed copy, so x-major walks read rows too
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) cols[x * size + y] = elev[y * size + x]!;
   for (let k = 0; k < suns.length; k++) {
     const { az, el } = suns[k]!;
     const dx = -Math.sin(az), dy = Math.cos(az), xMajor = Math.abs(dx) >= Math.abs(dy);
     const major = xMajor ? dx : dy, slope = (xMajor ? dy : dx) / Math.abs(major);
     const rise = mPerPx * Math.sqrt(1 + slope * slope) * Math.tan(el);
+    const o0 = xMajor ? ox : oy, end = major > 0 ? o0 + out : size - o0; // past the output square nothing is left to light
     top.fill(-Infinity);
-    for (let i = 0; i < size; i++) {
-      const m = major > 0 ? i : size - 1 - i, shift = size - Math.round(i * slope), lift = i * rise;
+    for (let i = 0; i < end; i++) {
+      const m = major > 0 ? i : size - 1 - i, off = i * slope, fl = Math.floor(off), fr = off - fl, lift = i * rise;
+      const g = xMajor ? cols : elev, row = m * size;
+      // line c sits at minor c − size + off: a pixel lies between lines c and c − 1, and an unseen line (−∞, NaN) lights it
       for (let n = 0; n < size; n++) {
-        const x = xMajor ? m : n, y = xMajor ? n : m, c = n + shift;
-        const w = elev[y * size + x]! + lift, max = top[c]!;
-        if (w > max) top[c] = w;
-        if (w + BIAS < max) continue;
-        const u = x - ox, v = y - oy;
+        const c = n + size - fl, a = top[c]!, max = fr ? a + (top[c - 1]! - a) * fr : a;
+        if (g[row + n]! + lift + BIAS < max) continue;
+        const u = (xMajor ? m : n) - ox, v = (xMajor ? n : m) - oy;
         if (u < 0 || v < 0 || u >= out || v >= out) continue;
         const o = v * out + u;
         last[o] = k + 1;
         if (first[o] === 0) first[o] = k + 1;
+      }
+      // then each line in the grid takes the terrain at its exact position
+      for (let j = 0; j < size; j++) {
+        const z0 = g[row + j]!, z = j + 1 < size ? z0 + (g[row + j + 1]! - z0) * fr : z0, c = j + size - fl;
+        if (z + lift > top[c]!) top[c] = z + lift;
       }
     }
   }

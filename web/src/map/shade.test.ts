@@ -87,3 +87,9 @@ test("only the requested square is returned", () => {
   const { last } = sunWindow(grid(() => 0), N, M, SUNS, 16, 16, 32);
   assert.equal(last.length, 32 * 32);
 });
+
+test("a side slope along an off-axis light is fully lit", () => {
+  const az = 200 * DEG, sun = [{ t: 0, az, el: 10 * DEG }];
+  const { last } = sunWindow(grid((x, y) => (x * Math.cos(az) + y * Math.sin(az)) * M * Math.tan(30 * DEG)), N, M, sun, 0, 0, N);
+  assert.equal(last.filter((v) => v === 0).length, 0);
+});
