@@ -1,7 +1,7 @@
 // Run with `node --test web/src/map/shade.test.ts`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clock, daySteps, sunPosition, validDay } from "./shade.ts";
+import { clock, daySteps, sunPosition, sunWindow, todayCET, validDay } from "./shade.ts";
 
 const DEG = Math.PI / 180, ZH = [47.3769, 8.5417] as const;
 const highest = (day: string) => daySteps(day, ...ZH).reduce((a, b) => (b.el > a.el ? b : a));
@@ -42,4 +42,48 @@ test("clock is Central European time with summer time", () => {
 test("validDay", () => {
   assert.ok(validDay("2026-12-28"));
   for (const s of ["", "2026-13-01", "2026-02-30", "28.12.2026", "2026-12-28T10"]) assert.ok(!validDay(s), s);
+});
+
+test("today is a valid day", () => assert.ok(validDay(todayCET())));
+
+const N = 64, M = 100; // 64² grid, 100 m pixels
+const grid = (z: (x: number, y: number) => number) => Float32Array.from({ length: N * N }, (_, i) => z(i % N, Math.floor(i / N)));
+const SUNS = [{ t: 0, az: 180 * DEG, el: 30 * DEG }, { t: 1, az: 225 * DEG, el: 20 * DEG }, { t: 2, az: 270 * DEG, el: 5 * DEG }];
+const win = (z: (x: number, y: number) => number) => sunWindow(grid(z), N, M, SUNS, 0, 0, N);
+const px = (a: Uint8Array, x: number, y: number) => a[y * N + x];
+
+test("flat ground is lit from the first to the last step", () => {
+  const { first, last } = win(() => 500);
+  assert.ok(first.every((v) => v === 1) && last.every((v) => v === 3));
+});
+
+test("a 1000 m ridge takes the evening sun from the ground east of it", () => {
+  const { first, last } = win((x) => (x === 40 ? 1000 : 0));
+  assert.equal(px(last, 10, 10), 3);  // west of the ridge: sun to the end
+  assert.equal(px(last, 45, 10), 1);  // 500 m east: shaded from the south-west sun on
+  assert.equal(px(last, 63, 10), 2);  // 2.3 km east: only the 5° sun is cut off
+  assert.equal(px(first, 45, 10), 1);
+});
+
+test("a pit between high walls never sees the sun", () => {
+  const { first, last } = win((x, y) => (Math.hypot(x - 32, y - 32) < 2 ? 0 : 5000));
+  assert.equal(px(last, 32, 32), 0);
+  assert.equal(px(first, 32, 32), 0);
+});
+
+test("a slope facing the sun does not shade itself", () => {
+  const south = [SUNS[0]!];
+  const { last } = sunWindow(grid((_, y) => (N - y) * M * Math.tan(10 * DEG)), N, M, south, 0, 0, N);
+  assert.ok(last.every((v) => v === 1));
+});
+
+test("a north face steeper than the sun is in shade", () => {
+  const south = [SUNS[0]!];
+  const { last } = sunWindow(grid((_, y) => y * M * Math.tan(40 * DEG)), N, M, south, 0, 0, N);
+  assert.equal(px(last, 30, 20), 0);
+});
+
+test("only the requested square is returned", () => {
+  const { last } = sunWindow(grid(() => 0), N, M, SUNS, 16, 16, 32);
+  assert.equal(last.length, 32 * 32);
 });

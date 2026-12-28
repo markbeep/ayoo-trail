@@ -44,3 +44,34 @@ export const todayCET = () => DATE.format(Date.now());
 
 /** `HH:MM` in Zurich. */
 export const clock = (t: number) => CLOCK.format(t);
+
+const BIAS = 1; // m, against DEM noise
+
+/** First and last sunlit step per pixel (1-based into `suns`, 0 = never lit) of the `out`² square
+ * at (`ox`, `oy`) of a `size`² elevation grid, north row first. One sweep per sun along its light lines. */
+export function sunWindow(elev: Float32Array, size: number, mPerPx: number, suns: readonly Sun[], ox: number, oy: number, out: number): { first: Uint8Array; last: Uint8Array } {
+  const first = new Uint8Array(out * out), last = new Uint8Array(out * out);
+  const top = new Float64Array(3 * size); // running max of w per light line, line c at c + size
+  for (let k = 0; k < suns.length; k++) {
+    const { az, el } = suns[k]!;
+    const dx = -Math.sin(az), dy = Math.cos(az), xMajor = Math.abs(dx) >= Math.abs(dy);
+    const major = xMajor ? dx : dy, slope = (xMajor ? dy : dx) / Math.abs(major);
+    const rise = mPerPx * Math.sqrt(1 + slope * slope) * Math.tan(el);
+    top.fill(-Infinity);
+    for (let i = 0; i < size; i++) {
+      const m = major > 0 ? i : size - 1 - i, shift = size - Math.round(i * slope), lift = i * rise;
+      for (let n = 0; n < size; n++) {
+        const x = xMajor ? m : n, y = xMajor ? n : m, c = n + shift;
+        const w = elev[y * size + x]! + lift, max = top[c]!;
+        if (w > max) top[c] = w;
+        if (w + BIAS < max) continue;
+        const u = x - ox, v = y - oy;
+        if (u < 0 || v < 0 || u >= out || v >= out) continue;
+        const o = v * out + u;
+        last[o] = k + 1;
+        if (first[o] === 0) first[o] = k + 1;
+      }
+    }
+  }
+  return { first, last };
+}
