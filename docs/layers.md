@@ -116,12 +116,15 @@ Open licensing questions are Q10 in `docs/open-questions.md`.
   `web/src/map/terrain.ts` (with the same coarser-tile fallback). No server data.
 - **Derivation** (`web/src/map/shade.ts`, in a Web Worker, `shade.worker.ts`): a
   `shade://{z}/{x}/{y}?date=…` protocol, drawn at zoom 8–10 and stretched above.
-  Per tile, the tile and its 8 neighbours form one 1536 px grid. The sun's position at the tile centre is taken every
-  10 min of the UTC day while it is above the horizon; for each step one sweep
-  along the light lines marks the lit pixels, and the first and last lit step is
-  kept per pixel. Clock times are `Europe/Zurich`. The worker computes one tile at
-  a time and keeps 36 decoded terrain tiles and 16 results, so a date change does
-  not refetch the terrain. Display only, no effect on routing.
+  Per tile, the tile and its 8 neighbours form one 3 × 512 = 1536 px grid. The
+  sun's position at the tile centre is taken every 10 min of the UTC day while it
+  is above the horizon; for each step one sweep along the light lines marks the
+  lit pixels, and the first and last lit step is kept per pixel. Clock times are
+  `Europe/Zurich`. The worker computes one tile at a time and keeps 36 decoded
+  terrain tiles and 16 results, so on a typical screen a date change does not
+  refetch the terrain (a 2560×1440 view at zoom 10 needs about 48 terrain tiles,
+  more than the cache holds). A new date drops the tiles still queued for the old
+  one. Display only, no effect on routing.
 - **Colours**: clear when the spot's last lit step is one of the tile's last two;
   grey when it gets no direct sun; otherwise a ramp from dark blue (sun lost
   early) to light orange (late). The ramp's ends are the first and last step of
@@ -129,8 +132,9 @@ Open licensing questions are Q10 in `docs/open-questions.md`.
   the end colour. The scale under the switch prints that last step, the midpoint
   and that first step.
 - **Controls**: a date field under the switch, default today in Zurich, not
-  stored. With the overlay on at zoom 8 or more, a map click shows "Sun HH:MM–HH:MM"
-  (first and last lit step) or "No direct sun", read from the zoom-10 tile.
+  stored, years 1900–2100. With the overlay on at zoom 8 or more, a map click
+  shows "Sun HH:MM–HH:MM" (first and last lit step) or "No direct sun", read from
+  the tile drawn at that zoom (the map zoom rounded, 8–10).
 - **Cost** (as measured during the build, AMD Ryzen 5 5600G): the sweep alone
   takes about 1.1 s in Node 26.13.1 for a 1536² grid on 21 June (94 steps,
   512² out). In headless Chromium on 28 December, a zoom-10 tile takes
@@ -147,8 +151,11 @@ Open licensing questions are Q10 in `docs/open-questions.md`.
     10). A 2.5 km range 27 km off matters only with the sun below about 5°, the
     last 40 min of a winter day.
   - Where Mapterhorn has no tile, or the worker fails, the overlay is clear,
-    the same as sun until sunset. A missing neighbour tile counts as 0 m, so
-    near the edge of coverage terrain beyond it casts no shade.
+    the same as sun until sunset. A missing neighbour tile (404) counts as 0 m,
+    so near the edge of coverage terrain beyond it casts no shade. Any other
+    terrain error (5xx, 429, network) leaves the whole tile clear and is not
+    cached by the worker, but MapLibre keeps that clear tile until it drops it
+    from its own cache or the date changes.
   - Earth curvature and refraction are ignored (about 50 m at 27 km).
   - 52 m pixels at zoom 10: a narrow gorge or a single rock face is not resolved.
   - A spot where the sun hides and comes back shows only its last sun.
@@ -157,12 +164,17 @@ Open licensing questions are Q10 in `docs/open-questions.md`.
   - Trees, buildings and clouds cast no shade here.
   - The sweep interpolates between light lines: on smooth test hills up to about
     0.4 % of pixels were shaded that an exact ray-march leaves lit.
-  - Hilly lowland shows a light wash: it loses the sun 20–60 min before the
-    flat-horizon sunset, and only ground lit in the last two steps is clear.
+  - Only ground lit in the last two steps is clear, so hilly lowland shows a
+    light wash: on a Napf-foothills test tile on 28 December, about 62 % of the
+    pixels lost the sun 20–60 min before the tile's last step. In June most
+    mountain ground shows the wash too.
+  - The popup's "Sun HH:MM–HH:MM" is the first and the last lit step: the
+    window can contain shaded gaps.
   - On Satellite over dark forest the darkest ramp colour and the grey "no sun"
     are hard to tell apart.
-  - The popup reads the zoom-10 tile, so at zoom 8–9 it can differ slightly from
-    the drawn colour. Its times are 10 min steps, not exact minutes.
+  - The popup reads the tile MapLibre draws at that zoom; while that tile is
+    still loading, the map can show a coarser or finer one for a moment. Its
+    times are 10 min steps, not exact minutes.
   - The scale's times are for 47°N 8.5°E; far east or west of it, sunset falls
     earlier or later than the scale's last time.
 
