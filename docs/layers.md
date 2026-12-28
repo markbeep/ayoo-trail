@@ -116,8 +116,7 @@ Open licensing questions are Q10 in `docs/open-questions.md`.
   `web/src/map/terrain.ts` (with the same coarser-tile fallback). No server data.
 - **Derivation** (`web/src/map/shade.ts`, in a Web Worker, `shade.worker.ts`): a
   `shade://{z}/{x}/{y}?date=…` protocol, drawn at zoom 8–10 and stretched above.
-  Per tile, the tile and its 8 neighbours form one 1536 px grid (a missing
-  neighbour counts as 0 m). The sun's position at the tile centre is taken every
+  Per tile, the tile and its 8 neighbours form one 1536 px grid. The sun's position at the tile centre is taken every
   10 min of the UTC day while it is above the horizon; for each step one sweep
   along the light lines marks the lit pixels, and the first and last lit step is
   kept per pixel. Clock times are `Europe/Zurich`. The worker computes one tile at
@@ -147,6 +146,9 @@ Open licensing questions are Q10 in `docs/open-questions.md`.
   - Terrain further than one tile width away is not seen (about 27 km at zoom
     10). A 2.5 km range 27 km off matters only with the sun below about 5°, the
     last 40 min of a winter day.
+  - Where Mapterhorn has no tile, or the worker fails, the overlay is clear,
+    the same as sun until sunset. A missing neighbour tile counts as 0 m, so
+    near the edge of coverage terrain beyond it casts no shade.
   - Earth curvature and refraction are ignored (about 50 m at 27 km).
   - 52 m pixels at zoom 10: a narrow gorge or a single rock face is not resolved.
   - A spot where the sun hides and comes back shows only its last sun.
