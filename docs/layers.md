@@ -110,6 +110,60 @@ Open licensing questions are Q10 in `docs/open-questions.md`.
 - **Caveat**: tiles stop at z14 and MapLibre stretches them above that. Where
   Mapterhorn has no tile, the overlay is clear.
 
+## Sun shade overlay (ADR 0159)
+
+- **Source**: the same Mapterhorn terrarium tiles as Slope, fetched and decoded by
+  `web/src/map/terrain.ts` (with the same coarser-tile fallback). No server data.
+- **Derivation** (`web/src/map/shade.ts`, in a Web Worker, `shade.worker.ts`): a
+  `shade://{z}/{x}/{y}?date=…` protocol, drawn at zoom 8–10 and stretched above.
+  Per tile, the tile and its 8 neighbours form one 1536 px grid (a missing
+  neighbour counts as 0 m). The sun's position at the tile centre is taken every
+  10 min of the UTC day while it is above the horizon; for each step one sweep
+  along the light lines marks the lit pixels, and the first and last lit step is
+  kept per pixel. Clock times are `Europe/Zurich`. The worker computes one tile at
+  a time and keeps 36 decoded terrain tiles and 16 results, so a date change does
+  not refetch the terrain. Display only, no effect on routing.
+- **Colours**: clear when the spot's last lit step is one of the tile's last two;
+  grey when it gets no direct sun; otherwise a ramp from dark blue (sun lost
+  early) to light orange (late). The ramp's ends are the first and last step of
+  the day at 47°N 8.5°E, the same for every tile, and times outside them take
+  the end colour. The scale under the switch prints that last step, the midpoint
+  and that first step.
+- **Controls**: a date field under the switch, default today in Zurich, not
+  stored. With the overlay on at zoom 8 or more, a map click shows "Sun HH:MM–HH:MM"
+  (first and last lit step) or "No direct sun", read from the zoom-10 tile.
+- **Cost** (as measured during the build, AMD Ryzen 5 5600G): the sweep alone
+  takes about 1.1 s in Node 26.13.1 for a 1536² grid on 21 June (94 steps,
+  512² out). In headless Chromium on 28 December, a zoom-10 tile takes
+  0.7–0.95 s (sweep 575–650 ms); a 1400×900 view fills in about 7–8 s after a
+  pan, first tiles after about 1 s; the first tile after load takes 2.5–5 s
+  (worker start, 9 terrain tiles). With Satellite and Relief at 2560×1440 the
+  last satellite tile after a pan comes 1.5–2.0 s later with Sun shade on
+  (0.05 s off): while the map moves, waiting shade tiles count against
+  MapLibre's cap of 8 requests per frame. The popup takes 14–50 ms when the tile
+  is computed, 0.2–0.3 s otherwise once terrain is loaded, 2.3–2.9 s right after
+  the overlay is switched on.
+- **Caveats**:
+  - Terrain further than one tile width away is not seen (about 27 km at zoom
+    10). A 2.5 km range 27 km off matters only with the sun below about 5°, the
+    last 40 min of a winter day.
+  - Earth curvature and refraction are ignored (about 50 m at 27 km).
+  - 52 m pixels at zoom 10: a narrow gorge or a single rock face is not resolved.
+  - A spot where the sun hides and comes back shows only its last sun.
+  - At zoom 8 one sun position serves a tile about 107 km wide, a time error of
+    up to 3 min.
+  - Trees, buildings and clouds cast no shade here.
+  - The sweep interpolates between light lines: on smooth test hills up to about
+    0.4 % of pixels were shaded that an exact ray-march leaves lit.
+  - Hilly lowland shows a light wash: it loses the sun 20–60 min before the
+    flat-horizon sunset, and only ground lit in the last two steps is clear.
+  - On Satellite over dark forest the darkest ramp colour and the grey "no sun"
+    are hard to tell apart.
+  - The popup reads the zoom-10 tile, so at zoom 8–9 it can differ slightly from
+    the drawn colour. Its times are 10 min steps, not exact minutes.
+  - The scale's times are for 47°N 8.5°E; far east or west of it, sunset falls
+    earlier or later than the scale's last time.
+
 ## 360° view (ADR 0136)
 
 - **Source**: the country's DEM (swissALTI3D or GLO-30), resampled to 100 m.
