@@ -37,6 +37,13 @@ export function daySteps(day: string, lat: number, lon: number): Sun[] {
 /** `YYYY-MM-DD` and a real date. */
 export const validDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
 
+/** The zoom-`z` tile holding a point and the index of its pixel on that `size`² tile, row 0 north. */
+export function tilePixel(lat: number, lon: number, z: number, size: number) {
+  const n = 2 ** z * size, gx = Math.floor(((lon + 180) / 360) * n);
+  const gy = Math.floor(((1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2) * n), x = Math.floor(gx / size), y = Math.floor(gy / size);
+  return { z, x, y, i: (gy - y * size) * size + gx - x * size };
+}
+
 const ZONE = "Europe/Zurich";
 const DATE = new Intl.DateTimeFormat("en-CA", { timeZone: ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
 const CLOCK = new Intl.DateTimeFormat("en-GB", { timeZone: ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });

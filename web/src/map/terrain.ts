@@ -19,17 +19,18 @@ export function metersPerPx(z: number, y: number, size: number) {
   return (40075016.686 * Math.cos(lat)) / (size * 2 ** z);
 }
 
-/** Elevations of tile (z, x, y), north row first; `null` outside coverage. */
+/** Elevations of tile (z, x, y), north row first; `null` outside coverage, an error when the fetch failed. */
 export async function fetchElev(z: number, x: number, y: number, signal?: AbortSignal): Promise<{ elev: Float32Array; size: number } | null> {
   const template = await terrainTemplate();
   // Where Mapterhorn has no fine DEM (Hungary stops at z12), enlarge the nearest ancestor.
-  let res: Response | null = null, a = ancestor(z, x, y, 0);
+  let res!: Response, a = ancestor(z, x, y, 0);
   for (let k = 0; k <= Math.min(z, MAX_TERRAIN_UP); k++) {
     a = ancestor(z, x, y, k);
     res = await fetch(template.replace("{z}", `${a.z}`).replace("{x}", `${a.x}`).replace("{y}", `${a.y}`), { signal });
     if (res.status !== 404) break;
   }
-  if (!res?.ok) return null;
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`terrain tile ${res.status}`);
   const bmp = await createImageBitmap(await res.blob());
   const size = bmp.width, ctx = new OffscreenCanvas(size, size).getContext("2d")!;
   ctx.drawImage(bmp, 0, 0);

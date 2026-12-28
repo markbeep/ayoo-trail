@@ -96,11 +96,11 @@ const shadeWorkerOn = () => {
   }
   return shadeWorker;
 };
-/** First and last direct sun at a point on `day`; undefined without terrain or when the worker failed. */
-const shadePoint = (p: LatLon, day: string) => new Promise<Sunlit | undefined>((resolve) => {
+/** First and last direct sun at a point on `day`, read on the zoom-`z` tile; undefined without terrain or when the worker failed. */
+const shadePoint = (p: LatLon, z: number, day: string) => new Promise<Sunlit | undefined>((resolve) => {
   const id = ++shadeSeq;
   shadeJobs.set(id, (m) => resolve(m.sun));
-  shadeWorkerOn().postMessage({ id, kind: "point", lat: p.lat, lon: p.lon, day });
+  shadeWorkerOn().postMessage({ id, kind: "point", lat: p.lat, lon: p.lon, z, day });
 });
 maplibregl.addProtocol("shade", async (params, abort) => {
   const m = /^shade:\/\/(\d+)\/(\d+)\/(\d+)\?date=([^&]*)$/.exec(params.url);
@@ -672,14 +672,17 @@ export class MapController {
     const shade = this.visible("overlay-sunshade") && this.map.getZoom() >= SHADE_MIN_ZOOM, trails = this.visible("overlay-trails");
     if (!shade && !trails) return;
     // The route list takes ~0.5 s, a sun tile not yet drawn ~1 s: show a loader at the click right away.
-    const busy = new maplibregl.Marker({ element: busyBadge() }).setLngLat([p.lon, p.lat]).addTo(this.map);
+    const label = `Finding ${[shade && "sun times", trails && "marked routes"].filter(Boolean).join(" and ")}`;
+    const busy = new maplibregl.Marker({ element: busyBadge(label) }).setLngLat([p.lon, p.lat]).addTo(this.map);
+    // MapLibre draws a raster source at the rounded zoom, within its zoom range.
+    const z = Math.min(SHADE_MAX_ZOOM, Math.max(SHADE_MIN_ZOOM, Math.round(this.map.getZoom()))), day = this.shadeDay;
     const [sun, rs] = await Promise.all([
-      shade ? shadePoint(p, this.shadeDay) : undefined,
+      shade ? shadePoint(p, z, day) : undefined,
       trails ? listTrailRoutes(p, this.map.getZoom()).catch(() => []) : [],
     ]).finally(() => busy.remove());
     if (mine !== this.infoSeq) return;
     const box = rs.length ? trailsPopup(rs) : Object.assign(document.createElement("div"), { className: "info-pop" });
-    if (sun !== undefined) box.prepend(sunLine(sun));
+    if (sun !== undefined && this.visible("overlay-sunshade") && day === this.shadeDay) box.prepend(sunLine(sun));
     if (box.childElementCount) open(box, p);
   }
 

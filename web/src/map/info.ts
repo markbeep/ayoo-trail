@@ -111,12 +111,12 @@ export function trailsPopup(routes: ListedRoute[]): HTMLElement {
 }
 
 /** A small paper badge with the spinning loader, placed at a click while its lookup runs. */
-export function busyBadge(): HTMLElement {
+export function busyBadge(label: string): HTMLElement {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   for (const [k, v] of Object.entries({ width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2.5", "stroke-linecap": "round", class: "spin" })) svg.setAttribute(k, v);
   const path = document.createElementNS(ns, "path");
   path.setAttribute("d", "M21 12a9 9 0 1 1-6.219-8.56"); // lucide loader-circle, as on "Find loops"
   svg.append(path);
-  return el("div", { className: "info-busy", role: "status", ariaLabel: "Finding marked routes" }, svg as unknown as Node);
+  return el("div", { className: "info-busy", role: "status", ariaLabel: label }, svg as unknown as Node);
 }

@@ -1,10 +1,10 @@
 // Sun shade tiles (ADR 0159), off the main thread: one tile at a time, decoded terrain kept for date changes.
 
-import { dayScale, daySteps, shadeRgba, sunWindow, type Sun } from "./shade.ts";
+import { dayScale, daySteps, shadeRgba, sunWindow, tilePixel, type Sun } from "./shade.ts";
 import { fetchElev, metersPerPx } from "./terrain.ts";
 
 type Tile = { id: number; kind: "tile"; z: number; x: number; y: number; day: string };
-type Point = { id: number; kind: "point"; lat: number; lon: number; day: string };
+type Point = { id: number; kind: "point"; lat: number; lon: number; z: number; day: string };
 type In = Tile | Point | { id: number; kind: "cancel" };
 type Job = Tile & { cancelled?: boolean };
 type Result = { first: Uint8Array; last: Uint8Array; suns: Sun[] };
@@ -62,13 +62,12 @@ async function render(job: Job): Promise<ArrayBuffer | null> {
   return (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer();
 }
 
-/** First and last sun (epoch ms) at a point, read from the pixel of the zoom-10 tile that holds it. */
-async function point({ id, lat, lon, day }: Point) {
-  const z = 10, n = 2 ** z, fx = ((lon + 180) / 360) * n;
-  const fy = ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * n, x = Math.floor(fx), y = Math.floor(fy);
+/** First and last sun (epoch ms) at a point, read from its pixel of the zoom-`z` tile, the one drawn. */
+async function point({ id, lat, lon, z, day }: Point) {
+  const { x, y } = tilePixel(lat, lon, z, 1);
   const r = await sunAt({ id, kind: "tile", z, x, y, day });
   if (!r) return undefined;
-  const size = Math.sqrt(r.first.length), i = Math.floor((fy - y) * size) * size + Math.floor((fx - x) * size);
+  const { i } = tilePixel(lat, lon, z, Math.sqrt(r.first.length));
   return r.first[i] ? { first: r.suns[r.first[i]! - 1]!.t, last: r.suns[r.last[i]! - 1]!.t } : null;
 }
 
@@ -86,7 +85,14 @@ async function pump() {
 
 self.onmessage = (e: MessageEvent<In>) => {
   const m = e.data;
-  if (m.kind === "tile") { queue.push(m); void pump(); return; }
+  if (m.kind === "tile") {
+    // MapLibre's setTiles does not abort the old date's requests, so a new date drops them here.
+    for (const j of queue.filter((j) => j.day !== m.day)) self.postMessage({ id: j.id, png: null });
+    queue.splice(0, queue.length, ...queue.filter((j) => j.day === m.day), m);
+    if (running && running.day !== m.day) running.cancelled = true;
+    void pump();
+    return;
+  }
   // A click skips the tile queue: its tile is usually cached, and a miss costs one tile's work.
   if (m.kind === "point") { void point(m).catch(() => undefined).then((sun) => self.postMessage({ id: m.id, sun })); return; }
   const i = queue.findIndex((j) => j.id === m.id);

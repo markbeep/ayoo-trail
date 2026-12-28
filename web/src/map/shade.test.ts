@@ -1,7 +1,7 @@
 // Run with `node --test web/src/map/shade.test.ts`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clock, dayScale, daySteps, NO_SUN, shadeColor, shadeRgba, sunPosition, sunWindow, todayCET, validDay } from "./shade.ts";
+import { clock, dayScale, daySteps, NO_SUN, shadeColor, shadeRgba, sunPosition, sunWindow, tilePixel, todayCET, validDay } from "./shade.ts";
 
 const DEG = Math.PI / 180, ZH = [47.3769, 8.5417] as const;
 const highest = (day: string) => daySteps(day, ...ZH).reduce((a, b) => (b.el > a.el ? b : a));
@@ -122,4 +122,18 @@ test("the scale for a summer date ends in summer time", () => {
   const { t0, t1 } = dayScale("2026-06-21");
   assert.ok(clock(t1) >= "21:00" && clock(t1) <= "21:30", clock(t1));
   assert.ok(clock(t0) >= "05:20" && clock(t0) <= "05:50", clock(t0));
+});
+
+test("a point's tile and pixel: row 0 is north, a tile edge belongs to the east and south tile", () => {
+  // Zurich, slippy-map tile 10/536/358.
+  const zh = tilePixel(...ZH, 10, 512);
+  assert.deepEqual([zh.z, zh.x, zh.y], [10, 536, 358]);
+  assert.equal(tilePixel(0, -90, 1, 4).i, 2); // z1, 4 px: lon -90 is a quarter across tile x 0
+  assert.deepEqual(tilePixel(0, 0, 1, 4), { z: 1, x: 1, y: 1, i: 0 });
+  assert.equal(tilePixel(0.01, 0.01, 1, 4).i, 3 * 4); // just north of the equator: the bottom row of tile y 0
+  assert.equal(tilePixel(1, 0, 1, 4).y, 0);
+  for (let k = 0; k < 2000; k++) {
+    const { i } = tilePixel(Math.random() * 170 - 85, Math.random() * 359.99 - 180, 9, 509);
+    assert.ok(i >= 0 && i < 509 * 509 && Number.isInteger(i), `${i}`);
+  }
 });
