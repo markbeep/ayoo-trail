@@ -2,10 +2,12 @@ import { For, Show } from "solid-js";
 import { X } from "@lucide/solid";
 import { ScrubField } from "./ScrubField";
 import { MAX_MINUTES, MIN_MINUTES } from "../routes/travel";
-import { SLOPE_MAX_DEG, SLOPE_MIN_DEG } from "../map/slope";
+import { SLOPE_MAX_DEG, SLOPE_MIN_DEG, type Rgba } from "../map/slope";
+import { shadeColor } from "../map/shade";
 import { BASE_MAPS, LATER_OVERLAYS, OVERLAYS } from "../map/basemaps";
 import { baseMap, origins, overlays, removeOrigin, setBaseMap, setOriginMinutes, setSlopeMax, setTravelFocus, slopeMax, toggleOverlay, travelError } from "../state";
 
+const css = ([r, g, b, a]: Rgba) => `rgba(${r},${g},${b},${(a / 255).toFixed(2)})`;
 const SWATCH: Record<string, string> = {
   outdoor: "linear-gradient(135deg,#f2efe9 0 40%,#dde4cf 40% 70%,#bfd4df 70%)",
   topo: "linear-gradient(135deg,#f1ecd9 0 45%,#d8c9a3 45% 52%,#e9e2cb 52%)",
@@ -17,6 +19,7 @@ const SWATCH: Record<string, string> = {
   webcams: "radial-gradient(circle at 50% 50%,#1f2a33 0 30%,#ffffff 31% 42%,#dfe6ea 43%)",
   roads: "linear-gradient(160deg,#f2efe9 0 30%,rgba(240,140,40,.5) 42%,rgba(200,30,30,.7) 50%,rgba(240,140,40,.5) 58%,#f2efe9 70%)",
   travel: "linear-gradient(135deg,rgba(31,78,140,.59) 0 50%,rgba(31,78,140,.27) 50%)",
+  sunshade: `linear-gradient(135deg,${[0, 0.25, 0.5, 0.75, 1].map((f) => css(shadeColor(f))).join(",")}),#f2efe9`,
   forest: "radial-gradient(circle at 30% 40%,#5f8a4c 0 30%,transparent 31%),radial-gradient(circle at 70% 65%,#5f8a4c 0 28%,#dde4cf 29%)",
 };
 

@@ -12,10 +12,9 @@ import {
 import { OMT, outdoorFills, outdoorLabels, outdoorLines, type MapPalette } from "./outdoorStyle";
 import { stepGradient } from "./gradient";
 import { segmentColors, type ColorBy } from "./segments";
-import { ancestor, onceOk, slopeRgba, SLOPE_DEFAULT_DEG, terrariumToElev, upsample } from "./slope";
-
-/** How many zoom levels a slope tile may borrow from a coarser terrain tile. */
-const MAX_TERRAIN_UP = 6;
+import { slopeRgba, SLOPE_DEFAULT_DEG } from "./slope";
+import { fetchElev, metersPerPx } from "./terrain";
+import { todayCET, validDay } from "./shade";
 import type { LatLon, Route } from "../routes/types";
 import { bounds, legAt, nearestIndex } from "../routes/geo";
 import { circle, edgePoint, radiusTo, type Zone } from "../routes/zones";
@@ -56,38 +55,48 @@ export const termBucket = (ratio: number) => { const i = TERM_STOPS.findIndex((s
 maplibregl.setWorkerUrl(workerUrl);
 
 // Slope tiles (ADR 0020): `slope://{z}/{x}/{y}?max=<deg>` from the Mapterhorn terrarium tile.
-const terrainTiles = onceOk(async () => {
-  const r = await fetch(TERRAIN);
-  if (!r.ok) throw new Error(`terrain tilejson ${r.status}`);
-  return ((await r.json()) as { tiles: string[] }).tiles[0]!;
-});
 const slopeTiles = (max: number) => [`slope://{z}/{x}/{y}?max=${max}`];
 const blankPng = () => fetch(BLANK).then((r) => r.arrayBuffer());
 maplibregl.addProtocol("slope", async (params, abort) => {
   try {
     const [, z, x, y, max] = /^slope:\/\/(\d+)\/(\d+)\/(\d+)\?max=(\d+)/.exec(params.url)!.map(Number) as number[];
-    const template = await terrainTiles();
-    // Where Mapterhorn has no fine DEM (Hungary stops at z12), enlarge the nearest ancestor.
-    let res: Response | null = null, a = ancestor(z!, x!, y!, 0);
-    for (let k = 0; k <= Math.min(z!, MAX_TERRAIN_UP); k++) {
-      a = ancestor(z!, x!, y!, k);
-      res = await fetch(template.replace("{z}", `${a.z}`).replace("{x}", `${a.x}`).replace("{y}", `${a.y}`), { signal: abort.signal });
-      if (res.status !== 404) break;
-    }
-    if (!res?.ok) return { data: await blankPng() }; // outside coverage
-    const bmp = await createImageBitmap(await res.blob());
-    const size = bmp.width, canvas = new OffscreenCanvas(size, size), ctx = canvas.getContext("2d")!;
-    ctx.drawImage(bmp, 0, 0);
-    const lat = Math.atan(Math.sinh(Math.PI * (1 - (2 * (y! + 0.5)) / 2 ** z!)));
-    const mPerPx = (40075016.686 * Math.cos(lat)) / (size * 2 ** z!);
-    const elev = upsample(terrariumToElev(ctx.getImageData(0, 0, size, size).data), size, a.ox, a.oy, a.span);
-    const rgba = slopeRgba(elev, size, mPerPx, max!);
-    ctx.putImageData(new ImageData(rgba, size, size), 0, 0);
+    const t = await fetchElev(z!, x!, y!, abort.signal);
+    if (!t) return { data: await blankPng() }; // outside coverage
+    const canvas = new OffscreenCanvas(t.size, t.size);
+    canvas.getContext("2d")!.putImageData(new ImageData(slopeRgba(t.elev, t.size, metersPerPx(z!, y!, t.size), max!), t.size, t.size), 0, 0);
     return { data: await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer() };
   } catch (e) {
     if (abort.signal.aborted) throw e;
     return { data: await blankPng() };
   }
+});
+
+// Sun shade tiles (ADR 0159): `shade://{z}/{x}/{y}?date=YYYY-MM-DD`, computed in a worker.
+export const SHADE_MIN_ZOOM = 8, SHADE_MAX_ZOOM = 10;
+const shadeTiles = (day: string) => [`shade://{z}/{x}/{y}?date=${day}`];
+const shadeJobs = new Map<number, (png: ArrayBuffer | null) => void>();
+let shadeWorker: Worker | null = null, shadeSeq = 0;
+maplibregl.addProtocol("shade", async (params, abort) => {
+  const m = /^shade:\/\/(\d+)\/(\d+)\/(\d+)\?date=([^&]*)$/.exec(params.url);
+  if (!m || !validDay(m[4]!)) return { data: await blankPng() };
+  if (!shadeWorker) {
+    shadeWorker = new Worker(new URL("./shade.worker.ts", import.meta.url), { type: "module" });
+    shadeWorker.onmessage = (e: MessageEvent<{ id: number; png: ArrayBuffer | null }>) => {
+      shadeJobs.get(e.data.id)?.(e.data.png);
+      shadeJobs.delete(e.data.id);
+    };
+  }
+  const w = shadeWorker, id = ++shadeSeq;
+  const png = await new Promise<ArrayBuffer | null>((resolve, reject) => {
+    shadeJobs.set(id, resolve);
+    abort.signal.addEventListener("abort", () => {
+      shadeJobs.delete(id);
+      w.postMessage({ id, kind: "cancel" });
+      reject(abort.signal.reason);
+    }, { once: true });
+    w.postMessage({ id, kind: "tile", z: +m[1]!, x: +m[2]!, y: +m[3]!, day: m[4]! });
+  });
+  return { data: png ?? await blankPng() };
 });
 
 /** First view until /api/health gives the covered area. */
@@ -128,6 +137,7 @@ function buildStyle(base: BaseMapId, overlays: readonly string[], c: MapColors):
     waymarked: { type: "raster", ...WAYMARKED_SOURCE },
     view: { type: "raster", ...VIEW_SOURCE },
     slope: { type: "raster", tiles: slopeTiles(SLOPE_DEFAULT_DEG), tileSize: 512, maxzoom: 14 },
+    shade: { type: "raster", tiles: shadeTiles(todayCET()), tileSize: 512, minzoom: SHADE_MIN_ZOOM, maxzoom: SHADE_MAX_ZOOM },
     roads: { type: "raster", ...ROADS_SOURCE },
     webcams: { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: WINDY_CREDIT },
     [TRAVEL]: { type: "image", url: BLANK, coordinates: BLANK_CORNERS },
@@ -152,6 +162,7 @@ function buildStyle(base: BaseMapId, overlays: readonly string[], c: MapColors):
       },
     },
     { id: "overlay-slope", type: "raster", source: "slope", layout: { visibility: overlay("slope") }, paint: { "raster-fade-duration": 0 } },
+    { id: "overlay-sunshade", type: "raster", source: "shade", minzoom: SHADE_MIN_ZOOM, layout: { visibility: overlay("sunshade") }, paint: { "raster-fade-duration": 0 } },
     {
       id: "overlay-forest", type: "fill", source: OMT, "source-layer": "landcover",
       filter: ["==", ["get", "class"], "wood"], layout: { visibility: overlay("forest") },
@@ -705,6 +716,12 @@ export class MapController {
   async setSlopeMax(deg: number) {
     await this.ready;
     (this.map.getSource("slope") as maplibregl.RasterTileSource).setTiles(slopeTiles(deg));
+  }
+
+  /** Redraw the sun shade overlay for another day (ADR 0159). */
+  async setShadeDate(day: string) {
+    await this.ready;
+    (this.map.getSource("shade") as maplibregl.RasterTileSource).setTiles(shadeTiles(day));
   }
 
   /** "Color by" for the selected route's line (ADR 0018). */
