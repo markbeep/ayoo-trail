@@ -1,7 +1,8 @@
-// Map click info: Windy webcams through our server (ADR 0138) and the marked hiking routes at a spot from
-// Waymarked Trails. Popups are built with DOM nodes, never innerHTML: titles come from third parties.
+// Map click info: Windy webcams through our server (ADR 0138), the marked hiking routes at a spot from
+// Waymarked Trails and its first and last sun (ADR 0159). Popups are built with DOM nodes, never innerHTML: titles come from third parties.
 
 import type { LatLon } from "../routes/types";
+import { clock } from "./shade.ts";
 
 export interface WebcamProps { id: number; title: string; image: string | null; url: string }
 interface WebcamCollection {
@@ -26,6 +27,10 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
   return e;
 };
 const out = (href: string, text: string) => el("a", { href, target: "_blank", rel: "noopener", textContent: text });
+
+/** The first and last direct sun at a spot (ADR 0159), or none all day. */
+export const sunText = (sun: { first: number; last: number } | null) => (sun ? `Sun ${clock(sun.first)}–${clock(sun.last)}` : "No direct sun");
+export const sunLine = (sun: { first: number; last: number } | null) => el("p", { className: "info-sun", textContent: sunText(sun) });
 
 export function webcamPopup(w: WebcamProps): HTMLElement {
   const box = el("div", { className: "info-pop" }, el("strong", { textContent: w.title }));

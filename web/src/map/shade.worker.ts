@@ -3,8 +3,11 @@
 import { dayScale, daySteps, shadeRgba, sunWindow, type Sun } from "./shade.ts";
 import { fetchElev, metersPerPx } from "./terrain.ts";
 
-type In = { id: number; kind: "tile"; z: number; x: number; y: number; day: string } | { id: number; kind: "cancel" };
-type Job = Extract<In, { kind: "tile" }> & { cancelled?: boolean };
+type Tile = { id: number; kind: "tile"; z: number; x: number; y: number; day: string };
+type Point = { id: number; kind: "point"; lat: number; lon: number; day: string };
+type In = Tile | Point | { id: number; kind: "cancel" };
+type Job = Tile & { cancelled?: boolean };
+type Result = { first: Uint8Array; last: Uint8Array; suns: Sun[] };
 type Elev = { elev: Float32Array; size: number } | null;
 
 /** Get through a Map kept in use order, so the first key is the least recently used. */
@@ -18,7 +21,7 @@ function lru<V>(m: Map<string, V>, max: number, key: string, make: () => V): V {
 
 const tiles = new Map<string, Promise<Elev>>();
 /** Per `z/x/y/day`, for the popup's point query too. */
-const results = new Map<string, { first: Uint8Array; last: Uint8Array; suns: Sun[] }>();
+const results = new Map<string, Result>();
 
 const elevAt = (z: number, x: number, y: number) => {
   const n = 2 ** z, k = `${z}/${(x + n) % n}/${y}`;
@@ -28,13 +31,14 @@ const elevAt = (z: number, x: number, y: number) => {
   return p;
 };
 
-async function render(job: Job): Promise<ArrayBuffer | null> {
+/** The tile's first and last sun per pixel, from the cache or computed; null without terrain or once cancelled. */
+async function sunAt(job: Job): Promise<Result | null> {
   const { z, x, y, day } = job, key = `${z}/${x}/${y}/${day}`;
   let r = results.get(key);
-  const centre = await elevAt(z, x, y);
-  if (!centre) return null;
-  const size = centre.size;
   if (!r) {
+    const centre = await elevAt(z, x, y);
+    if (!centre) return null;
+    const size = centre.size;
     const around = await Promise.all([-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => elevAt(z, x + dx, y + dy))));
     if (job.cancelled) return null;
     const w = 3 * size, mosaic = new Float32Array(w * w); // a missing neighbour stays 0
@@ -47,10 +51,25 @@ async function render(job: Job): Promise<ArrayBuffer | null> {
     const suns = daySteps(day, lat, lon);
     r = { ...sunWindow(mosaic, w, metersPerPx(z, y, size), suns, size, size, size), suns };
   }
-  lru(results, 16, key, () => r!);
-  const { t0, t1 } = dayScale(day), canvas = new OffscreenCanvas(size, size);
+  return lru(results, 16, key, () => r!);
+}
+
+async function render(job: Job): Promise<ArrayBuffer | null> {
+  const r = await sunAt(job);
+  if (!r) return null;
+  const size = Math.sqrt(r.first.length), { t0, t1 } = dayScale(job.day), canvas = new OffscreenCanvas(size, size);
   canvas.getContext("2d")!.putImageData(new ImageData(shadeRgba(r.last, r.suns, t0, t1), size, size), 0, 0);
   return (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer();
+}
+
+/** First and last sun (epoch ms) at a point, read from the pixel of the zoom-10 tile that holds it. */
+async function point({ id, lat, lon, day }: Point) {
+  const z = 10, n = 2 ** z, fx = ((lon + 180) / 360) * n;
+  const fy = ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * n, x = Math.floor(fx), y = Math.floor(fy);
+  const r = await sunAt({ id, kind: "tile", z, x, y, day });
+  if (!r) return undefined;
+  const size = Math.sqrt(r.first.length), i = Math.floor((fy - y) * size) * size + Math.floor((fx - x) * size);
+  return r.first[i] ? { first: r.suns[r.first[i]! - 1]!.t, last: r.suns[r.last[i]! - 1]!.t } : null;
 }
 
 const queue: Job[] = [];
@@ -68,6 +87,8 @@ async function pump() {
 self.onmessage = (e: MessageEvent<In>) => {
   const m = e.data;
   if (m.kind === "tile") { queue.push(m); void pump(); return; }
+  // A click skips the tile queue: its tile is usually cached, and a miss costs one tile's work.
+  if (m.kind === "point") { void point(m).catch(() => undefined).then((sun) => self.postMessage({ id: m.id, sun })); return; }
   const i = queue.findIndex((j) => j.id === m.id);
   if (i >= 0) queue.splice(i, 1);
   else if (running?.id === m.id) running.cancelled = true;

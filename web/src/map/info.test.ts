@@ -1,7 +1,7 @@
 // Run with `node --test web/src/map/info.test.ts`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { komootUrl, routeLabel, routeLink, streetViewUrl, trailBbox } from "./info.ts";
+import { komootUrl, routeLabel, routeLink, streetViewUrl, sunText, trailBbox } from "./info.ts";
 
 test("the trail search box is a few pixels around the click, in web-mercator metres", () => {
   const [x0, y0, x1, y1] = trailBbox({ lat: 0, lon: 0 }, 0, 8);
@@ -35,4 +35,9 @@ test("photo links open at the point, five decimals", () => {
   const p = { lat: 47.349612, lon: 8.491549 };
   assert.equal(streetViewUrl(p), "https://www.google.com/maps/place/47.34961,8.49155/@47.34961,8.49155,17z/data=!5m1!1e5");
   assert.equal(komootUrl(p), "https://www.komoot.com/plan/@47.34961,8.49155,15z");
+});
+
+test("sun line text", () => {
+  assert.equal(sunText({ first: Date.UTC(2026, 11, 28, 8, 40), last: Date.UTC(2026, 11, 28, 14, 10) }), "Sun 09:40–15:10");
+  assert.equal(sunText(null), "No direct sun");
 });

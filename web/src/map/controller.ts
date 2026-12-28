@@ -21,7 +21,7 @@ import { circle, edgePoint, radiusTo, type Zone } from "../routes/zones";
 import type { Checkpoint } from "../routes/types";
 import type { ReachImage, TravelOrigin } from "../routes/travel";
 import { maskOf, type Area } from "./coverage";
-import { busyBadge, fetchWebcams, listTrailRoutes, trailsPopup, webcamPopup, WEBCAM_MIN_ZOOM, WINDY_CREDIT, type WebcamProps } from "./info";
+import { busyBadge, fetchWebcams, listTrailRoutes, sunLine, trailsPopup, webcamPopup, WEBCAM_MIN_ZOOM, WINDY_CREDIT, type WebcamProps } from "./info";
 
 export interface RouteColors {
   selected: string;
@@ -74,33 +74,43 @@ maplibregl.addProtocol("slope", async (params, abort) => {
 // Sun shade tiles (ADR 0159): `shade://{z}/{x}/{y}?date=YYYY-MM-DD`, computed in a worker.
 export const SHADE_MIN_ZOOM = 8, SHADE_MAX_ZOOM = 10;
 const shadeTiles = (day: string) => [`shade://{z}/{x}/{y}?date=${day}`];
-const shadeJobs = new Map<number, (png: ArrayBuffer | null) => void>();
+type Sunlit = { first: number; last: number } | null;
+const shadeJobs = new Map<number, (m: { png?: ArrayBuffer | null; sun?: Sunlit }) => void>();
 let shadeWorker: Worker | null = null, shadeSeq = 0;
-/** A failed worker answers its waiting tiles clear; the next request starts a fresh one. */
+/** A failed worker answers its waiting tiles clear and its points unknown; the next request starts a fresh one. */
 const dropShadeWorker = () => {
   shadeWorker?.terminate();
   shadeWorker = null;
-  for (const done of shadeJobs.values()) done(null);
+  for (const done of shadeJobs.values()) done({});
   shadeJobs.clear();
 };
 const growImagePool = (n: number) => maplibregl.setMaxParallelImageRequests(maplibregl.getMaxParallelImageRequests() + n);
-maplibregl.addProtocol("shade", async (params, abort) => {
-  const m = /^shade:\/\/(\d+)\/(\d+)\/(\d+)\?date=([^&]*)$/.exec(params.url);
-  if (!m || !validDay(m[4]!)) return { data: await blankPng() };
+const shadeWorkerOn = () => {
   if (!shadeWorker) {
     shadeWorker = new Worker(new URL("./shade.worker.ts", import.meta.url), { type: "module" });
-    shadeWorker.onmessage = (e: MessageEvent<{ id: number; png: ArrayBuffer | null }>) => {
-      shadeJobs.get(e.data.id)?.(e.data.png);
+    shadeWorker.onmessage = (e: MessageEvent<{ id: number; png?: ArrayBuffer | null; sun?: Sunlit }>) => {
+      shadeJobs.get(e.data.id)?.(e.data);
       shadeJobs.delete(e.data.id);
     };
     shadeWorker.onerror = shadeWorker.onmessageerror = dropShadeWorker;
   }
-  const w = shadeWorker, id = ++shadeSeq;
+  return shadeWorker;
+};
+/** First and last direct sun at a point on `day`; undefined without terrain or when the worker failed. */
+const shadePoint = (p: LatLon, day: string) => new Promise<Sunlit | undefined>((resolve) => {
+  const id = ++shadeSeq;
+  shadeJobs.set(id, (m) => resolve(m.sun));
+  shadeWorkerOn().postMessage({ id, kind: "point", lat: p.lat, lon: p.lon, day });
+});
+maplibregl.addProtocol("shade", async (params, abort) => {
+  const m = /^shade:\/\/(\d+)\/(\d+)\/(\d+)\?date=([^&]*)$/.exec(params.url);
+  if (!m || !validDay(m[4]!)) return { data: await blankPng() };
+  const w = shadeWorkerOn(), id = ++shadeSeq;
   // A tile waits in the worker's queue for seconds; it must not hold a slot of MapLibre's image-request pool, which every raster layer shares.
   growImagePool(1);
   try {
-    const png = await new Promise<ArrayBuffer | null>((resolve, reject) => {
-      shadeJobs.set(id, resolve);
+    const png = await new Promise<ArrayBuffer | null | undefined>((resolve, reject) => {
+      shadeJobs.set(id, (m) => resolve(m.png));
       abort.signal.addEventListener("abort", () => {
         shadeJobs.delete(id);
         w.postMessage({ id, kind: "cancel" });
@@ -639,9 +649,11 @@ export class MapController {
   }
 
   private popup: maplibregl.Popup | null = null;
+  /** The day the sun shade overlay draws, for the popup's sun line. */
+  private shadeDay = todayCET();
   private infoSeq = 0;
-  /** A plain map click (no route, no drag, not picking the start; ADR 0140): webcam info, else the
-   * marked routes there while "Marked trails" is on. */
+  /** A plain map click (no route, no drag, not picking the start; ADR 0140): webcam info, else the first and
+   * last sun there while "Sun shade" is on and the marked routes while "Marked trails" is on. */
   async showInfo(p: LatLon) {
     await this.ready;
     this.popup?.remove();
@@ -657,12 +669,18 @@ export class MapController {
         return open(webcamPopup(f.properties as WebcamProps), { lat, lon });
       }
     }
-    if (this.visible("overlay-trails")) {
-      // The route list takes ~0.5 s: show a loader at the click right away.
-      const busy = new maplibregl.Marker({ element: busyBadge() }).setLngLat([p.lon, p.lat]).addTo(this.map);
-      const rs = await listTrailRoutes(p, this.map.getZoom()).catch(() => []).finally(() => busy.remove());
-      if (rs.length && mine === this.infoSeq) open(trailsPopup(rs), p);
-    }
+    const shade = this.visible("overlay-sunshade") && this.map.getZoom() >= SHADE_MIN_ZOOM, trails = this.visible("overlay-trails");
+    if (!shade && !trails) return;
+    // The route list takes ~0.5 s, a sun tile not yet drawn ~1 s: show a loader at the click right away.
+    const busy = new maplibregl.Marker({ element: busyBadge() }).setLngLat([p.lon, p.lat]).addTo(this.map);
+    const [sun, rs] = await Promise.all([
+      shade ? shadePoint(p, this.shadeDay) : undefined,
+      trails ? listTrailRoutes(p, this.map.getZoom()).catch(() => []) : [],
+    ]).finally(() => busy.remove());
+    if (mine !== this.infoSeq) return;
+    const box = rs.length ? trailsPopup(rs) : Object.assign(document.createElement("div"), { className: "info-pop" });
+    if (sun !== undefined) box.prepend(sunLine(sun));
+    if (box.childElementCount) open(box, p);
   }
 
   async setRoutes(routes: Route[], selected: string | null) {
@@ -735,6 +753,7 @@ export class MapController {
 
   /** Redraw the sun shade overlay for another day (ADR 0159). */
   async setShadeDate(day: string) {
+    this.shadeDay = day;
     await this.ready;
     (this.map.getSource("shade") as maplibregl.RasterTileSource).setTiles(shadeTiles(day));
   }
