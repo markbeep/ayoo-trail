@@ -1,6 +1,6 @@
 # Sun shade overlay: design
 
-Date: 2026-12-28. Decision: ADR 0159. Status: waiting for the owner's approval.
+Date: 2026-12-28. Decision: ADR 0159. Status: approved by the owner, 2026-12-28.
 
 ## Intent
 
@@ -22,7 +22,7 @@ When planning a run, see for every spot when the mountains take the sun away on 
 
 ## Non-goals
 
-- A time slider, hours of sun, first sun in the morning as a colour.
+- A time slider, hours of sun, first sun in the morning as a colour (the popup line gives first sun for one spot).
 - Shade from trees, buildings or clouds.
 - A routing weight ("prefer sun"). The browser computation cannot feed the router; that would need the server skyline file of ADR 0159's rejected option.
 - Storing the date between visits.
@@ -102,6 +102,6 @@ Overlays
 - Whether elevation tiles are decoded in the worker or on the main thread.
 - First step is to measure the time per tile. If it is far above 1 s, fall back to 15 min steps or zoom 9 before anything more elaborate.
 
-## Open for the owner
+## Second step: popup line (owner, 2026-12-28)
 
-- A line in the map's click popup with the exact times for one spot ("Sun 09:40–15:10") was part of the recommended option. It is a second step after the overlay works; say if it should be dropped.
+After the overlay works, clicking the map with the overlay on also shows the exact times for that spot, for example "Sun 09:40–15:10": first and last direct sun on the chosen date, or "No direct sun". Builder's calls: the line appears only while the overlay is on, and comes from the same computation as the tiles.
