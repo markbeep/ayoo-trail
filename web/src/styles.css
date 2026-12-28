@@ -603,6 +603,19 @@ button.pref-row:hover { background: var(--well); }
 .slope-max { display: flex; align-items: center; gap: 8px; }
 .travel-note { font-size: 11px; color: var(--muted); line-height: 1.35; padding: 2px 0 4px; }
 .travel-note.warn { color: var(--warn); }
+/* Sun shade scale: the ramp, late (light) left to early (dark) right, then the no-sun chip. */
+.shade-date { flex: 1; min-width: 0; min-height: 30px; padding: 2px 6px; font: 700 13px var(--font-narrow); font-variant-numeric: tabular-nums; background: var(--well); border: 1px solid var(--line); color: var(--ink); }
+.shade-date:hover { border-color: var(--ink); }
+.shade-date:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+@media (pointer: coarse) { .shade-date { font-size: 16px; } }
+.shade-scale { display: flex; gap: 6px; margin-top: 4px; }
+.shade-bar { flex: 1; height: 10px; border: 1px solid var(--line); }
+.shade-chip { flex: none; width: 34px; height: 10px; border: 1px solid var(--line); }
+.shade-times { margin-top: 1px; font: 11px var(--font-narrow); color: var(--muted); font-variant-numeric: tabular-nums; }
+.shade-times > span:not(.shade-chip) { flex: 1; text-align: center; }
+.shade-times > span:first-child { text-align: left; }
+.shade-times > span:nth-child(3) { text-align: right; }
+.shade-times .shade-chip { height: auto; border: 0; text-align: center; }
 .travel-list { list-style: none; border-top: 1px solid var(--line); }
 .travel-list li { display: flex; align-items: center; gap: 6px; min-height: 28px; border-bottom: 1px solid var(--line); font-size: 12px; }
 .travel-n { flex: none; width: 16px; height: 16px; display: grid; place-items: center; background: var(--ink); color: var(--paper); font-size: 10px; font-weight: 800; }

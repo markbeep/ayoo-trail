@@ -117,3 +117,9 @@ test("times outside the scale are clamped", () => {
   assert.deepEqual(shadeColor(-1), shadeColor(0));
   assert.deepEqual(shadeColor(2), shadeColor(1));
 });
+
+test("the scale for a summer date ends in summer time", () => {
+  const { t0, t1 } = dayScale("2026-06-21");
+  assert.ok(clock(t1) >= "21:00" && clock(t1) <= "21:30", clock(t1));
+  assert.ok(clock(t0) >= "05:20" && clock(t0) <= "05:50", clock(t0));
+});
