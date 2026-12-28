@@ -137,10 +137,11 @@ export function setSlopeMax(v: number) {
   setSlopeMaxRaw(clampSlope(v));
   save({ slopeMax: slopeMax() });
 }
-/** Sun shade overlay: the date drawn, not saved. */
+/** Sun shade overlay: the date drawn, not saved. The range keeps a year typed digit by digit (0002, 0020) out. */
+export const SHADE_FIRST_DAY = "1900-01-01", SHADE_LAST_DAY = "2100-12-31";
 export const [shadeDate, setShadeDateRaw] = createSignal(todayCET());
 export function setShadeDate(day: string) {
-  if (validDay(day)) setShadeDateRaw(day);
+  if (validDay(day) && day >= SHADE_FIRST_DAY && day <= SHADE_LAST_DAY) setShadeDateRaw(day);
 }
 export function toggleOverlay(id: string) {
   const next = overlays().includes(id) ? overlays().filter((o) => o !== id) : [...overlays(), id];

@@ -5,7 +5,7 @@ import { MAX_MINUTES, MIN_MINUTES } from "../routes/travel";
 import { SLOPE_MAX_DEG, SLOPE_MIN_DEG, type Rgba } from "../map/slope";
 import { clock, dayScale, NO_SUN, shadeColor } from "../map/shade";
 import { BASE_MAPS, LATER_OVERLAYS, OVERLAYS } from "../map/basemaps";
-import { baseMap, origins, overlays, removeOrigin, setBaseMap, setShadeDate, setOriginMinutes, setSlopeMax, setTravelFocus, shadeDate, slopeMax, toggleOverlay, travelError } from "../state";
+import { baseMap, origins, overlays, removeOrigin, setBaseMap, setShadeDate, setOriginMinutes, setSlopeMax, setTravelFocus, SHADE_FIRST_DAY, SHADE_LAST_DAY, shadeDate, slopeMax, toggleOverlay, travelError } from "../state";
 
 const css = ([r, g, b, a]: Rgba) => `rgba(${r},${g},${b},${(a / 255).toFixed(2)})`;
 const RAMP_CSS = [0, 0.25, 0.5, 0.75, 1].map((f) => css(shadeColor(f))).join(",");
@@ -71,8 +71,8 @@ function SunShade() {
     <div class="travel">
       <label class="slope-max">
         <span class="travel-note">Last sun on</span>
-        <input type="date" class="shade-date" aria-label="Date for sun shade" value={shadeDate()}
-          onInput={(e) => setShadeDate(e.currentTarget.value)} />
+        <input type="date" class="shade-date" value={shadeDate()} min={SHADE_FIRST_DAY} max={SHADE_LAST_DAY}
+          onInput={(e) => setShadeDate(e.currentTarget.value)} onBlur={(e) => (e.currentTarget.value = shadeDate())} />
       </label>
       <div class="shade-scale">
         <span class="shade-bar" style={{ background: `linear-gradient(270deg,${RAMP_CSS}),#f2efe9` }} />
