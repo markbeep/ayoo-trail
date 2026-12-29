@@ -38,27 +38,37 @@ export function LayersCard(props: { onPicked?: () => void }) {
       </div>
 
       <h2 class="layers-title overlays-title">Overlays</h2>
-      <For each={OVERLAYS}>{(o) => (
-        <button role="switch" aria-checked={`${overlays().includes(o.id)}`} class={["layer overlay", { active: overlays().includes(o.id) }]}
-          onClick={() => toggleOverlay(o.id)}>
-          <span class="swatch small" style={{ background: SWATCH[o.id] }} />{o.label}<span class="switch" aria-hidden="true" />
-        </button>
-      )}</For>
-      <Show when={overlays().includes("slope")}>
-        <div class="travel slope-max">
-          <span class="travel-note">Full red at</span>
-          <ScrubField value={slopeMax()} label="Slope at full red" format={(v) => `${v}°`}
-            scale="linear" step={1} min={SLOPE_MIN_DEG} max={SLOPE_MAX_DEG} onCommit={setSlopeMax} />
-        </div>
-      </Show>
-      <Show when={overlays().includes("sunshade")}><SunShade /></Show>
-      <Show when={overlays().includes("travel")}><TravelOrigins /></Show>
+      <For each={OVERLAYS}>{(o) => {
+        const Options = OPTIONS[o.id];
+        return (
+          <>
+            <button role="switch" aria-checked={`${overlays().includes(o.id)}`} class={["layer overlay", { active: overlays().includes(o.id) }]}
+              onClick={() => toggleOverlay(o.id)}>
+              <span class="swatch small" style={{ background: SWATCH[o.id] }} />{o.label}<span class="switch" aria-hidden="true" />
+            </button>
+            {Options && <Show when={overlays().includes(o.id)}><Options /></Show>}
+          </>
+        );
+      }}</For>
 
       <p class="later-title">Coming later</p>
       <ul class="later-list">
         <For each={LATER_OVERLAYS}>{(l) => <li>{l.label}</li>}</For>
       </ul>
     </section>
+  );
+}
+
+/** An overlay's options, drawn right under its switch while it is on (ADR 0160). */
+const OPTIONS: Partial<Record<string, typeof SunShade>> = { slope: SlopeMax, sunshade: SunShade, travel: TravelOrigins };
+
+function SlopeMax() {
+  return (
+    <div class="travel slope-max">
+      <span class="travel-note">Full red at</span>
+      <ScrubField value={slopeMax()} label="Slope at full red" format={(v) => `${v}°`}
+        scale="linear" step={1} min={SLOPE_MIN_DEG} max={SLOPE_MAX_DEG} onCommit={setSlopeMax} />
+    </div>
   );
 }
 
