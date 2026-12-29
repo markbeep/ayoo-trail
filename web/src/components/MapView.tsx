@@ -10,7 +10,7 @@ import { keepAfter, legSlices, nearestIndex, type ViaEdit } from "../routes/geo"
 import type { LatLon } from "../routes/types";
 import {
   hoverIndex, selected, setHoverIndex, baseMap, overlays, pickingStart, routes, selectedId, setPickingStart, setSelectedId, setStart, start,
-  checkpoints, colorBy, slopeMax, editWaypoints, MAX_WAYPOINTS, refreshing, zones, moveZone, resizeZone,
+  checkpoints, colorBy, slopeMax, shadeDate, editWaypoints, MAX_WAYPOINTS, refreshing, zones, moveZone, resizeZone,
   origins, moveOrigin, travelReach, travelFocus, refreshTravel, editMode, setEditMode,
   mode, stops, addStop, moveStop, pickingStop, setPickingStop, stopPickIndex,
 } from "../state";
@@ -119,6 +119,7 @@ export function MapView(props: { padding: () => { left: number; right: number; t
     ctl = mapController = c;
     void c.setColoring(untrack(colorBy));
     void c.setSlopeMax(untrack(slopeMax));
+    void c.setShadeDate(untrack(shadeDate));
     const s0 = untrack(start);
     // No default start (ADR 0147): show the whole graph until one is picked.
     if (s0) c.flyTo(s0, 12);
@@ -198,6 +199,7 @@ export function MapView(props: { padding: () => { left: number; right: number; t
   });
   createEffect(colorBy, (by) => void ctl?.setColoring(by), { defer: true });
   createEffect(slopeMax, (d) => void ctl?.setSlopeMax(d), { defer: true });
+  createEffect(shadeDate, (d) => void ctl?.setShadeDate(d), { defer: true });
   createEffect(picking, (p) => { el.classList.toggle("picking", p); }, { defer: true });
 
   return (

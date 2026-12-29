@@ -1,7 +1,8 @@
-// Map click info: Windy webcams through our server (ADR 0138) and the marked hiking routes at a spot from
-// Waymarked Trails. Popups are built with DOM nodes, never innerHTML: titles come from third parties.
+// Map click info: Windy webcams through our server (ADR 0138), the marked hiking routes at a spot from
+// Waymarked Trails and its first and last sun (ADR 0159). Popups are built with DOM nodes, never innerHTML: titles come from third parties.
 
 import type { LatLon } from "../routes/types";
+import { clock } from "./shade.ts";
 
 export interface WebcamProps { id: number; title: string; image: string | null; url: string }
 interface WebcamCollection {
@@ -26,6 +27,10 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
   return e;
 };
 const out = (href: string, text: string) => el("a", { href, target: "_blank", rel: "noopener", textContent: text });
+
+/** The first and last direct sun at a spot (ADR 0159), or none all day. */
+export const sunText = (sun: { first: number; last: number } | null) => (sun ? `Sun ${clock(sun.first)}–${clock(sun.last)}` : "No direct sun");
+export const sunLine = (sun: { first: number; last: number } | null) => el("p", { className: "info-sun", textContent: sunText(sun) });
 
 export function webcamPopup(w: WebcamProps): HTMLElement {
   const box = el("div", { className: "info-pop" }, el("strong", { textContent: w.title }));
@@ -106,12 +111,12 @@ export function trailsPopup(routes: ListedRoute[]): HTMLElement {
 }
 
 /** A small paper badge with the spinning loader, placed at a click while its lookup runs. */
-export function busyBadge(): HTMLElement {
+export function busyBadge(label: string): HTMLElement {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   for (const [k, v] of Object.entries({ width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2.5", "stroke-linecap": "round", class: "spin" })) svg.setAttribute(k, v);
   const path = document.createElementNS(ns, "path");
   path.setAttribute("d", "M21 12a9 9 0 1 1-6.219-8.56"); // lucide loader-circle, as on "Find loops"
   svg.append(path);
-  return el("div", { className: "info-busy", role: "status", ariaLabel: "Finding marked routes" }, svg as unknown as Node);
+  return el("div", { className: "info-busy", role: "status", ariaLabel: label }, svg as unknown as Node);
 }

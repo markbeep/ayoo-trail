@@ -5,6 +5,7 @@ import type { Area } from "./map/coverage";
 import type { BaseMapId } from "./map/basemaps";
 import { DEFAULT_BASE_MAP, DEFAULT_OVERLAYS } from "./map/basemaps";
 import { SLOPE_DEFAULT_DEG, SLOPE_MAX_DEG, SLOPE_MIN_DEG } from "./map/slope";
+import { todayCET, validDay } from "./map/shade";
 import type { Bbox } from "./search";
 import type { BreakdownKey, Checkpoint, LatLon, Penalties, Route, Weights } from "./routes/types";
 import { ApiError, generate, isAbortError, routeVia, travel, type ClimbGoal } from "./api";
@@ -135,6 +136,12 @@ function clampSlope(v: number) { return Math.min(SLOPE_MAX_DEG, Math.max(SLOPE_M
 export function setSlopeMax(v: number) {
   setSlopeMaxRaw(clampSlope(v));
   save({ slopeMax: slopeMax() });
+}
+/** Sun shade overlay: the date drawn, not saved. The range keeps a year typed digit by digit (0002, 0020) out. */
+export const SHADE_FIRST_DAY = "1900-01-01", SHADE_LAST_DAY = "2100-12-31";
+export const [shadeDate, setShadeDateRaw] = createSignal(todayCET());
+export function setShadeDate(day: string) {
+  if (validDay(day) && day >= SHADE_FIRST_DAY && day <= SHADE_LAST_DAY) setShadeDateRaw(day);
 }
 export function toggleOverlay(id: string) {
   const next = overlays().includes(id) ? overlays().filter((o) => o !== id) : [...overlays(), id];

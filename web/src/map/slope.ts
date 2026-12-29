@@ -12,10 +12,10 @@ export function terrariumToElev(rgba: Uint8ClampedArray): Float32Array {
   return out;
 }
 
-type Rgba = [number, number, number, number];
+export type Rgba = [number, number, number, number];
 // Clear below 15 % of the max, green → yellow at 60 % → red at the max. Starting points to tune.
 const GREEN: Rgba = [76, 175, 80, 90], YELLOW: Rgba = [242, 201, 76, 140], RED: Rgba = [215, 48, 31, 190];
-const mix = (a: Rgba, b: Rgba, t: number) => a.map((v, i) => Math.round(v + (b[i]! - v) * t)) as Rgba;
+export const mix = (a: Rgba, b: Rgba, t: number) => a.map((v, i) => Math.round(v + (b[i]! - v) * t)) as Rgba;
 
 export function slopeColor(deg: number, maxDeg: number): Rgba {
   const t = Math.min(1, deg / maxDeg);

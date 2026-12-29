@@ -63,6 +63,7 @@ export const BASE_MAPS: readonly BaseMapDef[] = [
 export const OVERLAYS: readonly OverlayDef[] = [
   { id: "relief", label: "Relief shading", defaultOn: true },
   { id: "slope", label: "Slope", defaultOn: false },
+  { id: "sunshade", label: "Sun shade", defaultOn: false },
   { id: "trails", label: "Marked trails", defaultOn: false },
   { id: "forest", label: "Forest", defaultOn: false },
   { id: "view", label: "360° view", defaultOn: false },

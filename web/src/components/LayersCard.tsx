@@ -2,10 +2,13 @@ import { For, Show } from "solid-js";
 import { X } from "@lucide/solid";
 import { ScrubField } from "./ScrubField";
 import { MAX_MINUTES, MIN_MINUTES } from "../routes/travel";
-import { SLOPE_MAX_DEG, SLOPE_MIN_DEG } from "../map/slope";
+import { SLOPE_MAX_DEG, SLOPE_MIN_DEG, type Rgba } from "../map/slope";
+import { clock, dayScale, NO_SUN, shadeColor } from "../map/shade";
 import { BASE_MAPS, LATER_OVERLAYS, OVERLAYS } from "../map/basemaps";
-import { baseMap, origins, overlays, removeOrigin, setBaseMap, setOriginMinutes, setSlopeMax, setTravelFocus, slopeMax, toggleOverlay, travelError } from "../state";
+import { baseMap, origins, overlays, removeOrigin, setBaseMap, setShadeDate, setOriginMinutes, setSlopeMax, setTravelFocus, SHADE_FIRST_DAY, SHADE_LAST_DAY, shadeDate, slopeMax, toggleOverlay, travelError } from "../state";
 
+const css = ([r, g, b, a]: Rgba) => `rgba(${r},${g},${b},${(a / 255).toFixed(2)})`;
+const RAMP_CSS = [0, 0.25, 0.5, 0.75, 1].map((f) => css(shadeColor(f))).join(",");
 const SWATCH: Record<string, string> = {
   outdoor: "linear-gradient(135deg,#f2efe9 0 40%,#dde4cf 40% 70%,#bfd4df 70%)",
   topo: "linear-gradient(135deg,#f1ecd9 0 45%,#d8c9a3 45% 52%,#e9e2cb 52%)",
@@ -17,6 +20,7 @@ const SWATCH: Record<string, string> = {
   webcams: "radial-gradient(circle at 50% 50%,#1f2a33 0 30%,#ffffff 31% 42%,#dfe6ea 43%)",
   roads: "linear-gradient(160deg,#f2efe9 0 30%,rgba(240,140,40,.5) 42%,rgba(200,30,30,.7) 50%,rgba(240,140,40,.5) 58%,#f2efe9 70%)",
   travel: "linear-gradient(135deg,rgba(31,78,140,.59) 0 50%,rgba(31,78,140,.27) 50%)",
+  sunshade: `linear-gradient(135deg,${RAMP_CSS}),#f2efe9`,
   forest: "radial-gradient(circle at 30% 40%,#5f8a4c 0 30%,transparent 31%),radial-gradient(circle at 70% 65%,#5f8a4c 0 28%,#dde4cf 29%)",
 };
 
@@ -34,26 +38,62 @@ export function LayersCard(props: { onPicked?: () => void }) {
       </div>
 
       <h2 class="layers-title overlays-title">Overlays</h2>
-      <For each={OVERLAYS}>{(o) => (
-        <button role="switch" aria-checked={`${overlays().includes(o.id)}`} class={["layer overlay", { active: overlays().includes(o.id) }]}
-          onClick={() => toggleOverlay(o.id)}>
-          <span class="swatch small" style={{ background: SWATCH[o.id] }} />{o.label}<span class="switch" aria-hidden="true" />
-        </button>
-      )}</For>
-      <Show when={overlays().includes("slope")}>
-        <div class="travel slope-max">
-          <span class="travel-note">Full red at</span>
-          <ScrubField value={slopeMax()} label="Slope at full red" format={(v) => `${v}°`}
-            scale="linear" step={1} min={SLOPE_MIN_DEG} max={SLOPE_MAX_DEG} onCommit={setSlopeMax} />
-        </div>
-      </Show>
-      <Show when={overlays().includes("travel")}><TravelOrigins /></Show>
+      <For each={OVERLAYS}>{(o) => {
+        const Options = OPTIONS[o.id];
+        return (
+          <>
+            <button role="switch" aria-checked={`${overlays().includes(o.id)}`} class={["layer overlay", { active: overlays().includes(o.id) }]}
+              onClick={() => toggleOverlay(o.id)}>
+              <span class="swatch small" style={{ background: SWATCH[o.id] }} />{o.label}<span class="switch" aria-hidden="true" />
+            </button>
+            {Options && <Show when={overlays().includes(o.id)}><Options /></Show>}
+          </>
+        );
+      }}</For>
 
       <p class="later-title">Coming later</p>
       <ul class="later-list">
         <For each={LATER_OVERLAYS}>{(l) => <li>{l.label}</li>}</For>
       </ul>
     </section>
+  );
+}
+
+/** An overlay's options, drawn right under its switch while it is on (ADR 0160). */
+const OPTIONS: Partial<Record<string, typeof SunShade>> = { slope: SlopeMax, sunshade: SunShade, travel: TravelOrigins };
+
+function SlopeMax() {
+  return (
+    <div class="travel slope-max">
+      <span class="travel-note">Full red at</span>
+      <ScrubField value={slopeMax()} label="Slope at full red" format={(v) => `${v}°`}
+        scale="linear" step={1} min={SLOPE_MIN_DEG} max={SLOPE_MAX_DEG} onCommit={setSlopeMax} />
+    </div>
+  );
+}
+
+/** The date under the Sun shade switch and its scale: light = sun lost late, dark = early. */
+function SunShade() {
+  const scale = () => dayScale(shadeDate());
+  // Without a sun step both ends are 0, which would print as 01:00.
+  const at = (t: number) => (scale().t1 ? clock(t) : "");
+  return (
+    <div class="travel">
+      <label class="slope-max">
+        <span class="travel-note">Last sun on</span>
+        <input type="date" class="shade-date" value={shadeDate()} min={SHADE_FIRST_DAY} max={SHADE_LAST_DAY}
+          onInput={(e) => setShadeDate(e.currentTarget.value)} onBlur={(e) => (e.currentTarget.value = shadeDate())} />
+      </label>
+      <div class="shade-scale">
+        <span class="shade-bar" style={{ background: `linear-gradient(270deg,${RAMP_CSS}),#f2efe9` }} />
+        <span class="shade-chip" style={{ background: css(NO_SUN) }} />
+      </div>
+      <div class="shade-scale shade-times">
+        <span>{at(scale().t1)}</span><span>{at((scale().t0 + scale().t1) / 2)}</span><span>{at(scale().t0)}</span>
+        <span class="shade-chip">no sun</span>
+      </div>
+      <p class="travel-note">Clear: sun until sunset. Colour: the time the sun leaves.</p>
+    </div>
   );
 }
 
